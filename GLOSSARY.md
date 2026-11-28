@@ -1,7 +1,9 @@
 # Bot ghi chi tiêu
 
 Một bot Telegram ghi khoản chi vào workbook Excel trên OneDrive. Một người dùng,
-một file, một chat. Tài liệu này là **từ điển thuật ngữ** — không phải spec, không
+một file. Người dùng có thể nhắn từ nhiều **tài khoản được phép** — các tài khoản
+Telegram của chính người đó, do người đó tự liệt kê lúc cài; mọi tài khoản khác bị
+bỏ qua im lặng. Tài liệu này là **từ điển thuật ngữ** — không phải spec, không
 chứa chi tiết cài đặt.
 
 ## Xác thực OneDrive
