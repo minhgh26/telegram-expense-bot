@@ -48,6 +48,14 @@ Ngày làm: `<điền>`
    - Nhắn một tin bất kỳ cho bot vừa tạo
    - Mở `https://api.telegram.org/bot<TOKEN>/getUpdates`
    - Đọc `result[0].message.from.id`
+   - Có nhiều tài khoản Telegram (máy khác, số khác)? Làm lại ba bước trên từ từng tài khoản
+     để lấy id của nó, rồi điền tất cả vào `ALLOWED_CHAT_ID`, cách nhau bằng dấu phẩy:
+     `111111,222222` (khoảng trắng quanh dấu phẩy cũng được). Mọi tài khoản trong danh sách
+     ghi vào cùng một workbook; tài khoản ngoài danh sách bị bỏ qua im lặng.
+   - Thêm hoặc bớt tài khoản sau này: đặt lại secret với danh sách mới, không cần deploy lại:
+     ```bash
+     npx wrangler secret put ALLOWED_CHAT_ID
+     ```
 
 ---
 

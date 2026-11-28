@@ -1,5 +1,5 @@
 import { clearPendingAuth, getPendingAuth } from '../db';
-import type { Env } from '../env';
+import { allowedChatIds, type Env } from '../env';
 import { exchangeAuthCode } from '../graph/auth';
 import { OAUTH_CALLBACK_PATH } from '../graph/pkce';
 import { sendMessage } from '../telegram/api';
@@ -39,7 +39,7 @@ export async function handleOAuthCallback(env: Env, url: URL): Promise<Response>
   // Dùng một lần: xoá ngay khi state đã khớp, bất kể các bước sau có thành hay không.
   await clearPendingAuth(env.DB);
 
-  const chatId = Number(env.ALLOWED_CHAT_ID);
+  const chatId = Number(allowedChatIds(env)[0]); // ticket #27 sẽ gửi về đúng tài khoản gõ /reauth
 
   if (pending.expiresAt < Date.now()) {
     await sendMessage(env, chatId, reauthCodeFailed('Link đã hết hạn (quá 15 phút).'));

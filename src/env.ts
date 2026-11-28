@@ -6,3 +6,7 @@ export interface Env {
   TELEGRAM_SECRET: string;
   ALLOWED_CHAT_ID: string;
 }
+
+/** `ALLOWED_CHAT_ID` là danh sách id cách nhau bằng dấu phẩy; bỏ khoảng trắng và phần rỗng. */
+export const allowedChatIds = (env: Env): string[] =>
+  env.ALLOWED_CHAT_ID.split(',').map((s) => s.trim()).filter(Boolean);

@@ -215,3 +215,21 @@ describe('handleOAuthCallback — state khớp, dùng một lần', () => {
     expect(sent[0]).toContain('AADSTS70000');
   });
 });
+
+describe('handleOAuthCallback — nhiều tài khoản được phép', () => {
+  it('tin báo về id đầu tiên trong ALLOWED_CHAT_ID', async () => {
+    const { db } = fakeDb({ ...PENDING, expiresAt: Date.now() - 1000 });
+    const chatIds: unknown[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+      chatIds.push(JSON.parse(init.body as string).chat_id);
+      return new Response('{}', { headers: { 'content-type': 'application/json' } });
+    }));
+
+    await handleOAuthCallback(
+      { ...fakeEnv(db), ALLOWED_CHAT_ID: '111, 222' },
+      new URL(`${CALLBACK_URL}?code=abc&state=STATE123`),
+    );
+
+    expect(chatIds).toEqual([111]);
+  });
+});
