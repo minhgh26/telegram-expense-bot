@@ -65,14 +65,19 @@ Ngày làm: `<điền>`
      3. Mở `https://api.telegram.org/bot<TOKEN>/getUpdates`, tìm mục của tài khoản mới, đọc
         `message.from.id`.
      4. Chạy lại lệnh `setWebhook` ở mục 4 ngay sau đó. Trong lúc gỡ webhook bot không xử lý
-        tin nào; Telegram giữ các tin đó và gửi lại khi webhook bật lại (riêng tin thử của tài
-        khoản mới sẽ bị bỏ qua im lặng cho tới khi bước 5 xong).
+        tin nào; Telegram giữ các tin đó và gửi lại khi webhook bật lại. Tin thử của tài khoản
+        mới sẽ bị bỏ qua hẳn nếu bước 5 chưa xong, nên **đừng dùng một khoản chi thật làm tin thử**
+        (sẽ không có dòng nào được ghi).
      5. Đặt lại secret (bên dưới) với danh sách mới.
    - Thêm hoặc bớt tài khoản sau này: đặt lại secret với danh sách mới, không cần deploy lại:
      ```bash
      npx wrangler secret put ALLOWED_CHAT_ID
      ```
      Chưa đặt `ALLOWED_CHAT_ID` thì không tài khoản nào được dùng bot.
+   - **Lần đầu chuyển từ một id sang danh sách**: phải `npm run deploy` bản code có hỗ trợ danh
+     sách **trước** khi đặt secret là danh sách. Bản cũ so nguyên chuỗi `ALLOWED_CHAT_ID` với id
+     người gửi, nên `111111,222222` không khớp ai: mọi tài khoản, kể cả tài khoản gốc, bị bỏ qua
+     im lặng. Từ lần sau chỉ cần đặt lại secret.
 
 ---
 
