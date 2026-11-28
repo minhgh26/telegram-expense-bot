@@ -43,7 +43,8 @@ export async function handleOAuthCallback(env: Env, url: URL): Promise<Response>
   // Dùng một lần: xoá ngay khi state đã khớp, bất kể các bước sau có thành hay không.
   await clearPendingAuth(env.DB);
 
-  const chatId = Number(firstAllowed); // ticket #27 sẽ gửi về đúng tài khoản gõ /reauth
+  // Bản chờ cũ (trước migration 0004) không có chat id → id đầu tiên trong danh sách.
+  const chatId = pending.chatId ?? Number(firstAllowed);
 
   if (pending.expiresAt < Date.now()) {
     await sendMessage(env, chatId, reauthCodeFailed('Link đã hết hạn (quá 15 phút).'));

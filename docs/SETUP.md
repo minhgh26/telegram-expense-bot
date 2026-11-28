@@ -182,3 +182,6 @@ npx wrangler d1 migrations apply expense-bot --remote
 `0003_pending_auth.sql` giữ `code_verifier` + `state` (PKCE) giữa lúc gửi `/reauth` và lúc
 Microsoft redirect về `/oauth/callback` — thay cho `0002_pending_device_code.sql` (device code,
 đã bỏ, xem issue #11).
+
+`0004_pending_auth_chat_id.sql` thêm cột `chat_id` (nullable) để `/reauth` nhớ tài khoản đã gõ và
+OAuth callback báo kết quả về đúng tài khoản đó. **Chạy lệnh trên trước khi deploy** bản này.
