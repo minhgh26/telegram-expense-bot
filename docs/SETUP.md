@@ -47,22 +47,26 @@ Ngày làm: `<điền>`
 4. Lấy Telegram user id của bạn → `ALLOWED_CHAT_ID`:
    - Nhắn một tin bất kỳ cho bot vừa tạo
    - Mở `https://api.telegram.org/bot<TOKEN>/getUpdates`
-   - Đọc `result[0].message.from.id`
-   - Ở bước đọc `getUpdates`, `result` liệt kê mọi người đã nhắn bot: chọn đúng mục của tài khoản
-     bạn cần (đối chiếu `from.first_name` / `from.username`), đừng mặc định lấy `result[0]`.
+   - Đọc `message.from.id` của mục thuộc tài khoản bạn: `result` liệt kê mọi người đã nhắn bot,
+     nên chọn đúng mục (đối chiếu `from.first_name` / `from.username`), đừng mặc định lấy `result[0]`.
    - Có nhiều tài khoản Telegram (máy khác, số khác)? Mỗi tài khoản nhắn bot một tin, rồi đọc
      `from.id` của từng mục trong `getUpdates` như trên. Điền tất cả vào `ALLOWED_CHAT_ID`, cách
      nhau bằng dấu phẩy: `111111,222222` (khoảng trắng quanh dấu phẩy cũng được). Mọi tài khoản
      trong danh sách ghi vào cùng một workbook; tài khoản ngoài danh sách bị bỏ qua im lặng.
    - Thêm tài khoản **sau khi đã đăng ký webhook** (mục 4): `getUpdates` bị Telegram từ chối
-     (lỗi 409) khi webhook đang bật. Làm lần lượt:
-     1. Tài khoản mới nhắn bot một tin bất kỳ (bot im lặng, không trả lời — đúng).
-     2. Gỡ webhook tạm: `curl "https://api.telegram.org/bot<TOKEN>/deleteWebhook"`
+     (lỗi 409) khi webhook đang bật. Phải gỡ webhook **trước** khi tài khoản mới nhắn: nếu nhắn
+     lúc webhook còn bật, Worker nhận tin, trả 200 rồi bỏ qua (tài khoản chưa có trong danh sách),
+     Telegram coi như đã giao và xoá, `getUpdates` sẽ không còn mục nào của tài khoản đó. Làm
+     lần lượt:
+     1. Gỡ webhook tạm: `curl "https://api.telegram.org/bot<TOKEN>/deleteWebhook"`
         (không thêm `drop_pending_updates`, để không mất tin đang chờ).
+     2. Tài khoản mới nhắn bot một tin bất kỳ (bot im lặng, không trả lời — đúng, vì webhook đang
+        tắt; Telegram giữ tin trong hàng chờ của `getUpdates`).
      3. Mở `https://api.telegram.org/bot<TOKEN>/getUpdates`, tìm mục của tài khoản mới, đọc
         `message.from.id`.
      4. Chạy lại lệnh `setWebhook` ở mục 4 ngay sau đó. Trong lúc gỡ webhook bot không xử lý
-        tin nào; Telegram giữ các tin đó và gửi lại khi webhook bật lại.
+        tin nào; Telegram giữ các tin đó và gửi lại khi webhook bật lại (riêng tin thử của tài
+        khoản mới sẽ bị bỏ qua im lặng cho tới khi bước 5 xong).
      5. Đặt lại secret (bên dưới) với danh sách mới.
    - Thêm hoặc bớt tài khoản sau này: đặt lại secret với danh sách mới, không cần deploy lại:
      ```bash
