@@ -1,5 +1,5 @@
 import { CATEGORIES, type CategoryKey, sheetName, tableName } from '../config';
-import { clearLastWrite, enqueue, logWrite, setLastWrite } from '../db';
+import { clearLastWrite, enqueue, logWrite, readLastWrite, setLastWrite } from '../db';
 import type { Env } from '../env';
 import { AuthExpiredError } from '../graph/auth';
 import type { RowValues } from '../graph/sheet';
@@ -49,11 +49,22 @@ export async function performWrite(
   // minh), nên tổng được tự cộng khoản vừa ghi. Lỗi ở đây ném ra trước khi có dòng nào vào Excel.
   const before = await readSheet(env, sheet);
 
-  // Xoá bản ghi /undo của khoản trước TRƯỚC khi có dòng mới: nếu lưu bản ghi mới lỗi, /undo
-  // báo không còn gì thay vì xoá nhầm khoản trước. Lỗi ở đây ném ra trước khi có dòng nào.
+  // Đọc rồi xoá bản ghi /undo của khoản trước TRƯỚC khi có dòng mới: nếu lưu bản ghi mới lỗi,
+  // /undo báo không còn gì thay vì xoá nhầm khoản trước. Nếu appendRow lỗi thì trả lại bản ghi
+  // cũ, vì khoản trước vẫn nằm trong Excel (cron thử lại khoản đang chờ có thể làm lỗi này).
+  const previous = await readLastWrite(env.DB, chatId);
   await clearLastWrite(env.DB, chatId);
 
-  const index = await appendRow(env, table, values);
+  let index: number;
+  try {
+    index = await appendRow(env, table, values);
+  } catch (err) {
+    if (previous) {
+      await setLastWrite(env.DB, chatId, previous).catch((e) =>
+        console.error('không trả lại được dòng /undo của khoản trước:', e));
+    }
+    throw err;
+  }
 
   // Từ đây dòng đã nằm trong Excel: lỗi chỉ được log, KHÔNG ném ra. Ném ra thì writeOrQueue
   // và cron đưa khoản vào hàng đợi rồi ghi lại → hai dòng trùng nhau.

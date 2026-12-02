@@ -61,19 +61,24 @@ export async function clearLastWrite(db: D1Database, chatId: number): Promise<vo
   await db.prepare('DELETE FROM last_write WHERE chat_id = ?').bind(chatId).run();
 }
 
-/** Đọc rồi xoá — /undo chỉ dùng được một lần cho mỗi lần ghi. */
-export async function takeLastWrite(db: D1Database, chatId: number): Promise<LastWrite | null> {
+export async function readLastWrite(db: D1Database, chatId: number): Promise<LastWrite | null> {
   const r = await db.prepare(
     'SELECT sheet, table_name, row_index, values_json FROM last_write WHERE chat_id = ?',
   ).bind(chatId).first<{
     sheet: string; table_name: string; row_index: number; values_json: string;
   }>();
   if (!r) return null;
-  await clearLastWrite(db, chatId);
   return {
     sheet: r.sheet, tableName: r.table_name,
     rowIndex: r.row_index, valuesJson: r.values_json,
   };
+}
+
+/** Đọc rồi xoá — /undo chỉ dùng được một lần cho mỗi lần ghi. */
+export async function takeLastWrite(db: D1Database, chatId: number): Promise<LastWrite | null> {
+  const r = await readLastWrite(db, chatId);
+  if (r) await clearLastWrite(db, chatId);
+  return r;
 }
 
 export async function putPending(db: D1Database, p: PendingEntry): Promise<void> {
