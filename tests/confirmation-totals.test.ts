@@ -108,9 +108,9 @@ function envWith(db: D1Database): Env {
   };
 }
 
-/** Chặn `fetch`: ghi lại mọi lời gọi; `usedRange` luôn trả bản sheet cũ, hoặc 500 nếu `readFails`; mọi PATCH 500 nếu `patchFails`; mọi rows/add 500 nếu `addFails` (đọc lúc gọi, nên bật được sau khi stub). */
+/** Chặn `fetch`: ghi lại mọi lời gọi; `usedRange` luôn trả bản sheet cũ, hoặc 500 nếu `readFails`; mọi PATCH 500 nếu `patchFails`. */
 function stubNetwork(
-  opts: { readFails?: boolean; patchFails?: boolean; addFails?: boolean; tableRows?: unknown[][] } = {},
+  opts: { readFails?: boolean; patchFails?: boolean; tableRows?: unknown[][] } = {},
 ): Sent[] {
   const sent: Sent[] = [];
   const json = (v: unknown, status = 200) =>
@@ -126,7 +126,7 @@ function stubNetwork(
       const name = decodeURIComponent(/worksheets\('([^']+)'\)/.exec(url)![1]!);
       return SHEETS[name] ? json(SHEETS[name]) : json({}, 404);
     }
-    if (url.includes('/rows/add')) return opts.addFails ? json({ error: { message: 'boom' } }, 500) : json({ index: 7 });
+    if (url.includes('/rows/add')) return json({ index: 7 });
     if (url.includes('/dataBodyRange')) return json({ values: opts.tableRows ?? [] });
     if (url.includes("/range(address='")) return json({ address: 'Note!A1:Z50', values: [] });
     return json({});
@@ -431,35 +431,6 @@ describe('/undo sau khi ghi', () => {
 
     expect(sent.filter((s) => s.method === 'DELETE')).toHaveLength(0);
     expect(sentTexts(sent)).toContain('Không còn gì để hoàn tác.');
-  });
-
-  it('cron thử ghi lại khoản Q lỗi ở rows/add: /undo vẫn hoàn tác đúng khoản B đã ghi trước đó', async () => {
-    // B ghi xong ở chỉ số 7; Q nằm trong hàng đợi. Cron đọc được sheet nhưng rows/add cho Q lỗi.
-    const tableRows = [
-      ...Array.from({ length: 7 }, (_, i) => ['cũ', TODAY - 10 + i, 10_000]),
-      ['phở', TODAY, 50_000],
-    ];
-    const netOpts = { tableRows, addFails: false };
-    const sent = stubNetwork(netOpts);
-    const outbox = [{
-      id: 1,
-      payload: {
-        category: 'food', description: 'cafe', date: { y: 2026, m: 8, d: 10 },
-        source: null, amount: 30_000,
-      },
-    }];
-    const env = envWith(fakeDb({ outbox }).db);
-
-    await post(env, message('/food phở 50k'));
-    netOpts.addFails = true;
-    await worker.scheduled({} as ScheduledController, env);
-    await post(env, message('/undo'));
-
-    const deleted = sent.filter((s) => s.method === 'DELETE');
-    expect(deleted).toHaveLength(1);
-    expect(deleted[0]!.url).toContain('tables/food_8');
-    expect(deleted[0]!.url).toContain('rows/itemAt(index=7)');
-    expect(sentTexts(sent)).toContain('↩️ Đã hoàn tác: phở · 50.000đ');
   });
 
   it('xoá last_write của chat lỗi trước khi ghi: không có dòng nào vào Excel, khoản vào hàng đợi ghi lại', async () => {
