@@ -3,7 +3,7 @@ import {
 } from './sheet';
 
 export interface Totals {
-  /** Tổng nhóm trong tháng của khoản, đã gồm khoản vừa ghi nếu là khoản chi */
+  /** Tổng nhóm trong tháng của khoản, đã gồm khoản vừa ghi */
   categoryMonth: number;
   /** Tổng chi của `daySerial` (không gồm thu nhập / đầu tư / tiết kiệm), đã gồm khoản vừa ghi nếu là khoản chi */
   today: number;
