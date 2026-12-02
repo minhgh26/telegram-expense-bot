@@ -14,7 +14,7 @@ export interface Totals {
 /** Khoản vừa ghi: sheet đã đọc chưa có nó nên phải tự cộng vào. */
 export interface Written {
   amount: number;
-  /** Khoản chi thì cộng vào cả ba tổng; thu nhập / đầu tư / tiết kiệm thì không cộng gì. */
+  /** Khoản chi thì cộng vào cả ba tổng; thu nhập / đầu tư / tiết kiệm chỉ cộng vào tổng nhóm. */
   spend: boolean;
 }
 
@@ -39,7 +39,7 @@ export function sumDay(sheet: SheetData, daySerial: number): number {
 
 /**
  * Ba tổng sau khi cộng khoản vừa ghi. Hàm thuần trên sheet đã đọc TRƯỚC khi ghi.
- * Khoản không phải chi thì trả đúng số trước khi ghi.
+ * Khoản không phải chi chỉ cộng vào `categoryMonth`; hai tổng chi giữ đúng số trước khi ghi.
  */
 export function computeTotals(
   sheet: SheetData, categoryLabel: string, daySerial: number, written: Written,
@@ -59,7 +59,7 @@ export function computeTotals(
 
   const add = written.spend ? written.amount : 0;
   return {
-    categoryMonth: categoryMonth + add,
+    categoryMonth: categoryMonth + written.amount,
     today: sumDay(sheet, daySerial) + add,
     monthSpend: monthSpend + add,
   };

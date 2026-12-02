@@ -240,27 +240,39 @@ describe('tin ✅ của khoản chi gồm khoản vừa ghi', () => {
   });
 });
 
-describe('/income, /invest, /saving giữ tin ✅ như trước', () => {
-  it('/income lương 20tr: cả ba dòng là số trước khi ghi', async () => {
+describe('/income, /invest, /saving: dòng 1 cộng khoản, dòng 2 và 3 giữ nguyên', () => {
+  it('/income lương 20tr: dòng 1 cộng 20tr, dòng 2 và 3 là số trước khi ghi', async () => {
     const sent = stubNetwork();
     await post(envWith(fakeDb().db), message('/income lương 20tr'));
 
     expect(figures(confirmationOf(sent))).toEqual([
-      ['Thu nhập (T8)', '20.000.000đ'],
+      ['Thu nhập (T8)', '40.000.000đ'],
       ['Hôm nay', '180.000đ'],
       ['Tổng chi T8', '8.400.000đ'],
+    ]);
+  });
+
+  it('/income lương 20tr ghi lùi sang tháng 7: dòng 1 là tổng tháng 7 đã cộng 20tr', async () => {
+    // Sheet tháng 7 không có dòng Thu nhập trong M:O: dòng 1 phải đúng bằng khoản vừa ghi.
+    const sent = stubNetwork();
+    await post(envWith(fakeDb().db), message('/income 28/7 lương 20tr'));
+
+    expect(figures(confirmationOf(sent))).toEqual([
+      ['Thu nhập (T7)', '20.000.000đ'],
+      ['Ngày 28/07', '60.000đ'],
+      ['Tổng chi T7', '6.000.000đ'],
     ]);
   });
 
   it.each([
     ['/invest quỹ 1tr', 'Đầu tư (T8)'],
     ['/saving tiết kiệm 1tr', 'Tiết kiệm (T8)'],
-  ])('%s: dòng 1 là số trước khi ghi, không cộng 1.000.000đ', async (text, label) => {
+  ])('%s: dòng 1 cộng 1.000.000đ, dòng 2 và 3 giữ nguyên', async (text, label) => {
     const sent = stubNetwork();
     await post(envWith(fakeDb().db), message(text));
 
     expect(figures(confirmationOf(sent))).toEqual([
-      [label, '0đ'],
+      [label, '1.000.000đ'],
       ['Hôm nay', '180.000đ'],
       ['Tổng chi T8', '8.400.000đ'],
     ]);

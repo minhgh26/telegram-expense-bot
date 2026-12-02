@@ -55,18 +55,18 @@ describe('computeTotals — khoản chi vừa ghi được cộng vào cả ba t
 });
 
 describe('computeTotals — khoản không phải chi (thu nhập, đầu tư, tiết kiệm)', () => {
-  it('không cộng gì: cả ba tổng giữ đúng số trước khi ghi', () =>
+  it('dòng 1 cộng khoản vừa ghi; Tổng chi và chi hôm nay giữ nguyên', () =>
     expect(computeTotals(sheet, 'Thu nhập', T, INCOME_20TR)).toEqual({
-      categoryMonth: 3_000_000, today: 77_000, monthSpend: 3_240_000,
+      categoryMonth: 23_000_000, today: 77_000, monthSpend: 3_240_000,
     }));
 
-  it('nhóm không có trong M:O vẫn là 0 trước khi ghi', () =>
+  it('nhóm không có trong M:O: dòng 1 bằng đúng khoản vừa ghi', () =>
     expect(computeTotals(sheet, 'Đầu tư', T, { amount: 1_000_000, spend: false }).categoryMonth)
-      .toBe(0));
+      .toBe(1_000_000));
 
-  it('sheet rỗng → tất cả 0', () =>
+  it('sheet rỗng: dòng 1 bằng khoản vừa ghi, Tổng chi và chi hôm nay vẫn 0', () =>
     expect(computeTotals({ address: 'Tháng 9!A1:A1', values: [] }, 'Ăn uống sinh hoạt', T, INCOME_20TR))
-      .toEqual({ categoryMonth: 0, today: 0, monthSpend: 0 }));
+      .toEqual({ categoryMonth: 20_000_000, today: 0, monthSpend: 0 }));
 
   it('vùng bắt đầu từ cột M vẫn đọc đúng bảng tổng hợp', () => {
     // Cắt 12 cột đầu và khai báo địa chỉ bắt đầu từ M — mô phỏng cách usedRange
@@ -77,7 +77,7 @@ describe('computeTotals — khoản không phải chi (thu nhập, đầu tư, t
       values: sheet.values.map((r) => r.slice(12)),
     };
     const t = computeTotals(onlySummary, 'Ăn uống sinh hoạt', T, INCOME_20TR);
-    expect(t.categoryMonth).toBe(890_000);
+    expect(t.categoryMonth).toBe(20_890_000);
     expect(t.monthSpend).toBe(3_240_000);
     expect(t.today).toBe(0);
   });
