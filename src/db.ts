@@ -57,6 +57,10 @@ export async function setLastWrite(db: D1Database, chatId: number, w: LastWrite)
   ).bind(chatId, w.sheet, w.tableName, w.rowIndex, w.valuesJson, Date.now()).run();
 }
 
+export async function clearLastWrite(db: D1Database, chatId: number): Promise<void> {
+  await db.prepare('DELETE FROM last_write WHERE chat_id = ?').bind(chatId).run();
+}
+
 /** Đọc rồi xoá — /undo chỉ dùng được một lần cho mỗi lần ghi. */
 export async function takeLastWrite(db: D1Database, chatId: number): Promise<LastWrite | null> {
   const r = await db.prepare(
@@ -65,7 +69,7 @@ export async function takeLastWrite(db: D1Database, chatId: number): Promise<Las
     sheet: string; table_name: string; row_index: number; values_json: string;
   }>();
   if (!r) return null;
-  await db.prepare('DELETE FROM last_write WHERE chat_id = ?').bind(chatId).run();
+  await clearLastWrite(db, chatId);
   return {
     sheet: r.sheet, tableName: r.table_name,
     rowIndex: r.row_index, valuesJson: r.values_json,

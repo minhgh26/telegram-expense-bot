@@ -44,6 +44,8 @@ interface Query { sql: string; args: unknown[] }
 interface FakeDbOpts {
   pending?: { id: string; payload: unknown };
   outbox?: { id: number; payload: unknown }[];
+  /** Câu lệnh chứa chuỗi này ném lỗi khi chạy (D1 hỏng đúng câu đó). */
+  failSql?: string;
 }
 
 /** D1 giả: đủ cho token còn hạn, khoản chờ nút, hàng đợi ghi lại, và dòng ghi gần nhất cho /undo. Mọi câu lệnh được ghi lại. */
@@ -70,6 +72,13 @@ function fakeDb(opts: FakeDbOpts = {}) {
         sheet: args[1], table_name: args[2], row_index: args[3], values_json: args[4],
       };
     }
+    if (sql.includes('DELETE FROM last_write')) lastWrite = null;
+  };
+  // Lỗi D1 ném ở lúc chạy (run), và chỉ khi câu đó được chạy thành công mới nhớ trạng thái.
+  const exec = (sql: string, args: unknown[]) => {
+    if (opts.failSql && sql.includes(opts.failSql)) throw new Error('D1 boom');
+    remember(sql, args);
+    return { meta: { changes: 1 } };
   };
   const outboxRows = () => (opts.outbox ?? []).map((o) => ({
     id: o.id, chat_id: CHAT, payload_json: JSON.stringify(o.payload), attempts: 0,
@@ -81,10 +90,9 @@ function fakeDb(opts: FakeDbOpts = {}) {
       all: async () => ({ results: outboxRows() }),
       bind: (...args: unknown[]) => {
         queries.push({ sql, args });
-        remember(sql, args);
         return {
           first: async () => first(sql, args),
-          run: async () => ({ meta: { changes: 1 } }),
+          run: async () => exec(sql, args),
           all: async () => ({ results: outboxRows() }),
         };
       },
@@ -400,5 +408,39 @@ describe('/undo sau khi ghi', () => {
     expect(deleted).toHaveLength(1);
     expect(deleted[0]!.url).toContain('tables/food_8');
     expect(deleted[0]!.url).toContain('rows/itemAt(index=7)');
+  });
+
+  it('khoản B ghi xong nhưng lưu dòng cho /undo lỗi: /undo không xoá khoản A, báo không còn gì', async () => {
+    // Sau khi ghi B, sheet có cả A và B. Nếu last_write vẫn trỏ A, /undo sẽ xoá nhầm A.
+    const tableRows = [
+      ...Array.from({ length: 7 }, (_, i) => ['cũ', TODAY - 10 + i, 10_000]),
+      ['phở', TODAY, 50_000],
+      ['cafe', TODAY, 30_000],
+    ];
+    const sent = stubNetwork({ tableRows });
+    const opts: FakeDbOpts = {};
+    const fake = fakeDb(opts);
+    const env = envWith(fake.db);
+
+    await post(env, message('/food phở 50k'));
+    // Chỉ hỏng lượt ghi lại của khoản B, sau khi A đã ghi được.
+    opts.failSql = 'INTO last_write';
+    sent.length = 0;
+    await post(env, message('/food cafe 30k'));
+    await post(env, message('/undo'));
+
+    expect(sent.filter((s) => s.method === 'DELETE')).toHaveLength(0);
+    expect(sentTexts(sent)).toContain('Không còn gì để hoàn tác.');
+  });
+
+  it('xoá last_write của chat lỗi trước khi ghi: không có dòng nào vào Excel, khoản vào hàng đợi ghi lại', async () => {
+    const sent = stubNetwork();
+    const fake = fakeDb({ failSql: 'DELETE FROM last_write' });
+
+    await post(envWith(fake.db), message('/food phở 50k'));
+
+    expect(writtenRows(sent)).toHaveLength(0);
+    expect(fake.queries.some((q) => q.sql.includes('INTO outbox'))).toBe(true);
+    expect(sentTexts(sent).some((t) => t.startsWith('⏳'))).toBe(true);
   });
 });

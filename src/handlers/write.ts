@@ -1,5 +1,5 @@
 import { CATEGORIES, type CategoryKey, sheetName, tableName } from '../config';
-import { enqueue, logWrite, setLastWrite } from '../db';
+import { clearLastWrite, enqueue, logWrite, setLastWrite } from '../db';
 import type { Env } from '../env';
 import { AuthExpiredError } from '../graph/auth';
 import type { RowValues } from '../graph/sheet';
@@ -48,6 +48,10 @@ export async function performWrite(
   // Đọc TRƯỚC khi ghi: OneDrive có thể trả bản sheet cũ ngay sau lệnh ghi (chưa xác
   // minh), nên tổng được tự cộng khoản vừa ghi. Lỗi ở đây ném ra trước khi có dòng nào vào Excel.
   const before = await readSheet(env, sheet);
+
+  // Xoá bản ghi /undo của khoản trước TRƯỚC khi có dòng mới: nếu lưu bản ghi mới lỗi, /undo
+  // báo không còn gì thay vì xoá nhầm khoản trước. Lỗi ở đây ném ra trước khi có dòng nào.
+  await clearLastWrite(env.DB, chatId);
 
   const index = await appendRow(env, table, values);
 
