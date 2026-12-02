@@ -32,9 +32,8 @@ export async function appendRow(
  * Vá định dạng cột Ngày cho dòng vừa thêm.
  *
  * `null` ở hai cột kia để giữ nguyên định dạng sẵn có — cột số tiền đã có định
- * dạng tiền tệ VND. Tách khỏi `appendRow` để chạy song song với các lệnh đọc:
- * nó chỉ đổi `numberFormat`, không đụng tới `values`, nên không ảnh hưởng kết
- * quả đọc dù hai lệnh chạy chồng lên nhau.
+ * dạng tiền tệ VND. Tách khỏi `appendRow` để chạy song song với ghi D1 và log:
+ * nó chỉ đổi `numberFormat`, không đụng tới dữ liệu ô.
  */
 export async function fixDateFormat(
   env: Env, table: string, index: number,

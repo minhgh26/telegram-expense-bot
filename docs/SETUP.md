@@ -47,7 +47,37 @@ Ngày làm: `<điền>`
 4. Lấy Telegram user id của bạn → `ALLOWED_CHAT_ID`:
    - Nhắn một tin bất kỳ cho bot vừa tạo
    - Mở `https://api.telegram.org/bot<TOKEN>/getUpdates`
-   - Đọc `result[0].message.from.id`
+   - Đọc `message.from.id` của mục thuộc tài khoản bạn: `result` liệt kê mọi người đã nhắn bot,
+     nên chọn đúng mục (đối chiếu `from.first_name` / `from.username`), đừng mặc định lấy `result[0]`.
+   - Có nhiều tài khoản Telegram (máy khác, số khác)? Mỗi tài khoản nhắn bot một tin, rồi đọc
+     `from.id` của từng mục trong `getUpdates` như trên. Điền tất cả vào `ALLOWED_CHAT_ID`, cách
+     nhau bằng dấu phẩy: `111111,222222` (khoảng trắng quanh dấu phẩy cũng được). Mọi tài khoản
+     trong danh sách ghi vào cùng một workbook; tài khoản ngoài danh sách bị bỏ qua im lặng.
+   - Thêm tài khoản **sau khi đã đăng ký webhook** (mục 4): `getUpdates` bị Telegram từ chối
+     (lỗi 409) khi webhook đang bật. Phải gỡ webhook **trước** khi tài khoản mới nhắn: nếu nhắn
+     lúc webhook còn bật, Worker nhận tin, trả 200 rồi bỏ qua (tài khoản chưa có trong danh sách),
+     Telegram coi như đã giao và xoá, `getUpdates` sẽ không còn mục nào của tài khoản đó. Làm
+     lần lượt:
+     1. Gỡ webhook tạm: `curl "https://api.telegram.org/bot<TOKEN>/deleteWebhook"`
+        (không thêm `drop_pending_updates`, để không mất tin đang chờ).
+     2. Tài khoản mới nhắn bot một tin bất kỳ (bot im lặng, không trả lời — đúng, vì webhook đang
+        tắt; Telegram giữ tin trong hàng chờ của `getUpdates`).
+     3. Mở `https://api.telegram.org/bot<TOKEN>/getUpdates`, tìm mục của tài khoản mới, đọc
+        `message.from.id`.
+     4. Chạy lại lệnh `setWebhook` ở mục 4 ngay sau đó. Trong lúc gỡ webhook bot không xử lý
+        tin nào; Telegram giữ các tin đó và gửi lại khi webhook bật lại. Tin thử của tài khoản
+        mới sẽ bị bỏ qua hẳn nếu bước 5 chưa xong, nên **đừng dùng một khoản chi thật làm tin thử**
+        (sẽ không có dòng nào được ghi).
+     5. Đặt lại secret (bên dưới) với danh sách mới.
+   - Thêm hoặc bớt tài khoản sau này: đặt lại secret với danh sách mới, không cần deploy lại:
+     ```bash
+     npx wrangler secret put ALLOWED_CHAT_ID
+     ```
+     Chưa đặt `ALLOWED_CHAT_ID` thì không tài khoản nào được dùng bot.
+   - **Lần đầu chuyển từ một id sang danh sách**: phải `npm run deploy` bản code có hỗ trợ danh
+     sách **trước** khi đặt secret là danh sách. Bản cũ so nguyên chuỗi `ALLOWED_CHAT_ID` với id
+     người gửi, nên `111111,222222` không khớp ai: mọi tài khoản, kể cả tài khoản gốc, bị bỏ qua
+     im lặng. Từ lần sau chỉ cần đặt lại secret.
 
 ---
 
@@ -152,3 +182,6 @@ npx wrangler d1 migrations apply expense-bot --remote
 `0003_pending_auth.sql` giữ `code_verifier` + `state` (PKCE) giữa lúc gửi `/reauth` và lúc
 Microsoft redirect về `/oauth/callback` — thay cho `0002_pending_device_code.sql` (device code,
 đã bỏ, xem issue #11).
+
+`0004_pending_auth_chat_id.sql` thêm cột `chat_id` (nullable) để `/reauth` nhớ tài khoản đã gõ và
+OAuth callback báo kết quả về đúng tài khoản đó. **Chạy lệnh trên trước khi deploy** bản này.

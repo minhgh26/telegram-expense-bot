@@ -3,7 +3,7 @@ import type { Env } from '../env';
 import { decodeStoredEntry, type ParsedEntry } from '../parse/message';
 import { answerCallback, sendMessage } from '../telegram/api';
 import { formatVND } from '../telegram/format';
-import { performWrite, type ExactEntry } from './write';
+import { type ExactEntry, writeOrQueue } from './write';
 
 /**
  * `callback_data` của Telegram tối đa 64 byte — không nhét được cả khoản chi.
@@ -50,5 +50,5 @@ export async function resolveAmount(
   };
 
   await answerCallback(env, cbId);
-  await performWrite(env, chatId, exact);
+  await writeOrQueue(env, chatId, exact);
 }

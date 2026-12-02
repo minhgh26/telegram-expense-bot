@@ -1,17 +1,21 @@
 export const WORKBOOK_YEAR = 2026;
 export const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
 
-/** 9 lệnh ghi. Khoá = lệnh (không có dấu /). Nguồn: sheet Note cột J–K. */
+/**
+ * 9 lệnh ghi. Khoá = lệnh (không có dấu /). Nguồn: sheet Note cột J–K.
+ * `spend`: nhóm chi tiêu (cộng vào tổng chi). Khớp các khối chi A:C và E:G trên sheet
+ * (SPEND_BLOCKS trong src/graph/sheet.ts); thu nhập, đầu tư, tiết kiệm thì không.
+ */
 export const CATEGORIES = {
-  food:          { table: 'food',          label: 'Ăn uống sinh hoạt' },
-  eat_out:       { table: 'eat_out',       label: 'Ăn ngoài' },
-  transport:     { table: 'transport',     label: 'Phương tiện di chuyển' },
-  force:         { table: 'force',         label: 'Chi tiêu bắt buộc' },
-  other:         { table: 'other',         label: 'Linh tinh' },
-  other_expense: { table: 'other_expense', label: 'Chi tiêu khác' },
-  income:        { table: 'income',        label: 'Thu nhập' },
-  invest:        { table: 'invest',        label: 'Đầu tư' },
-  saving:        { table: 'saving',        label: 'Tiết kiệm' },
+  food:          { table: 'food',          label: 'Ăn uống sinh hoạt',    spend: true },
+  eat_out:       { table: 'eat_out',       label: 'Ăn ngoài',             spend: true },
+  transport:     { table: 'transport',     label: 'Phương tiện di chuyển', spend: true },
+  force:         { table: 'force',         label: 'Chi tiêu bắt buộc',    spend: true },
+  other:         { table: 'other',         label: 'Linh tinh',            spend: true },
+  other_expense: { table: 'other_expense', label: 'Chi tiêu khác',        spend: true },
+  income:        { table: 'income',        label: 'Thu nhập',             spend: false },
+  invest:        { table: 'invest',        label: 'Đầu tư',               spend: false },
+  saving:        { table: 'saving',        label: 'Tiết kiệm',            spend: false },
 } as const;
 
 export type CategoryKey = keyof typeof CATEGORIES;

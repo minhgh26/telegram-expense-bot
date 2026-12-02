@@ -7,14 +7,14 @@ const TOKEN_TABLE = 'ms_token';
 const CALLBACK_URL = 'https://worker.example.workers.dev/oauth/callback';
 
 interface Call { sql: string; args: unknown[] }
-interface Pending { codeVerifier: string; state: string; expiresAt: number }
+interface Pending { codeVerifier: string; state: string; expiresAt: number; chatId?: number | null }
 
 function fakeDb(pending: Pending | null, storedChain: string | null = null) {
   const calls: Call[] = [];
   const row = (sql: string) => {
     if (sql.includes(PENDING_TABLE)) {
       return pending
-        ? { code_verifier: pending.codeVerifier, state: pending.state, expires_at: pending.expiresAt }
+        ? { code_verifier: pending.codeVerifier, state: pending.state, expires_at: pending.expiresAt, chat_id: pending.chatId ?? null }
         : null;
     }
     if (sql.includes(TOKEN_TABLE) && storedChain) {
@@ -57,10 +57,11 @@ function fakeEnv(db: D1Database): Env {
 
 /** authCode = phản hồi cho grant_type=authorization_code, probe = cho grant_type=refresh_token. */
 function stubNetwork(authCode?: unknown, probe?: unknown) {
-  const sent: string[] = [];
+  const sent: { text: string; chatId: unknown }[] = [];
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
     if (url.includes('api.telegram.org')) {
-      sent.push(JSON.parse(init.body as string).text);
+      const body = JSON.parse(init.body as string);
+      sent.push({ text: body.text, chatId: body.chat_id });
       return new Response('{}', { headers: { 'content-type': 'application/json' } });
     }
     const grant = new URLSearchParams(init.body as string).get('grant_type');
@@ -133,7 +134,7 @@ describe('handleOAuthCallback — state khớp, dùng một lần', () => {
 
     expect(res.status).toBe(400);
     expect(sent).toHaveLength(1);
-    expect(sent[0]).toContain('hết hạn');
+    expect(sent[0]?.text).toContain('hết hạn');
   });
 
   it('Microsoft trả ?error= (từ chối đăng nhập) → báo nguyên văn qua Telegram', async () => {
@@ -146,7 +147,7 @@ describe('handleOAuthCallback — state khớp, dùng một lần', () => {
     );
 
     expect(res.status).toBe(400);
-    expect(sent[0]).toContain('AADSTS_TU_CHOI');
+    expect(sent[0]?.text).toContain('AADSTS_TU_CHOI');
   });
 
   it('thiếu code dù state khớp → báo qua Telegram', async () => {
@@ -156,7 +157,7 @@ describe('handleOAuthCallback — state khớp, dùng một lần', () => {
     const res = await handleOAuthCallback(fakeEnv(db), new URL(`${CALLBACK_URL}?state=STATE123`));
 
     expect(res.status).toBe(400);
-    expect(sent[0]).toContain('Thiếu code');
+    expect(sent[0]?.text).toContain('Thiếu code');
   });
 
   it('đổi code lấy token thất bại → báo nguyên văn lỗi Microsoft, không ghi kho', async () => {
@@ -170,7 +171,7 @@ describe('handleOAuthCallback — state khớp, dùng một lần', () => {
     );
 
     expect(res.status).toBe(400);
-    expect(sent[0]).toContain('AADSTS70008');
+    expect(sent[0]?.text).toContain('AADSTS70008');
     expect(tokenWrite(calls)).toBeUndefined();
   });
 
@@ -181,7 +182,7 @@ describe('handleOAuthCallback — state khớp, dùng một lần', () => {
     await handleOAuthCallback(fakeEnv(db), new URL(`${CALLBACK_URL}?code=abc&state=STATE123`));
 
     expect(tokenWrite(calls)).toBeUndefined();
-    expect(sent[0]).toContain('refresh token');
+    expect(sent[0]?.text).toContain('refresh token');
   });
 
   it('code đổi được, chuỗi mới đổi thử thành công → ghi kho và báo thành công', async () => {
@@ -199,7 +200,7 @@ describe('handleOAuthCallback — state khớp, dùng một lần', () => {
     const write = tokenWrite(calls);
     // adoptChainIfUsable đổi thử lại (probe) trước khi ghi — chuỗi cất đi là RT_2, không phải RT_1.
     expect(write?.args).toContain('RT_2');
-    expect(sent[0]).toContain('Bot ghi được rồi');
+    expect(sent[0]?.text).toContain('Bot ghi được rồi');
   });
 
   it('code đổi được nhưng chuỗi mới không đổi thử được → không ghi kho', async () => {
@@ -212,6 +213,61 @@ describe('handleOAuthCallback — state khớp, dùng một lần', () => {
     await handleOAuthCallback(fakeEnv(db), new URL(`${CALLBACK_URL}?code=abc&state=STATE123`));
 
     expect(tokenWrite(calls)).toBeUndefined();
-    expect(sent[0]).toContain('AADSTS70000');
+    expect(sent[0]?.text).toContain('AADSTS70000');
+  });
+});
+
+describe('handleOAuthCallback — tin báo về đúng tài khoản gõ /reauth', () => {
+  const env = (db: D1Database): Env => ({ ...fakeEnv(db), ALLOWED_CHAT_ID: '1,2' });
+  const GOOD = `${CALLBACK_URL}?code=abc&state=STATE123`;
+
+  it.each([
+    ['hết hạn', { expiresAt: Date.now() - 1000 }, GOOD, undefined],
+    ['Microsoft từ chối', {}, `${CALLBACK_URL}?error=access_denied&state=STATE123`, undefined],
+    ['thiếu code', {}, `${CALLBACK_URL}?state=STATE123`, undefined],
+    ['đổi code thất bại', {}, GOOD, { error: 'invalid_grant' }],
+    ['không có refresh token', {}, GOOD, { access_token: 'AT' }],
+  ])('%s → tin tới chat đã lưu trong pending', async (_n, over, url, authCode) => {
+    const { db } = fakeDb({ ...PENDING, ...over, chatId: 2 });
+    const sent = stubNetwork(authCode);
+
+    await handleOAuthCallback(env(db), new URL(url));
+
+    expect(sent.map((m) => m.chatId)).toEqual([2]);
+  });
+
+  it('thành công (chuỗi dùng được) → tin tới chat đã lưu', async () => {
+    const { db } = fakeDb({ ...PENDING, chatId: 2 }, 'RT_CU');
+    const sent = stubNetwork(
+      { access_token: 'AT', refresh_token: 'RT_MOI', expires_in: 3600 },
+      { access_token: 'AT', refresh_token: 'RT_KE', expires_in: 3600 },
+    );
+
+    await handleOAuthCallback(env(db), new URL(GOOD));
+
+    expect(sent.map((m) => m.chatId)).toEqual([2]);
+    expect(sent[0]?.text).toContain('Bot ghi được rồi');
+  });
+
+  it('chuỗi mới không dùng được → tin tới chat đã lưu', async () => {
+    const { db } = fakeDb({ ...PENDING, chatId: 2 });
+    const sent = stubNetwork(
+      { access_token: 'AT', refresh_token: 'RT_MOI', expires_in: 3600 },
+      { error: 'invalid_grant', error_description: 'AADSTS70000' },
+    );
+
+    await handleOAuthCallback(env(db), new URL(GOOD));
+
+    expect(sent.map((m) => m.chatId)).toEqual([2]);
+    expect(sent[0]?.text).toContain('AADSTS70000');
+  });
+
+  it('pending cũ không có chat id → tin tới id đầu tiên trong danh sách (cả khi có dấu cách)', async () => {
+    const { db } = fakeDb({ ...PENDING, expiresAt: Date.now() - 1000 });
+    const sent = stubNetwork();
+
+    await handleOAuthCallback({ ...env(db), ALLOWED_CHAT_ID: '111, 222' }, new URL(GOOD));
+
+    expect(sent.map((m) => m.chatId)).toEqual([111]);
   });
 });

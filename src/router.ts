@@ -1,11 +1,9 @@
-import { enqueue } from './db';
 import type { Env } from './env';
-import { AuthExpiredError } from './graph/auth';
 import { askAmount, resolveAmount } from './handlers/ambiguous';
 import { handleMonth, handleToday } from './handlers/query';
 import { handleReauth } from './handlers/reauth';
 import { handleUndo } from './handlers/undo';
-import { type ExactEntry, performWrite } from './handlers/write';
+import { type ExactEntry, writeOrQueue } from './handlers/write';
 import { parseMessage } from './parse/message';
 import { loadNote } from './note';
 import { sendMessage } from './telegram/api';
@@ -61,19 +59,5 @@ export async function handleUpdate(
   const exact: ExactEntry = {
     ...entry, amount: entry.amount.amount,
   };
-  try {
-    await performWrite(env, chatId, exact);
-  } catch (err) {
-    if (err instanceof AuthExpiredError) {
-      await sendMessage(
-        env, chatId,
-        '🔑 Hết hiệu lực xác thực, chưa ghi được khoản này.\n'
-        + 'Gửi /reauth để cấp quyền lại, rồi nhập lại khoản.',
-      );
-      return;
-    }
-    // Graph lỗi → không được mất khoản chi. Đưa vào hàng đợi, cron sẽ thử lại.
-    await enqueue(env.DB, chatId, JSON.stringify(exact));
-    await sendMessage(env, chatId, '⏳ Đã nhận, đang ghi lại. Sẽ báo khi xong.');
-  }
+  await writeOrQueue(env, chatId, exact);
 }
