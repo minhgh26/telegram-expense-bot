@@ -1,11 +1,12 @@
 import { CATEGORIES, type CategoryKey, sheetName, tableName } from '../config';
-import { logWrite, setLastWrite } from '../db';
+import { enqueue, logWrite, setLastWrite } from '../db';
 import type { Env } from '../env';
+import { AuthExpiredError } from '../graph/auth';
 import type { RowValues } from '../graph/sheet';
 import { computeTotals } from '../graph/totals';
 import { appendRow, fixDateFormat, readSheet } from '../graph/workbook';
 import { toExcelSerial, vnToday } from '../parse/date';
-import { DEFERRED_ALLOWED, type ParsedEntry } from '../parse/message';
+import type { ParsedEntry } from '../parse/message';
 import { sendMessage } from '../telegram/api';
 import { confirmation } from '../telegram/format';
 import { tidyTable } from './tidy';
@@ -44,8 +45,8 @@ export async function performWrite(
   const values = buildRow(e);
   const [description, serial] = values;
 
-  // Đọc TRƯỚC khi ghi: OneDrive trả bản sheet cũ ngay sau lệnh ghi, nên tổng được
-  // tự cộng khoản vừa ghi. Lỗi ở đây ném ra trước khi có dòng nào vào Excel.
+  // Đọc TRƯỚC khi ghi: OneDrive có thể trả bản sheet cũ ngay sau lệnh ghi (chưa xác
+  // minh), nên tổng được tự cộng khoản vừa ghi. Lỗi ở đây ném ra trước khi có dòng nào vào Excel.
   const before = await readSheet(env, sheet);
 
   const index = await appendRow(env, table, values);
@@ -64,10 +65,9 @@ export async function performWrite(
 
   const label = CATEGORIES[e.category].label;
   // Tổng theo ngày CỦA KHOẢN VỪA GHI, không phải hôm nay — để con số hiện ra
-  // luôn chứa khoản vừa ghi, kể cả khi ghi lùi ngày. Khoản chi = sáu nhóm trong
-  // DEFERRED_ALLOWED, bộ đúng với các khối chi A:C và E:G trên sheet.
+  // luôn chứa khoản vừa ghi, kể cả khi ghi lùi ngày. Khoản chi lấy từ cờ `spend` của nhóm.
   const totals = computeTotals(before, label, serial, {
-    amount: e.amount, spend: DEFERRED_ALLOWED.has(e.category),
+    amount: e.amount, spend: CATEGORIES[e.category].spend,
   });
 
   const today = vnToday(Date.now());
@@ -78,4 +78,26 @@ export async function performWrite(
   // Dọn SAU tin xác nhận và không bao giờ ném ra ngoài: ném ra là khoản bị đẩy vào hàng
   // đợi ghi lại và ghi trùng dù nó đã nằm trong Excel.
   await tidyTable(env, chatId, table);
+}
+
+/**
+ * Mọi đường nhận khoản (gõ đủ số tiền, chọn nút số tiền mơ hồ) đi qua đây: lỗi Graph
+ * thì khoản vào hàng đợi ghi lại, không bao giờ mất.
+ */
+export async function writeOrQueue(env: Env, chatId: number, e: ExactEntry): Promise<void> {
+  try {
+    await performWrite(env, chatId, e);
+  } catch (err) {
+    if (err instanceof AuthExpiredError) {
+      await sendMessage(
+        env, chatId,
+        '🔑 Hết hiệu lực xác thực, chưa ghi được khoản này.\n'
+        + 'Gửi /reauth để cấp quyền lại, rồi nhập lại khoản.',
+      );
+      return;
+    }
+    // Graph lỗi → không được mất khoản chi. Đưa vào hàng đợi, cron sẽ thử lại.
+    await enqueue(env.DB, chatId, JSON.stringify(e));
+    await sendMessage(env, chatId, '⏳ Đã nhận, đang ghi lại. Sẽ báo khi xong.');
+  }
 }

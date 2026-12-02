@@ -46,9 +46,10 @@ interface FakeDbOpts {
   outbox?: { id: number; payload: unknown }[];
 }
 
-/** D1 giả: đủ cho token còn hạn, khoản chờ nút, và hàng đợi ghi lại. Mọi câu lệnh được ghi lại. */
+/** D1 giả: đủ cho token còn hạn, khoản chờ nút, hàng đợi ghi lại, và dòng ghi gần nhất cho /undo. Mọi câu lệnh được ghi lại. */
 function fakeDb(opts: FakeDbOpts = {}) {
   const queries: Query[] = [];
+  let lastWrite: Record<string, unknown> | null = null;
   const first = (sql: string, args: unknown[]) => {
     if (sql.includes('ms_token')) {
       return { refresh_token: 'R', access_token: 'AT', expires_at: NOW + 3_600_000 };
@@ -59,7 +60,16 @@ function fakeDb(opts: FakeDbOpts = {}) {
         payload_json: JSON.stringify(opts.pending.payload),
       };
     }
+    if (sql.includes('FROM last_write')) return lastWrite;
     return null;
+  };
+  // Cột `last_write` ghi theo đúng thứ tự bind của setLastWrite: chat, sheet, table, row, values, created.
+  const remember = (sql: string, args: unknown[]) => {
+    if (sql.includes('INTO last_write')) {
+      lastWrite = {
+        sheet: args[1], table_name: args[2], row_index: args[3], values_json: args[4],
+      };
+    }
   };
   const outboxRows = () => (opts.outbox ?? []).map((o) => ({
     id: o.id, chat_id: CHAT, payload_json: JSON.stringify(o.payload), attempts: 0,
@@ -71,6 +81,7 @@ function fakeDb(opts: FakeDbOpts = {}) {
       all: async () => ({ results: outboxRows() }),
       bind: (...args: unknown[]) => {
         queries.push({ sql, args });
+        remember(sql, args);
         return {
           first: async () => first(sql, args),
           run: async () => ({ meta: { changes: 1 } }),
@@ -90,7 +101,7 @@ function envWith(db: D1Database): Env {
 }
 
 /** Chặn `fetch`: ghi lại mọi lời gọi; `usedRange` luôn trả bản sheet cũ, hoặc 500 nếu `readFails`. */
-function stubNetwork(opts: { readFails?: boolean } = {}): Sent[] {
+function stubNetwork(opts: { readFails?: boolean; tableRows?: unknown[][] } = {}): Sent[] {
   const sent: Sent[] = [];
   const json = (v: unknown, status = 200) =>
     new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } });
@@ -105,7 +116,7 @@ function stubNetwork(opts: { readFails?: boolean } = {}): Sent[] {
       return SHEETS[name] ? json(SHEETS[name]) : json({}, 404);
     }
     if (url.includes('/rows/add')) return json({ index: 7 });
-    if (url.includes('/dataBodyRange')) return json({ values: [] });
+    if (url.includes('/dataBodyRange')) return json({ values: opts.tableRows ?? [] });
     if (url.includes("/range(address='")) return json({ address: 'Note!A1:Z50', values: [] });
     return json({});
   }));
@@ -304,5 +315,49 @@ describe('OneDrive lỗi ở bước đọc trước khi ghi', () => {
     expect(writtenRows(sent)).toHaveLength(0);
     expect(fake.queries.some((q) => q.sql.includes('INTO outbox'))).toBe(true);
     expect(sentTexts(sent).some((t) => t.startsWith('⏳'))).toBe(true);
+  });
+
+  it('đường chọn số tiền mơ hồ: không có dòng nào vào Excel, khoản vào hàng đợi ghi lại', async () => {
+    const pending = {
+      id: 'PEND0002',
+      payload: {
+        category: 'food', description: 'phở', date: { y: 2026, m: 8, d: 10 },
+        source: null, low: 5000, high: 5_000_000,
+      },
+    };
+    const sent = stubNetwork({ readFails: true });
+    const fake = fakeDb({ pending });
+
+    await post(envWith(fake.db), {
+      callback_query: {
+        id: 'CB', from: { id: CHAT }, data: 'a:PEND0002:lo',
+        message: { chat: { id: CHAT } },
+      },
+    });
+
+    expect(writtenRows(sent)).toHaveLength(0);
+    expect(fake.queries.some((q) => q.sql.includes('INTO outbox'))).toBe(true);
+    expect(sentTexts(sent).some((t) => t.startsWith('⏳'))).toBe(true);
+  });
+});
+
+describe('/undo sau khi ghi', () => {
+  it('xoá đúng dòng vừa ghi như trước', async () => {
+    // Bảng food_8 sau khi ghi: bảy dòng có sẵn (đã sắp theo ngày) rồi dòng phở ở chỉ số 7.
+    const tableRows = [
+      ...Array.from({ length: 7 }, (_, i) => ['cũ', TODAY - 10 + i, 10_000]),
+      ['phở', TODAY, 50_000],
+    ];
+    const sent = stubNetwork({ tableRows });
+    const fake = fakeDb();
+    const env = envWith(fake.db);
+
+    await post(env, message('/food phở 50k'));
+    await post(env, message('/undo'));
+
+    const deleted = sent.filter((s) => s.method === 'DELETE');
+    expect(deleted).toHaveLength(1);
+    expect(deleted[0]!.url).toContain('tables/food_8');
+    expect(deleted[0]!.url).toContain('rows/itemAt(index=7)');
   });
 });

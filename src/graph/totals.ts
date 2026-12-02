@@ -5,9 +5,9 @@ import {
 export interface Totals {
   /** Tổng nhóm trong tháng của khoản, đã gồm khoản vừa ghi nếu là khoản chi */
   categoryMonth: number;
-  /** Tổng chi của `daySerial` (không gồm thu nhập / đầu tư / tiết kiệm) */
+  /** Tổng chi của `daySerial` (không gồm thu nhập / đầu tư / tiết kiệm), đã gồm khoản vừa ghi nếu là khoản chi */
   today: number;
-  /** Tổng chi cả tháng của khoản */
+  /** Tổng chi cả tháng của khoản, đã gồm khoản vừa ghi nếu là khoản chi */
   monthSpend: number;
 }
 
