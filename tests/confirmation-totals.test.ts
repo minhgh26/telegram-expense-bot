@@ -100,8 +100,10 @@ function envWith(db: D1Database): Env {
   };
 }
 
-/** Chặn `fetch`: ghi lại mọi lời gọi; `usedRange` luôn trả bản sheet cũ, hoặc 500 nếu `readFails`. */
-function stubNetwork(opts: { readFails?: boolean; tableRows?: unknown[][] } = {}): Sent[] {
+/** Chặn `fetch`: ghi lại mọi lời gọi; `usedRange` luôn trả bản sheet cũ, hoặc 500 nếu `readFails`; mọi PATCH 500 nếu `patchFails`. */
+function stubNetwork(
+  opts: { readFails?: boolean; patchFails?: boolean; tableRows?: unknown[][] } = {},
+): Sent[] {
   const sent: Sent[] = [];
   const json = (v: unknown, status = 200) =>
     new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } });
@@ -110,6 +112,7 @@ function stubNetwork(opts: { readFails?: boolean; tableRows?: unknown[][] } = {}
     const body = init?.body ? JSON.parse(init.body as string) : {};
     sent.push({ url, method, body });
     if (url.startsWith('https://api.telegram.org/')) return json({ ok: true });
+    if (method === 'PATCH' && opts.patchFails) return json({ error: { message: 'boom' } }, 500);
     if (url.includes('/usedRange(')) {
       if (opts.readFails) return json({ error: { message: 'boom' } }, 500);
       const name = decodeURIComponent(/worksheets\('([^']+)'\)/.exec(url)![1]!);
@@ -338,6 +341,44 @@ describe('OneDrive lỗi ở bước đọc trước khi ghi', () => {
     expect(writtenRows(sent)).toHaveLength(0);
     expect(fake.queries.some((q) => q.sql.includes('INTO outbox'))).toBe(true);
     expect(sentTexts(sent).some((t) => t.startsWith('⏳'))).toBe(true);
+  });
+});
+
+describe('khoản đã vào Excel rồi thì lỗi sau đó không được ghi lại', () => {
+  it('gõ đủ số tiền, PATCH định dạng ngày 500: một dòng vào Excel, không vào hàng đợi', async () => {
+    const sent = stubNetwork({ patchFails: true });
+    const fake = fakeDb();
+
+    await post(envWith(fake.db), message('/food phở 50k'));
+
+    expect(writtenRows(sent)).toHaveLength(1);
+    expect(fake.queries.some((q) => q.sql.includes('INTO outbox'))).toBe(false);
+    expect(sentTexts(sent).some((t) => t.startsWith('⏳'))).toBe(false);
+    expect(sentTexts(sent).some((t) => t.startsWith('✅'))).toBe(true);
+  });
+
+  it('chọn số tiền mơ hồ, PATCH định dạng ngày 500: một dòng vào Excel, không vào hàng đợi', async () => {
+    const pending = {
+      id: 'PEND0003',
+      payload: {
+        category: 'food', description: 'phở', date: { y: 2026, m: 8, d: 10 },
+        source: null, low: 5000, high: 5_000_000,
+      },
+    };
+    const sent = stubNetwork({ patchFails: true });
+    const fake = fakeDb({ pending });
+
+    await post(envWith(fake.db), {
+      callback_query: {
+        id: 'CB', from: { id: CHAT }, data: 'a:PEND0003:lo',
+        message: { chat: { id: CHAT } },
+      },
+    });
+
+    expect(writtenRows(sent)).toHaveLength(1);
+    expect(fake.queries.some((q) => q.sql.includes('INTO outbox'))).toBe(false);
+    expect(sentTexts(sent).some((t) => t.startsWith('⏳'))).toBe(false);
+    expect(sentTexts(sent).some((t) => t.startsWith('✅'))).toBe(true);
   });
 });
 

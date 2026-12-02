@@ -51,29 +51,38 @@ export async function performWrite(
 
   const index = await appendRow(env, table, values);
 
+  // Từ đây dòng đã nằm trong Excel: lỗi chỉ được log, KHÔNG ném ra. Ném ra thì writeOrQueue
+  // và cron đưa khoản vào hàng đợi rồi ghi lại → hai dòng trùng nhau.
+  const logLate = (việc: string) => (err: unknown) =>
+    console.error(`khoản đã vào Excel ở dòng ${index}, lỗi ${việc}:`, err);
+
   await Promise.all([
-    fixDateFormat(env, table, index),
+    fixDateFormat(env, table, index).catch(logLate('đổi định dạng ngày')),
     setLastWrite(env.DB, chatId, {
       sheet, tableName: table, rowIndex: index,
       valuesJson: JSON.stringify(values),
-    }),
+    }).catch(logLate('lưu dòng cho /undo')),
     logWrite(env.DB, {
       tableName: table, rowIndex: index,
       description, amount: e.amount, dateSerial: serial,
-    }),
+    }).catch(logLate('ghi nhật ký')),
   ]);
 
-  const label = CATEGORIES[e.category].label;
-  // Tổng theo ngày CỦA KHOẢN VỪA GHI, không phải hôm nay — để con số hiện ra
-  // luôn chứa khoản vừa ghi, kể cả khi ghi lùi ngày. Khoản chi lấy từ cờ `spend` của nhóm.
-  const totals = computeTotals(before, label, serial, {
-    amount: e.amount, spend: CATEGORIES[e.category].spend,
-  });
+  try {
+    const label = CATEGORIES[e.category].label;
+    // Tổng theo ngày CỦA KHOẢN VỪA GHI, không phải hôm nay — để con số hiện ra
+    // luôn chứa khoản vừa ghi, kể cả khi ghi lùi ngày. Khoản chi lấy từ cờ `spend` của nhóm.
+    const totals = computeTotals(before, label, serial, {
+      amount: e.amount, spend: CATEGORIES[e.category].spend,
+    });
 
-  const today = vnToday(Date.now());
-  const isToday = today.y === e.date.y && today.m === e.date.m && today.d === e.date.d;
+    const today = vnToday(Date.now());
+    const isToday = today.y === e.date.y && today.m === e.date.m && today.d === e.date.d;
 
-  await sendMessage(env, chatId, confirmation({ ...e, label }, totals, isToday));
+    await sendMessage(env, chatId, confirmation({ ...e, label }, totals, isToday));
+  } catch (err) {
+    logLate('gửi tin xác nhận')(err);
+  }
 
   // Dọn SAU tin xác nhận và không bao giờ ném ra ngoài: ném ra là khoản bị đẩy vào hàng
   // đợi ghi lại và ghi trùng dù nó đã nằm trong Excel.
