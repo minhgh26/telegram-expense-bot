@@ -5,7 +5,7 @@ import type { RowValues } from '../graph/sheet';
 import { computeTotals } from '../graph/totals';
 import { appendRow, fixDateFormat, readSheet } from '../graph/workbook';
 import { toExcelSerial, vnToday } from '../parse/date';
-import type { ParsedEntry } from '../parse/message';
+import { DEFERRED_ALLOWED, type ParsedEntry } from '../parse/message';
 import { sendMessage } from '../telegram/api';
 import { confirmation } from '../telegram/format';
 import { tidyTable } from './tidy';
@@ -44,12 +44,13 @@ export async function performWrite(
   const values = buildRow(e);
   const [description, serial] = values;
 
+  // Đọc TRƯỚC khi ghi: OneDrive trả bản sheet cũ ngay sau lệnh ghi, nên tổng được
+  // tự cộng khoản vừa ghi. Lỗi ở đây ném ra trước khi có dòng nào vào Excel.
+  const before = await readSheet(env, sheet);
+
   const index = await appendRow(env, table, values);
 
-  // Vá định dạng và ghi D1 chạy song song với lệnh đọc: chúng không đụng tới
-  // `values` nên không ảnh hưởng kết quả đọc, mà lại tiết kiệm được thời gian chờ.
-  const [dest] = await Promise.all([
-    readSheet(env, sheet),
+  await Promise.all([
     fixDateFormat(env, table, index),
     setLastWrite(env.DB, chatId, {
       sheet, tableName: table, rowIndex: index,
@@ -63,8 +64,11 @@ export async function performWrite(
 
   const label = CATEGORIES[e.category].label;
   // Tổng theo ngày CỦA KHOẢN VỪA GHI, không phải hôm nay — để con số hiện ra
-  // luôn chứa khoản vừa ghi, kể cả khi ghi lùi ngày.
-  const totals = computeTotals(dest, label, serial);
+  // luôn chứa khoản vừa ghi, kể cả khi ghi lùi ngày. Khoản chi = sáu nhóm trong
+  // DEFERRED_ALLOWED, bộ đúng với các khối chi A:C và E:G trên sheet.
+  const totals = computeTotals(before, label, serial, {
+    amount: e.amount, spend: DEFERRED_ALLOWED.has(e.category),
+  });
 
   const today = vnToday(Date.now());
   const isToday = today.y === e.date.y && today.m === e.date.m && today.d === e.date.d;

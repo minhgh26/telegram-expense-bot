@@ -23,33 +23,49 @@ const sheet = {
   ],
 };
 
-describe('computeTotals', () => {
-  it('lấy tổng nhóm từ bảng M:O', () =>
-    expect(computeTotals(sheet, 'Ăn uống sinh hoạt', T).categoryMonth).toBe(890_000));
+const SPEND_50K = { amount: 50_000, spend: true };
+const INCOME_20TR = { amount: 20_000_000, spend: false };
 
-  it('lấy Tổng chi từ bảng M:O', () =>
-    expect(computeTotals(sheet, 'Ăn uống sinh hoạt', T).monthSpend).toBe(3_240_000));
+describe('computeTotals — khoản chi vừa ghi được cộng vào cả ba tổng', () => {
+  it('cộng khoản vừa ghi vào tổng nhóm trong M:O', () =>
+    expect(computeTotals(sheet, 'Ăn uống sinh hoạt', T, SPEND_50K).categoryMonth)
+      .toBe(940_000));
 
-  it('cộng đúng các khoản chi hôm nay từ khối A:C và E:G', () =>
-    // 40.000 (A:C r4) + 20.000 (E:G r3) + 17.000 (E:G r6) = 77.000
-    expect(computeTotals(sheet, 'Ăn uống sinh hoạt', T).today).toBe(77_000));
+  it('cộng khoản vừa ghi vào Tổng chi trong M:O', () =>
+    expect(computeTotals(sheet, 'Ăn uống sinh hoạt', T, SPEND_50K).monthSpend)
+      .toBe(3_290_000));
 
-  it('KHÔNG tính khối I:K vào chi hôm nay', () => {
+  it('cộng khoản vừa ghi vào chi hôm nay từ khối A:C và E:G', () =>
+    // 40.000 (A:C r4) + 20.000 (E:G r3) + 17.000 (E:G r6) + 50.000 vừa ghi = 127.000
+    expect(computeTotals(sheet, 'Ăn uống sinh hoạt', T, SPEND_50K).today).toBe(127_000));
+
+  it('KHÔNG tính khối I:K vào chi hôm nay', () =>
     // "Mẹ trả nợ" 3.000.000 ở I:K cùng ngày nhưng là thu nhập.
-    expect(computeTotals(sheet, 'Ăn uống sinh hoạt', T).today).toBeLessThan(3_000_000);
-  });
-
-  it('bỏ qua dòng Tổng cộng vì ô ngày trống', () =>
-    expect(computeTotals(sheet, 'Ăn uống sinh hoạt', T).today).toBe(77_000));
+    expect(computeTotals(sheet, 'Ăn uống sinh hoạt', T, SPEND_50K).today).toBeLessThan(3_000_000));
 
   it('ngày khác cho tổng khác — dùng cho ghi lùi ngày', () =>
-    expect(computeTotals(sheet, 'Ăn uống sinh hoạt', 46_241).today).toBe(35_000));
+    expect(computeTotals(sheet, 'Ăn uống sinh hoạt', 46_241, SPEND_50K).today).toBe(85_000));
 
-  it('nhóm không có trong bảng M:O → 0', () =>
-    expect(computeTotals(sheet, 'Không tồn tại', T).categoryMonth).toBe(0));
+  it('nhóm không có trong bảng M:O → tổng nhóm bằng đúng khoản vừa ghi', () =>
+    expect(computeTotals(sheet, 'Không tồn tại', T, SPEND_50K).categoryMonth).toBe(50_000));
+
+  it('sheet rỗng → tổng bằng đúng khoản vừa ghi', () =>
+    expect(computeTotals({ address: 'Tháng 9!A1:A1', values: [] }, 'Ăn uống sinh hoạt', T, SPEND_50K))
+      .toEqual({ categoryMonth: 50_000, today: 50_000, monthSpend: 50_000 }));
+});
+
+describe('computeTotals — khoản không phải chi (thu nhập, đầu tư, tiết kiệm)', () => {
+  it('không cộng gì: cả ba tổng giữ đúng số trước khi ghi', () =>
+    expect(computeTotals(sheet, 'Thu nhập', T, INCOME_20TR)).toEqual({
+      categoryMonth: 3_000_000, today: 77_000, monthSpend: 3_240_000,
+    }));
+
+  it('nhóm không có trong M:O vẫn là 0 trước khi ghi', () =>
+    expect(computeTotals(sheet, 'Đầu tư', T, { amount: 1_000_000, spend: false }).categoryMonth)
+      .toBe(0));
 
   it('sheet rỗng → tất cả 0', () =>
-    expect(computeTotals({ address: 'Tháng 9!A1:A1', values: [] }, 'Ăn uống sinh hoạt', T))
+    expect(computeTotals({ address: 'Tháng 9!A1:A1', values: [] }, 'Ăn uống sinh hoạt', T, INCOME_20TR))
       .toEqual({ categoryMonth: 0, today: 0, monthSpend: 0 }));
 
   it('vùng bắt đầu từ cột M vẫn đọc đúng bảng tổng hợp', () => {
@@ -60,7 +76,7 @@ describe('computeTotals', () => {
       address: 'Tháng 8!M1:O10',
       values: sheet.values.map((r) => r.slice(12)),
     };
-    const t = computeTotals(onlySummary, 'Ăn uống sinh hoạt', T);
+    const t = computeTotals(onlySummary, 'Ăn uống sinh hoạt', T, INCOME_20TR);
     expect(t.categoryMonth).toBe(890_000);
     expect(t.monthSpend).toBe(3_240_000);
     expect(t.today).toBe(0);
