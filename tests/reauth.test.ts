@@ -77,6 +77,15 @@ describe('handleReauth', () => {
     expect(pendingAuthWrite(calls)).toBeDefined();
   });
 
+  it('nhớ chat id của người gõ /reauth trong pending_auth', async () => {
+    const { db, calls } = fakeDb();
+    stubNetwork();
+
+    await handleReauth(fakeEnv(db), 222, ORIGIN);
+
+    expect(pendingAuthWrite(calls)?.args).toContain(222);
+  });
+
   it('gửi link /authorize kèm PKCE, trỏ đúng origin, không lộ client_secret', async () => {
     const { db } = fakeDb();
     const sent = stubNetwork();

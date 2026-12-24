@@ -57,6 +57,10 @@ export async function setLastWrite(db: D1Database, chatId: number, w: LastWrite)
   ).bind(chatId, w.sheet, w.tableName, w.rowIndex, w.valuesJson, Date.now()).run();
 }
 
+export async function clearLastWrite(db: D1Database, chatId: number): Promise<void> {
+  await db.prepare('DELETE FROM last_write WHERE chat_id = ?').bind(chatId).run();
+}
+
 /** Đọc rồi xoá — /undo chỉ dùng được một lần cho mỗi lần ghi. */
 export async function takeLastWrite(db: D1Database, chatId: number): Promise<LastWrite | null> {
   const r = await db.prepare(
@@ -65,7 +69,7 @@ export async function takeLastWrite(db: D1Database, chatId: number): Promise<Las
     sheet: string; table_name: string; row_index: number; values_json: string;
   }>();
   if (!r) return null;
-  await db.prepare('DELETE FROM last_write WHERE chat_id = ?').bind(chatId).run();
+  await clearLastWrite(db, chatId);
   return {
     sheet: r.sheet, tableName: r.table_name,
     rowIndex: r.row_index, valuesJson: r.values_json,
@@ -126,22 +130,22 @@ export async function logWrite(
   ).bind(r.tableName, r.rowIndex, r.description, r.amount, r.dateSerial, Date.now()).run();
 }
 
-export interface PendingAuth { codeVerifier: string; state: string; expiresAt: number }
+export interface PendingAuth { codeVerifier: string; state: string; expiresAt: number; chatId: number | null }
 
 export async function putPendingAuth(db: D1Database, p: PendingAuth): Promise<void> {
   await db.prepare(
-    `INSERT INTO pending_auth (id, code_verifier, state, expires_at) VALUES (1, ?, ?, ?)
+    `INSERT INTO pending_auth (id, code_verifier, state, expires_at, chat_id) VALUES (1, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET code_verifier = excluded.code_verifier,
-       state = excluded.state, expires_at = excluded.expires_at`,
-  ).bind(p.codeVerifier, p.state, p.expiresAt).run();
+       state = excluded.state, expires_at = excluded.expires_at, chat_id = excluded.chat_id`,
+  ).bind(p.codeVerifier, p.state, p.expiresAt, p.chatId).run();
 }
 
 export async function getPendingAuth(db: D1Database): Promise<PendingAuth | null> {
   const r = await db.prepare(
-    'SELECT code_verifier, state, expires_at FROM pending_auth WHERE id = 1',
-  ).first<{ code_verifier: string; state: string; expires_at: number }>();
+    'SELECT code_verifier, state, expires_at, chat_id FROM pending_auth WHERE id = 1',
+  ).first<{ code_verifier: string; state: string; expires_at: number; chat_id: number | null }>();
   return r
-    ? { codeVerifier: r.code_verifier, state: r.state, expiresAt: r.expires_at }
+    ? { codeVerifier: r.code_verifier, state: r.state, expiresAt: r.expires_at, chatId: r.chat_id }
     : null;
 }
 
