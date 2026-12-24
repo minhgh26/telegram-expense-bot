@@ -89,9 +89,10 @@ describe('00:05 ngày 1/1/2027', () => {
     expect(sent[0]).toContain('Đã hoàn tác');
   });
 
-  it.each(['/today', '/thang'])('%s đọc file 2027', async (cmd) => {
+  // /thang còn đọc tháng 12 ở file 2026 để so sánh — xem tests/month.test.ts.
+  it('/today đọc file 2027', async () => {
     const { graph, send } = setup();
-    await send(cmd);
+    await send('/today');
     expect(graph).toHaveLength(1);
     expect(graph[0]!.url).toContain('/items/FILE27/');
   });

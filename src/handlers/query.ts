@@ -1,13 +1,18 @@
-import { CATEGORIES, sheetName } from '../config';
+import { sheetName } from '../config';
 import type { Env } from '../env';
+import { AuthExpiredError } from '../graph/auth';
+import { spendingUntil, summarizeMonth } from '../graph/month';
 import {
-  LABEL_COL, SPEND_BLOCKS, VALUE_COL, cellAt, colOffset, num, text,
+  SPEND_BLOCKS, type SheetData, cellAt, colOffset, num, text,
 } from '../graph/sheet';
 import { readSheet } from '../graph/workbook';
 import { hasWorkbook, missingWorkbookText } from '../graph/workbook-year';
 import { toExcelSerial, vnToday } from '../parse/date';
+import { type VNMonth, parseMonthQuery, sameMonth } from '../parse/month';
 import { sendMessage } from '../telegram/api';
-import { alignedRows, formatVND } from '../telegram/format';
+import {
+  alignedRows, comparisonText, formatVND, monthName, monthText,
+} from '../telegram/format';
 
 export async function handleToday(env: Env, chatId: number): Promise<void> {
   const today = vnToday(Date.now());
@@ -41,33 +46,60 @@ export async function handleToday(env: Env, chatId: number): Promise<void> {
   );
 }
 
-export async function handleMonth(env: Env, chatId: number): Promise<void> {
+/**
+ * `/thang [tháng] [tháng để so]`. Tháng này chưa hết thì hai vế chỉ tính đến cùng một ngày,
+ * nếu không phép so luôn ra "giảm" cho tới cuối tháng.
+ */
+export async function handleMonth(env: Env, chatId: number, args: string): Promise<void> {
   const today = vnToday(Date.now());
-  if (!hasWorkbook(env, today.y)) {
-    await sendMessage(env, chatId, `⚠️ ${missingWorkbookText(today.y)}`);
+  const query = parseMonthQuery(args, today);
+  if (!query.ok) {
+    await sendMessage(env, chatId, `⚠️ ${query.error}`);
     return;
   }
-  const data = await readSheet(env, today.y, sheetName(today.m));
-  const off = colOffset(data.address);
-
-  const wanted = new Set<string>(Object.values(CATEGORIES).map((c) => c.label));
-  const rows: [string, string][] = [];
-  let spend = 0;
-  let income = 0;
-
-  for (const row of data.values) {
-    const label = text(cellAt(row, LABEL_COL, off));
-    const v = num(cellAt(row, VALUE_COL, off));
-    if (!label || v === null) continue;
-    if (label === 'Tổng chi') { spend = v; continue; }
-    if (label === CATEGORIES.income.label) { income = v; continue; }
-    if (wanted.has(label)) rows.push([label, formatVND(v)]);
+  const { month, base } = query;
+  if (!hasWorkbook(env, month.y)) {
+    await sendMessage(env, chatId, `⚠️ ${missingWorkbookText(month.y)}`);
+    return;
   }
 
-  // Tổng ĐÃ TIÊU trong tháng này (khoản nằm ở sheet của tháng tiêu, ADR-0002).
-  await sendMessage(
-    env, chatId,
-    `<b>Tháng ${today.m}</b>\n<pre>${alignedRows(rows)}</pre>\n` +
-    `<b>Tổng chi: ${formatVND(spend)}</b>\nThu nhập: ${formatVND(income)}`,
-  );
+  // Đọc LẦN LƯỢT: đọc song song lúc access token vừa hết hạn thì hai lượt cùng đổi một
+  // refresh token, mà mỗi refresh token chỉ đổi được một lần.
+  const read = async ({ y, m }: VNMonth) =>
+    (await Promise.allSettled([readSheet(env, y, sheetName(m))]))[0];
+  const current = await read(month);
+  if (current.status === 'rejected') {
+    console.error('doc sheet thang that bai:', current.reason);
+    await sendMessage(
+      env, chatId,
+      current.reason instanceof AuthExpiredError
+        ? '🔑 Hết hiệu lực xác thực, chưa đọc được file. Gửi /reauth để cấp quyền lại.'
+        : `⚠️ Chưa đọc được ${monthName(month, today.y)} trong file Excel. Bạn thử lại sau ít phút.`,
+    );
+    return;
+  }
+
+  const summary = summarizeMonth(current.value);
+  const previous = hasWorkbook(env, base.y) ? await read(base) : null;
+  let comparison: string;
+  if (previous === null) {
+    comparison = `Chưa so sánh được: ${missingWorkbookText(base.y)}`;
+  } else if (previous.status === 'rejected') {
+    console.error('doc sheet thang de so that bai:', previous.reason);
+    comparison = `⚠️ Chưa so sánh được vì chưa đọc được ${monthName(base, today.y)}.`;
+  } else if (sameMonth(month, today) || sameMonth(base, today)) {
+    const until = (sheet: SheetData, { y, m }: VNMonth) =>
+      spendingUntil(sheet, toExcelSerial({ y, m, d: today.d }));
+    const a = until(current.value, month);
+    const b = until(previous.value, base);
+    comparison = comparisonText(a, b, monthName(base, today.y), {
+      day: today.d, undated: a.undated + b.undated,
+    });
+  } else {
+    comparison = comparisonText(
+      summary, summarizeMonth(previous.value), monthName(base, today.y), null,
+    );
+  }
+
+  await sendMessage(env, chatId, monthText(summary, monthName(month, today.y), comparison));
 }

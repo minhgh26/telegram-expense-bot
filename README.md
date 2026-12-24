@@ -38,8 +38,24 @@ Vị trí của ngày và mô tả linh hoạt — bot quét token, không đọ
 
 ### Lệnh khác
 
-`/undo` hoàn tác khoản gần nhất · `/today` chi tiêu hôm nay · `/thang` tổng tháng này
+`/undo` hoàn tác khoản gần nhất · `/today` chi tiêu hôm nay · `/thang` xem một tháng
 · `/reauth` cấp quyền lại OneDrive · `/help`
+
+### Xem và so sánh tháng
+
+| Gõ | Bot trả lời |
+|---|---|
+| `/thang` | tháng này, so với tháng trước |
+| `/thang 11` | tháng 11 gần nhất, so với tháng 10 |
+| `/thang 12/2026` | tháng 12 của file 2026 |
+| `/thang 11 8` | tháng 11, so với tháng 8 |
+
+Mỗi câu trả lời có: tổng từng nhóm, tổng chi, thu nhập, tổng theo từng thẻ/ví trả sau (còn lại
+là **Trả ngay**), và phần chênh lệch so với tháng kia.
+
+Có tháng này trong phép so thì **cả hai tháng chỉ tính đến hết ngày hôm nay** (ngày 24 thì so
+1–24 với 1–24). Khoản thiếu ngày không tính vào phép so này, bot ghi rõ số tiền bị bỏ ra.
+Tháng 1 so với tháng 12 ở file năm trước; năm đó không có file thì bot nói rõ là chưa so được.
 
 ### Số tiền
 
@@ -168,8 +184,8 @@ Mỗi năm là một file Excel riêng, cùng bố cục. Bot chọn file theo *
 | `DRIVE_ITEM_ID_2027` | năm 2027 |
 | `DRIVE_ITEM_ID_<năm>` | các năm sau, thêm secret là đủ, không cần sửa code |
 
-Năm chưa có secret thì bot **từ chối** và nói rõ thiếu file năm nào. `/today`, `/thang` và mã
-viết tắt đọc file của năm hiện tại. Khoản thuộc năm khác năm hiện tại thì tin ✅ hiện cả năm.
+Năm chưa có secret thì bot **từ chối** và nói rõ thiếu file năm nào. `/today` và mã
+viết tắt đọc file của năm hiện tại; `/thang` đọc file của năm chứa tháng được xem. Khoản thuộc năm khác năm hiện tại thì tin ✅ hiện cả năm.
 
 ### Lệnh hay dùng
 

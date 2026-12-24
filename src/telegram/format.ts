@@ -1,7 +1,9 @@
 import { DEFERRED_SOURCES, type DeferredSource } from '../config';
 import type { NoteConfig } from '../note';
 import type { VNDate } from '../parse/date';
+import type { MonthSummary, Spending } from '../graph/month';
 import type { Totals } from '../graph/totals';
+import type { VNMonth } from '../parse/month';
 
 export const formatVND = (n: number): string =>
   `${Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.')}đ`;
@@ -49,6 +51,69 @@ export function confirmation(
   return `${head.join('\n')}\n\n<pre>${esc(body)}</pre>`;
 }
 
+/** Tháng của năm khác năm hiện tại thì hiện cả năm. */
+export const monthName = ({ y, m }: VNMonth, currentYear: number): string =>
+  `tháng ${m}${y === currentYear ? '' : `/${y}`}`;
+
+const signedVND = (n: number): string => `${n > 0 ? '+' : ''}${formatVND(n)}`;
+
+/**
+ * Phần so sánh của `/thang`. `partial` khác null nghĩa là hai vế chỉ tính đến hết ngày `day`;
+ * `undated` là tổng các khoản thiếu ngày nên không xếp được vào mốc đó.
+ */
+export function comparisonText(
+  now: Spending, base: Spending, baseName: string,
+  partial: { day: number; undated: number } | null,
+): string {
+  const diff = now.total - base.total;
+  const percent = base.total > 0 ? ` (${diff > 0 ? '+' : ''}${Math.round((diff / base.total) * 100)}%)` : '';
+  const verdict = diff === 0
+    ? 'bằng nhau'
+    : `${diff > 0 ? 'tăng' : 'giảm'} ${formatVND(Math.abs(diff))}${percent}`;
+
+  const rows = [...new Set([...now.byCategory.keys(), ...base.byCategory.keys()])]
+    .map((label): [string, number] =>
+      [label, (now.byCategory.get(label) ?? 0) - (base.byCategory.get(label) ?? 0)])
+    .filter(([, d]) => Math.round(d) !== 0)
+    .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
+    .map(([label, d]): [string, string] => [label, signedVND(d)]);
+
+  const scope = partial ? `, tính đến hết ngày ${partial.day}` : '';
+  const lines = [
+    `<b>So với ${baseName}${scope}</b>`,
+    `Tổng chi ${verdict}: ${formatVND(base.total)} → ${formatVND(now.total)}`,
+  ];
+  if (rows.length) lines.push(`<pre>${alignedRows(rows)}</pre>`);
+  if (partial && partial.undated > 0) {
+    lines.push(`Không tính ${formatVND(partial.undated)} của các khoản thiếu ngày.`);
+  }
+  return lines.join('\n');
+}
+
+/** Tin trả lời `/thang`. */
+export function monthText(s: MonthSummary, name: string, comparison: string): string {
+  const deferred = s.bySource.reduce((sum, [, amount]) => sum + amount, 0);
+  const sources = s.bySource.length
+    ? `<pre>${alignedRows([
+      ...s.bySource.map(([source, amount]): [string, string] =>
+        [DEFERRED_SOURCES[source].label, formatVND(amount)]),
+      ['Trả ngay', formatVND(s.total - deferred)],
+    ])}</pre>`
+    : 'Không có khoản nào trả bằng thẻ hoặc ví trả sau.';
+
+  return [
+    `<b>${name.charAt(0).toUpperCase()}${name.slice(1)}</b>`,
+    `<pre>${alignedRows(s.rows.map(([label, v]) => [label, formatVND(v)]))}</pre>`,
+    `<b>Tổng chi: ${formatVND(s.total)}</b>`,
+    `Thu nhập: ${formatVND(s.income)}`,
+    '',
+    '<b>Theo thẻ và ví</b>',
+    sources,
+    '',
+    comparison,
+  ].join('\n');
+}
+
 export function helpText(note: NoteConfig): string {
   const codes = Object.entries(note.shortcodes).map(([k, v]) => `${k} = ${v}`).join(' · ');
   return [
@@ -73,6 +138,11 @@ export function helpText(note: NoteConfig): string {
     '',
     '<b>Lệnh khác</b>',
     '/undo /today /thang /reauth /help',
+    '',
+    '<b>Xem tháng</b>',
+    '<code>/thang</code> tháng này · <code>/thang 11</code> tháng cũ · '
+    + '<code>/thang 12/2026</code> kèm năm',
+    '<code>/thang 11 8</code> so tháng 11 với tháng 8 (bỏ trống = so với tháng liền trước)',
     '',
     `<b>Mã viết tắt</b>\n${esc(codes || '(chưa có)')}`,
   ].join('\n');

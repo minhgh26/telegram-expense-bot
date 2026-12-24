@@ -78,6 +78,14 @@ là tiền rời tài khoản ngay.
 _Tránh_: "thẻ tín dụng" trống không — có hai thẻ, phải nói rõ thẻ nào. `cc` là token đã
 nghỉ hưu của thẻ HSBC; mọi tiền tố `[cc]` trong file được đổi thành `[hsbc]`.
 
+**Trả ngay**:
+Phần tổng chi không thuộc nguồn trả sau nào: tổng chi trừ tổng của bốn nguồn.
+_Tránh_: "tiền mặt" — nó gồm cả chuyển khoản và thẻ ghi nợ.
+
+**So cùng kỳ**:
+Phép so hai tháng khi một trong hai là tháng này: cả hai vế chỉ tính các khoản có ngày đến hết
+ngày hôm nay của tháng. Hai tháng đã qua thì so trọn tháng.
+
 **Hàng đợi ghi lại**:
 Nơi giữ các khoản đã nhận của người dùng nhưng chưa ghi được vào Excel. Tồn tại
 để một lỗi phía Graph không bao giờ làm mất khoản của người dùng.

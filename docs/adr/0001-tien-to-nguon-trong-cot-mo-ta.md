@@ -9,8 +9,8 @@ vẫn ba cột như trước.
 ## Consequences
 
 - Nguồn là **chữ nằm trong mô tả, không phải dữ liệu**. Không lọc, không PivotTable,
-  không tính tổng theo nguồn được. Ngày nào cần những thứ đó thì phải quay lại cột
-  thứ tư — và quyết định này không giúp gì cho việc đó.
+  không có công thức tổng theo nguồn trong file. Riêng bot tính được tổng theo nguồn
+  trong `/thang` bằng cách đọc tiền tố; dòng gõ tay thiếu tiền tố thì rơi vào "Trả ngay".
 - Tiền tố ghép ở **đúng một chỗ, lúc ghi**. Mô tả người dùng gõ không bao giờ mang
   tiền tố, nên không đường phát lại nào — hàng đợi ghi lại, khoản mơ hồ chờ trả lời
   — có thể ghép hai lần.
