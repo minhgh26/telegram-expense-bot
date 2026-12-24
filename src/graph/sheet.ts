@@ -45,6 +45,8 @@ export const SPEND_BLOCKS = [0, 4] as const;
 /** Bảng tổng hợp M:O — M là nhãn phân loại, N là số tiền. */
 export const LABEL_COL = 12;
 export const VALUE_COL = 13;
+/** Nhãn dòng tổng chi cả tháng trong bảng tổng hợp. */
+export const TOTAL_LABEL = 'Tổng chi';
 
 export const num = (v: unknown): number | null =>
   typeof v === 'number' && Number.isFinite(v) ? v : null;

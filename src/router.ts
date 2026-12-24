@@ -39,7 +39,8 @@ export async function handleUpdate(
   }
   if (/^\/undo\b/i.test(text)) { await handleUndo(env, chatId); return; }
   if (/^\/today\b/i.test(text)) { await handleToday(env, chatId); return; }
-  if (/^\/thang\b/i.test(text)) { await handleMonth(env, chatId); return; }
+  const thang = /^\/thang(?:@\w+)?(?:\s+(.*))?$/is.exec(text);
+  if (thang) { await handleMonth(env, chatId, thang[1] ?? ''); return; }
   // Đặt trên loadNote: /reauth phải chạy được đúng lúc bot không còn quyền đọc.
   if (/^\/reauth\b/i.test(text)) { await handleReauth(env, chatId, origin); return; }
 

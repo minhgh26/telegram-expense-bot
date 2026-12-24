@@ -72,7 +72,7 @@ const commands = [
   ['saving', 'Tiết kiệm'],
   ['undo', 'Hoàn tác khoản vừa ghi'],
   ['today', 'Xem chi tiêu hôm nay'],
-  ['thang', 'Xem tổng tháng này'],
+  ['thang', 'Xem một tháng, so với tháng trước (vd. /thang 11)'],
   ['reauth', 'Cấp quyền lại OneDrive'],
   ['help', 'Hướng dẫn cú pháp'],
 ].map(([command, description]) => ({ command, description }));

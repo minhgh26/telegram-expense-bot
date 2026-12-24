@@ -1,5 +1,5 @@
 import {
-  LABEL_COL, SPEND_BLOCKS, type SheetData, VALUE_COL, cellAt, colOffset, num, text,
+  LABEL_COL, SPEND_BLOCKS, type SheetData, TOTAL_LABEL, VALUE_COL, cellAt, colOffset, num, text,
 } from './sheet';
 
 export interface Totals {
@@ -17,8 +17,6 @@ export interface Written {
   /** Khoản chi thì cộng vào cả ba tổng; thu nhập / đầu tư / tiết kiệm chỉ cộng vào tổng nhóm. */
   spend: boolean;
 }
-
-const TOTAL_LABEL = 'Tổng chi';
 
 /**
  * Tổng chi của một ngày trên sheet đã đọc: cộng số tiền của mọi dòng trong các
