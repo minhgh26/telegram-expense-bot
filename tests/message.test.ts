@@ -3,7 +3,7 @@ import { legacySource, parseMessage } from '../src/parse/message';
 
 const NOW = Date.UTC(2026, 7, 8, 5, 0); // 12:00 ngày 08/08/2026 giờ VN
 const SC = { WM: 'Winmart', TC: 'TocoToco', MT: 'Mầm Trà', VM: 'V-mart' };
-const parse = (t: string) => parseMessage(t, NOW, SC);
+const parse = (t: string) => parseMessage(t, NOW, SC, (y) => y === 2026);
 const ok = (t: string) => {
   const r = parse(t);
   if (!r.ok) throw new Error(`kỳ vọng thành công, nhận lỗi: ${r.error}`);
@@ -241,6 +241,7 @@ describe('các ca lỗi', () => {
   it('thiếu số tiền', () => expect(err('/food ăn trưa')).toMatch(/số tiền/i));
   it('thiếu mô tả', () => expect(err('/food 40k')).toMatch(/mô tả/i));
   it('chỉ có ngày và tiền', () => expect(err('/food hqua 40k')).toMatch(/mô tả/i));
-  it('ngày ngoài năm 2026', () => expect(err('/food ăn trưa 40k 5/8/2027')).toMatch(/2026/));
+  it('ngày thuộc năm chưa có file → từ chối, nói rõ năm nào', () =>
+    expect(err('/food ăn trưa 40k 5/8/2027')).toBe('Bot chưa có file Excel cho năm 2027. Chưa ghi khoản ngày 5/8/2027.'));
   it('không phải lệnh', () => expect(err('ăn trưa 40k')).toMatch(/lệnh/i));
 });

@@ -16,7 +16,7 @@ describe('confirmation', () => {
     source: null,
   };
   const totals = { categoryMonth: 890_000, today: 75_000, monthSpend: 3_240_000 };
-  const html = confirmation(entry, totals, true);
+  const html = confirmation(entry, totals, true, 2026);
 
   it('có dòng xác nhận đủ 4 mảnh thông tin', () => {
     expect(html).toContain('cơm trưa');
@@ -34,12 +34,12 @@ describe('confirmation', () => {
     expect(html).toContain('(T8)'));
   it('ghi hôm nay → nhãn "Hôm nay"', () => expect(html).toContain('Hôm nay'));
   it('ghi lùi ngày → nhãn là ngày đó, không phải "Hôm nay"', () => {
-    const back = confirmation({ ...entry, date: { y: 2026, m: 8, d: 5 } }, totals, false);
+    const back = confirmation({ ...entry, date: { y: 2026, m: 8, d: 5 } }, totals, false, 2026);
     expect(back).toContain('Ngày 05/08');
     expect(back).not.toContain('Hôm nay');
   });
   it('thoát ký tự HTML trong mô tả', () =>
-    expect(confirmation({ ...entry, description: 'cơm <b>ngon</b>' }, totals, true))
+    expect(confirmation({ ...entry, description: 'cơm <b>ngon</b>' }, totals, true, 2026))
       .toContain('&lt;b&gt;'));
 });
 
@@ -51,7 +51,7 @@ const card = {
 
 describe('confirmation — dòng nguồn', () => {
   it('không nguồn thì không có dòng nguồn nào', () => {
-    const s = confirmation({ ...card, source: null }, CARD_TOTALS, false);
+    const s = confirmation({ ...card, source: null }, CARD_TOTALS, false, 2026);
     expect(s).not.toMatch(/💳|🟢|🛍️|🔵/);
     expect((s.split('\n\n')[0] ?? '').split('\n')).toHaveLength(1);
   });
@@ -60,22 +60,22 @@ describe('confirmation — dòng nguồn', () => {
     ['hsbc', '💳 Thẻ HSBC'], ['vpb', '🟢 Thẻ VPBank'],
     ['spl', '🛍️ SPayLater'], ['zlp', '🔵 Ví trả sau ZaloPay'],
   ] as const)('nguồn %s → dòng "%s"', (source, line) => {
-    const s = confirmation({ ...card, source }, CARD_TOTALS, false);
+    const s = confirmation({ ...card, source }, CARD_TOTALS, false, 2026);
     expect(s.split('\n')[1]).toBe(line);
     expect(s).not.toContain('trả tháng');
   });
 
   it('nhãn nhóm và tổng chi mang tháng của khoản', () => {
-    const s = confirmation({ ...card, source: 'hsbc' }, CARD_TOTALS, false);
+    const s = confirmation({ ...card, source: 'hsbc' }, CARD_TOTALS, false, 2026);
     expect(s).toContain('Ăn uống sinh hoạt (T8)');
     expect(s).toContain('Tổng chi T8');
   });
 
   it('ghi lùi ngày thì dòng giữa mang ngày đó', () =>
-    expect(confirmation({ ...card, source: null }, CARD_TOTALS, false)).toContain('Ngày 10/08'));
+    expect(confirmation({ ...card, source: null }, CARD_TOTALS, false, 2026)).toContain('Ngày 10/08'));
 
   it('mô tả trong tin xác nhận không bao giờ mang tiền tố nguồn', () => {
-    const s = confirmation({ ...card, source: 'spl' }, CARD_TOTALS, false);
+    const s = confirmation({ ...card, source: 'spl' }, CARD_TOTALS, false, 2026);
     expect(s).toContain('cơm trưa');
     expect(s).not.toContain('[spl]');
   });

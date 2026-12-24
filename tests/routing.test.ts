@@ -16,7 +16,7 @@ interface Destination { table: string; sheet: string; description: string }
 // Ô mô tả đọc qua `buildRow` — chính hàm hàng ghi thật gọi — và bảng đích qua
 // `destinationOf` — chính hàm `performWrite` gọi.
 const destination = (text: string): Destination => {
-  const parsed = parseMessage(text, NOW, {});
+  const parsed = parseMessage(text, NOW, {}, (y) => y === 2026);
   if (!parsed.ok) throw new Error(`không phân tích được: ${parsed.error}`);
   if (parsed.entry.amount.kind !== 'exact') throw new Error('seam này không xử lý số tiền mơ hồ');
   const exact: ExactEntry = { ...parsed.entry, amount: parsed.entry.amount.amount };

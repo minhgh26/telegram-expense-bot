@@ -14,6 +14,10 @@ export function toExcelSerial({ y, m, d }: VNDate): number {
   return Math.round((Date.UTC(y, m - 1, d) - EXCEL_EPOCH_MS) / 86_400_000);
 }
 
+/** Năm của một serial ngày Excel. */
+export const serialYear = (serial: number): number =>
+  new Date(EXCEL_EPOCH_MS + serial * 86_400_000).getUTCFullYear();
+
 function shiftDays(base: VNDate, delta: number): VNDate {
   const t = new Date(Date.UTC(base.y, base.m - 1, base.d) + delta * 86_400_000);
   return { y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate() };
@@ -35,6 +39,8 @@ const KEYWORDS: Record<string, number> = {
   hkia: -2, homkia: -2,
 };
 
+const HALF_YEAR_DAYS = 183;
+
 const NUMERIC = /^(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2}|\d{4}))?$/;
 
 export function parseDateToken(token: string, today: VNDate): VNDate | null {
@@ -48,8 +54,13 @@ export function parseDateToken(token: string, today: VNDate): VNDate | null {
   if (!m) return null;
   const d = Number.parseInt(m[1]!, 10);
   const mo = Number.parseInt(m[2]!, 10);
+  // Không gõ năm: lấy năm nay, trừ khi ngày đó còn cách hơn nửa năm nữa mới tới — gõ
+  // `31/12` vào đầu tháng 1 là nói ngày vừa qua, không phải cuối năm nay.
   let y = today.y;
-  if (m[3]) {
+  if (!m[3]) {
+    const ahead = toExcelSerial({ y, m: mo, d }) - toExcelSerial(today);
+    if (ahead > HALF_YEAR_DAYS) y -= 1;
+  } else {
     const raw = Number.parseInt(m[3], 10);
     y = m[3].length === 2 ? 2000 + raw : raw;
   }

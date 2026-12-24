@@ -4,15 +4,20 @@ import {
   LABEL_COL, SPEND_BLOCKS, VALUE_COL, cellAt, colOffset, num, text,
 } from '../graph/sheet';
 import { readSheet } from '../graph/workbook';
+import { hasWorkbook, missingWorkbookText } from '../graph/workbook-year';
 import { toExcelSerial, vnToday } from '../parse/date';
 import { sendMessage } from '../telegram/api';
 import { alignedRows, formatVND } from '../telegram/format';
 
 export async function handleToday(env: Env, chatId: number): Promise<void> {
   const today = vnToday(Date.now());
+  if (!hasWorkbook(env, today.y)) {
+    await sendMessage(env, chatId, `⚠️ ${missingWorkbookText(today.y)}`);
+    return;
+  }
   const serial = toExcelSerial(today);
 
-  const cur = await readSheet(env, sheetName(today.m));
+  const cur = await readSheet(env, today.y, sheetName(today.m));
 
   const items: [string, string][] = [];
   let total = 0;
@@ -38,7 +43,11 @@ export async function handleToday(env: Env, chatId: number): Promise<void> {
 
 export async function handleMonth(env: Env, chatId: number): Promise<void> {
   const today = vnToday(Date.now());
-  const data = await readSheet(env, sheetName(today.m));
+  if (!hasWorkbook(env, today.y)) {
+    await sendMessage(env, chatId, `⚠️ ${missingWorkbookText(today.y)}`);
+    return;
+  }
+  const data = await readSheet(env, today.y, sheetName(today.m));
   const off = colOffset(data.address);
 
   const wanted = new Set<string>(Object.values(CATEGORIES).map((c) => c.label));

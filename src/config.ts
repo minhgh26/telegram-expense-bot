@@ -1,3 +1,4 @@
+/** Năm của file mà secret `DRIVE_ITEM_ID` trỏ tới. Các năm khác: xem src/graph/workbook-year.ts. */
 export const WORKBOOK_YEAR = 2026;
 export const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
 

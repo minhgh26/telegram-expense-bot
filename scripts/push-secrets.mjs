@@ -35,6 +35,12 @@ const secrets = {
   ALLOWED_CHAT_ID: env.ALLOWED_CHAT_ID,
 };
 
+// Nam sau 2026: moi nam mot secret DRIVE_ITEM_ID_<nam>. --target=test tro tat ca vao ban TEST,
+// neu khong thi khoan cua nam sau van roi vao file that.
+for (const [k, v] of Object.entries(env)) {
+  if (/^DRIVE_ITEM_ID_\d{4}$/.test(k) && v) secrets[k] = target === 'real' ? v : driveItemId;
+}
+
 const missing = Object.entries(secrets).filter(([, v]) => !v).map(([k]) => k);
 if (missing.length) {
   console.error('Thieu trong .dev.vars:', missing.join(', '));
