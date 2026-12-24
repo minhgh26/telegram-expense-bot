@@ -59,11 +59,12 @@ const signedVND = (n: number): string => `${n > 0 ? '+' : ''}${formatVND(n)}`;
 
 /**
  * Phần so sánh của `/thang`. `partial` khác null nghĩa là hai vế chỉ tính đến hết ngày `day`;
- * `undated` là tổng các khoản thiếu ngày nên không xếp được vào mốc đó.
+ * `undated` là tổng các khoản thiếu ngày nên không xếp được vào mốc đó; `byCategory` false
+ * nghĩa là không chắc khoản nào thuộc nhóm nào, chỉ so tổng chi.
  */
 export function comparisonText(
   now: Spending, base: Spending, baseName: string,
-  partial: { day: number; undated: number } | null,
+  partial: { day: number; undated: number; byCategory: boolean } | null,
 ): string {
   const diff = now.total - base.total;
   const percent = base.total > 0 ? ` (${diff > 0 ? '+' : ''}${Math.round((diff / base.total) * 100)}%)` : '';
@@ -83,7 +84,11 @@ export function comparisonText(
     `<b>So với ${baseName}${scope}</b>`,
     `Tổng chi ${verdict}: ${formatVND(base.total)} → ${formatVND(now.total)}`,
   ];
-  if (rows.length) lines.push(`<pre>${alignedRows(rows)}</pre>`);
+  if (partial && !partial.byCategory) {
+    lines.push('Không tách được chênh lệch theo nhóm: các bảng nhóm không khớp bảng tổng hợp.');
+  } else if (rows.length) {
+    lines.push(`<pre>${alignedRows(rows)}</pre>`);
+  }
   if (partial && partial.undated > 0) {
     lines.push(`Không tính ${formatVND(partial.undated)} của các khoản thiếu ngày.`);
   }

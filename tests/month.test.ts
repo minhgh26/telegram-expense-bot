@@ -6,19 +6,31 @@ import { parseMonthQuery } from '../src/parse/month';
 
 /** Tin `/thang ...` đi vào → sheet nào được đọc, bot trả lời gì. Graph và D1 đều giả. */
 type Item = [description: string, day: number | null, amount: number];
-interface Month { food?: Item[]; eatOut?: Item[]; income?: number }
+interface Month {
+  food?: Item[]; eatOut?: Item[]; income?: number;
+  /** Tên nhóm Ăn ngoài trên sheet: ô tiêu đề bảng, và ô nhãn trong bảng tổng hợp (`=` ô tiêu đề) */
+  eatOutTitle?: string; eatOutLabel?: unknown;
+}
+
+const OTHER_GROUPS = ['Linh tinh', 'Chi tiêu bắt buộc', 'Chi tiêu khác', 'Phương tiện di chuyển'];
 
 /** Dựng sheet đúng bố cục thật: hai bảng nhóm xếp chồng ở A:C, bảng tổng hợp ở M:N. */
-function sheetOf(y: number, m: number, { food = [], eatOut = [], income = 0 }: Month) {
+function sheetOf(y: number, m: number, {
+  food = [], eatOut = [], income = 0, eatOutTitle = 'Ăn ngoài', eatOutLabel = eatOutTitle,
+}: Month) {
   const sum = (items: Item[]) => items.reduce((s, i) => s + i[2], 0);
   const table = (label: string, items: Item[]) => [
     [label, '', ''], ['Mô tả chi tiêu', 'Ngày', 'số tiền'],
     ...items.map(([t, d, a]) => [t, d === null ? '' : toExcelSerial({ y, m, d }), a]),
     ['', '', ''], ['    Tổng cộng      ', '', sum(items)],
   ];
-  const left = [...table('Ăn uống sinh hoạt', food), ...table('Ăn ngoài', eatOut)];
+  const left = [
+    ...table('Ăn uống sinh hoạt', food), ...table(eatOutTitle, eatOut),
+    ...OTHER_GROUPS.flatMap((g) => table(g, [])),
+  ];
   const right = [
-    ['Phân loại', 'Số tiền'], ['Ăn uống sinh hoạt', sum(food)], ['Ăn ngoài', sum(eatOut)],
+    ['Phân loại', 'Số tiền'], ['Ăn uống sinh hoạt', sum(food)], [eatOutLabel, sum(eatOut)],
+    ...OTHER_GROUPS.map((g) => [g, 0]),
     ['Đầu tư', 500_000], ['Tổng chi', sum(food) + sum(eatOut)], ['Thu nhập', income],
   ];
   return left.map((l, i) => [...l, ...Array(9).fill(''), ...(right[i] ?? ['', ''])]);
@@ -86,9 +98,13 @@ describe('/thang 11 — tháng đã qua', () => {
     expect(read).toEqual(['FILE26 Tháng 10', 'FILE26 Tháng 11']);
     expect(reply).toBe([
       '<b>Tháng 11</b>',
-      '<pre>Ăn uống sinh hoạt  350.000đ',
-      'Ăn ngoài           150.000đ',
-      'Đầu tư             500.000đ</pre>',
+      '<pre>Ăn uống sinh hoạt      350.000đ',
+      'Ăn ngoài               150.000đ',
+      'Linh tinh                    0đ',
+      'Chi tiêu bắt buộc            0đ',
+      'Chi tiêu khác                0đ',
+      'Phương tiện di chuyển        0đ',
+      'Đầu tư                 500.000đ</pre>',
       '<b>Tổng chi: 500.000đ</b>',
       'Thu nhập: 9.000.000đ',
       '',
@@ -137,6 +153,36 @@ describe('/thang — tháng này chưa hết', () => {
   it('tháng kia chưa chi gì → không chia cho 0', async () => {
     const { reply } = await ask('/thang', { ...SHEETS, 'FILE26 Tháng 11': sheetOf(2026, 11, {}) });
     expect(reply).toContain('Tổng chi tăng 120.000đ: 0đ → 120.000đ');
+  });
+});
+
+describe('tên nhóm trên sheet không trùng nhãn của bot', () => {
+  const odd = (eatOutTitle: string, eatOutLabel?: unknown) => ({
+    'FILE26 Tháng 10': sheetOf(2026, 10, { food: [['cơm', 5, 100_000]], eatOut: [['phở', 30, 300_000]], eatOutTitle, eatOutLabel }),
+    'FILE26 Tháng 11': sheetOf(2026, 11, { food: [['cơm', 5, 150_000]], eatOut: [['lẩu', 8, 100_000]], eatOutTitle, eatOutLabel }),
+    'FILE26 Tháng 12': sheetOf(2026, 12, { food: [['cơm', 3, 80_000]], eatOut: [['bún', 24, 40_000]], eatOutTitle, eatOutLabel }),
+  });
+
+  // Ô nhãn trỏ vào ô trống thì Excel trả số 0.
+  it.each([['Ăn hàng', undefined], ['ăn Ngoài ', undefined], ['Ăn ngoài', 0]])(
+    'tiêu đề "%s", nhãn %s → vẫn hiện Ăn ngoài, đủ tổng nhóm và chênh lệch', async (title, label) => {
+      const { reply } = await ask('/thang 11', odd(title, label));
+      expect(reply).toMatch(/Ăn ngoài\s+100\.000đ\n/);
+      expect(reply).toMatch(/Ăn ngoài\s+-200\.000đ/);
+    });
+
+  it('so cùng kỳ: khoản ăn ngoài không bị cộng nhầm vào nhóm phía trên', async () => {
+    const { reply } = await ask('/thang', odd('Ăn hàng'));
+    expect(reply).toMatch(/Ăn uống sinh hoạt\s+-70\.000đ/);
+    expect(reply).toMatch(/Ăn ngoài\s+-60\.000đ/);
+  });
+
+  it('cộng theo dòng không khớp bảng tổng hợp → chỉ so tổng chi, không hiện số theo nhóm', async () => {
+    const broken = sheetOf(2026, 12, { food: [['cơm', 3, 80_000]] });
+    broken[1]![13] = 999_000;
+    const { reply } = await ask('/thang', { ...SHEETS, 'FILE26 Tháng 12': broken });
+    expect(reply).toContain('Tổng chi giảm 270.000đ');
+    expect(reply).toContain('Không tách được chênh lệch theo nhóm');
   });
 });
 
