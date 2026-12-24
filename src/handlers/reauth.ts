@@ -21,7 +21,7 @@ export async function handleReauth(env: Env, chatId: number, origin: string): Pr
   const pkce = await generatePkce();
   const state = generateState();
   await putPendingAuth(env.DB, {
-    codeVerifier: pkce.verifier, state, expiresAt: Date.now() + PENDING_TTL_MS,
+    codeVerifier: pkce.verifier, state, expiresAt: Date.now() + PENDING_TTL_MS, chatId,
   });
 
   const redirectUri = `${origin}${OAUTH_CALLBACK_PATH}`;

@@ -1,5 +1,5 @@
 import { clearPendingAuth, getPendingAuth } from '../db';
-import type { Env } from '../env';
+import { allowedChatIds, type Env } from '../env';
 import { exchangeAuthCode } from '../graph/auth';
 import { OAUTH_CALLBACK_PATH } from '../graph/pkce';
 import { sendMessage } from '../telegram/api';
@@ -30,6 +30,10 @@ const html = (body: string, status = 200): Response =>
  * khớp đúng bản ghi `pending_auth` đang chờ.
  */
 export async function handleOAuthCallback(env: Env, url: URL): Promise<Response> {
+  // Chưa cấu hình tài khoản nào → không có ai để báo tin, đừng đụng tới pending.
+  const [firstAllowed] = allowedChatIds(env);
+  if (!firstAllowed) return html('Bot chưa được cấu hình tài khoản nào.', 400);
+
   const state = url.searchParams.get('state');
   const pending = await getPendingAuth(env.DB);
 
@@ -39,7 +43,8 @@ export async function handleOAuthCallback(env: Env, url: URL): Promise<Response>
   // Dùng một lần: xoá ngay khi state đã khớp, bất kể các bước sau có thành hay không.
   await clearPendingAuth(env.DB);
 
-  const chatId = Number(env.ALLOWED_CHAT_ID);
+  // Bản chờ cũ (trước migration 0004) không có chat id → id đầu tiên trong danh sách.
+  const chatId = pending.chatId ?? Number(firstAllowed);
 
   if (pending.expiresAt < Date.now()) {
     await sendMessage(env, chatId, reauthCodeFailed('Link đã hết hạn (quá 15 phút).'));

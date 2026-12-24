@@ -1,4 +1,4 @@
-import type { Env } from './env';
+import { allowedChatIds, type Env } from './env';
 import { OAUTH_CALLBACK_PATH } from './graph/pkce';
 import { handleOAuthCallback } from './handlers/oauthCallback';
 import { drainOutbox } from './handlers/outbox';
@@ -29,9 +29,9 @@ export default {
       return new Response('ok');
     }
 
-    // Lớp khoá 2: chỉ một người dùng. Người lạ không nhận được phản hồi nào.
+    // Lớp khoá 2: chỉ các tài khoản được phép. Người lạ không nhận được phản hồi nào.
     const from = update.message?.from?.id ?? update.callback_query?.from.id;
-    if (String(from) !== env.ALLOWED_CHAT_ID) return new Response('ok');
+    if (!allowedChatIds(env).includes(String(from))) return new Response('ok');
 
     // Luôn trả 200, kể cả khi xử lý lỗi — mã khác sẽ khiến Telegram gửi lại liên tục.
     try {
