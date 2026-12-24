@@ -123,6 +123,7 @@ nhập lại sau khi `/reauth` xong.
 ```bash
 npx wrangler secret put MS_CLIENT_ID
 npx wrangler secret put DRIVE_ITEM_ID
+npx wrangler secret put DRIVE_ITEM_ID_2027   # file của năm 2027; mỗi năm sau thêm một secret
 npx wrangler secret put TELEGRAM_BOT_TOKEN
 npx wrangler secret put TELEGRAM_SECRET
 npx wrangler secret put ALLOWED_CHAT_ID

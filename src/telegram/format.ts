@@ -26,9 +26,12 @@ export function confirmation(
   },
   t: Totals,
   isToday: boolean,
+  /** Năm hiện tại. Khoản thuộc năm khác thì hiện cả năm, để thấy ngay nó vào file nào. */
+  currentYear: number,
 ): string {
+  const year = e.date.y === currentYear ? '' : `/${e.date.y}`;
   const head = [
-    `✅ ${esc(e.description)} · ${formatVND(e.amount)} · ${dm(e.date)} → ${esc(e.label)}`,
+    `✅ ${esc(e.description)} · ${formatVND(e.amount)} · ${dm(e.date)}${year} → ${esc(e.label)}`,
   ];
 
   if (e.source) {
@@ -37,11 +40,11 @@ export function confirmation(
   }
 
   const body = alignedRows([
-    [`${e.label} (T${e.date.m})`, formatVND(t.categoryMonth)],
+    [`${e.label} (T${e.date.m}${year})`, formatVND(t.categoryMonth)],
     // Khi ghi lùi ngày, dòng giữa phải là tổng của NGÀY ĐÓ, không phải hôm nay —
     // nếu không, con số hiện ra sẽ không chứa khoản vừa ghi.
-    [isToday ? 'Hôm nay' : `Ngày ${dm(e.date)}`, formatVND(t.today)],
-    [`Tổng chi T${e.date.m}`, formatVND(t.monthSpend)],
+    [isToday ? 'Hôm nay' : `Ngày ${dm(e.date)}${year}`, formatVND(t.today)],
+    [`Tổng chi T${e.date.m}${year}`, formatVND(t.monthSpend)],
   ]);
   return `${head.join('\n')}\n\n<pre>${esc(body)}</pre>`;
 }

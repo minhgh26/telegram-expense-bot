@@ -1,10 +1,16 @@
 import type { Env } from '../env';
 import { graphFetch } from './client';
 import { DATE_COL, ROW_WIDTH, type RowValues, type SheetData } from './sheet';
+import { missingWorkbookText, workbookIdOf } from './workbook-year';
 
-const item = (env: Env) => `/me/drive/items/${env.DRIVE_ITEM_ID}/workbook`;
-const tbl = (env: Env, table: string) =>
-  `${item(env)}/tables/${encodeURIComponent(table)}`;
+/** Mọi hàm dưới đây nhận `year`: tên bảng và sheet trùng nhau giữa các file năm. */
+const item = (env: Env, year: number) => {
+  const id = workbookIdOf(env, year);
+  if (!id) throw new Error(missingWorkbookText(year));
+  return `/me/drive/items/${id}/workbook`;
+};
+const tbl = (env: Env, year: number, table: string) =>
+  `${item(env, year)}/tables/${encodeURIComponent(table)}`;
 
 /**
  * Định dạng ngày của các dòng sẵn có trong file. `rows/add` KHÔNG kế thừa định
@@ -13,17 +19,17 @@ const tbl = (env: Env, table: string) =>
  */
 const DATE_FORMAT = 'd-mmm';
 
-const addRow = async (env: Env, table: string, values: unknown[]) =>
-  (await graphFetch(env, `${tbl(env, table)}/rows/add`, {
+const addRow = async (env: Env, year: number, table: string, values: unknown[]) =>
+  (await graphFetch(env, `${tbl(env, year, table)}/rows/add`, {
     method: 'POST',
     body: JSON.stringify({ values: [values] }),
   })) as { index?: number };
 
 /** Nối một dòng vào cuối bảng. Trả về chỉ số dòng (0-based) để vá định dạng ngày. */
 export async function appendRow(
-  env: Env, table: string, values: RowValues,
+  env: Env, year: number, table: string, values: RowValues,
 ): Promise<number> {
-  const r = await addRow(env, table, values);
+  const r = await addRow(env, year, table, values);
   if (typeof r.index !== 'number') throw new Error('Graph không trả về index của dòng vừa thêm');
   return r.index;
 }
@@ -37,9 +43,9 @@ export async function appendRow(
  * quả đọc dù hai lệnh chạy chồng lên nhau.
  */
 export async function fixDateFormat(
-  env: Env, table: string, index: number,
+  env: Env, year: number, table: string, index: number,
 ): Promise<void> {
-  await graphFetch(env, `${tbl(env, table)}/rows/itemAt(index=${index})/range`, {
+  await graphFetch(env, `${tbl(env, year, table)}/rows/itemAt(index=${index})/range`, {
     method: 'PATCH',
     body: JSON.stringify({ numberFormat: [[null, DATE_FORMAT, null]] }),
   });
@@ -52,20 +58,20 @@ export async function fixDateFormat(
  * Sau lệnh này chỉ số dòng cũ không còn trỏ đúng dòng nữa: mọi lệnh theo chỉ số
  * (`fixDateFormat`) phải xong trước.
  */
-export async function sortTableByDate(env: Env, table: string): Promise<void> {
-  await graphFetch(env, `${tbl(env, table)}/sort/apply`, {
+export async function sortTableByDate(env: Env, year: number, table: string): Promise<void> {
+  await graphFetch(env, `${tbl(env, year, table)}/sort/apply`, {
     method: 'POST',
     body: JSON.stringify({ fields: [{ key: DATE_COL, ascending: true }] }),
   });
 }
 
 /** Thêm một dòng trống (ba ô null) vào cuối bảng. */
-export async function appendBlankRow(env: Env, table: string): Promise<void> {
-  await addRow(env, table, Array<null>(ROW_WIDTH).fill(null));
+export async function appendBlankRow(env: Env, year: number, table: string): Promise<void> {
+  await addRow(env, year, table, Array<null>(ROW_WIDTH).fill(null));
 }
 
-export async function deleteRow(env: Env, table: string, index: number): Promise<void> {
-  await graphFetch(env, `${tbl(env, table)}/rows/itemAt(index=${index})`, { method: 'DELETE' });
+export async function deleteRow(env: Env, year: number, table: string, index: number): Promise<void> {
+  await graphFetch(env, `${tbl(env, year, table)}/rows/itemAt(index=${index})`, { method: 'DELETE' });
 }
 
 /**
@@ -73,10 +79,10 @@ export async function deleteRow(env: Env, table: string, index: number): Promise
  * Chỉ số trong mảng trả về chính là chỉ số dòng của `rows/itemAt` / `deleteRow`.
  * Trả `null` khi không đọc được, để phân biệt với bảng rỗng.
  */
-export async function readTableRows(env: Env, table: string): Promise<unknown[][] | null> {
+export async function readTableRows(env: Env, year: number, table: string): Promise<unknown[][] | null> {
   try {
     const r = (await graphFetch(
-      env, `${tbl(env, table)}/dataBodyRange?$select=values`,
+      env, `${tbl(env, year, table)}/dataBodyRange?$select=values`,
     )) as { values?: unknown[][] };
     return r.values ?? null;
   } catch {
@@ -89,10 +95,10 @@ export async function readTableRows(env: Env, table: string): Promise<unknown[][
  * Dùng usedRange chứ không phải vùng cố định: bảng `other` tăng ~50 dòng mỗi
  * tháng nên biên dưới của sheet trôi liên tục.
  */
-export async function readSheet(env: Env, sheet: string): Promise<SheetData> {
+export async function readSheet(env: Env, year: number, sheet: string): Promise<SheetData> {
   const r = (await graphFetch(
     env,
-    `${item(env)}/worksheets('${encodeURIComponent(sheet)}')` +
+    `${item(env, year)}/worksheets('${encodeURIComponent(sheet)}')` +
     `/usedRange(valuesOnly=true)?$select=address,values`,
   )) as { address: string; values: unknown[][] };
   return { address: r.address, values: r.values ?? [] };
@@ -106,11 +112,11 @@ export async function readSheet(env: Env, sheet: string): Promise<SheetData> {
  * dài ra theo thời gian như sheet tháng, nên vùng cố định là đủ.
  */
 export async function readRange(
-  env: Env, sheet: string, address: string,
+  env: Env, year: number, sheet: string, address: string,
 ): Promise<SheetData> {
   const r = (await graphFetch(
     env,
-    `${item(env)}/worksheets('${encodeURIComponent(sheet)}')` +
+    `${item(env, year)}/worksheets('${encodeURIComponent(sheet)}')` +
     `/range(address='${address}')?$select=address,values`,
   )) as { address: string; values: unknown[][] };
   return { address: r.address, values: r.values ?? [] };

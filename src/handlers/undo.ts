@@ -3,6 +3,7 @@ import type { Env } from '../env';
 import { findRowIndex } from '../graph/find-row';
 import type { RowValues } from '../graph/sheet';
 import { deleteRow, readTableRows } from '../graph/workbook';
+import { serialYear } from '../parse/date';
 import { sendMessage } from '../telegram/api';
 import { formatVND } from '../telegram/format';
 
@@ -14,9 +15,11 @@ export async function handleUndo(env: Env, chatId: number): Promise<void> {
   }
 
   const expected = JSON.parse(last.valuesJson) as RowValues;
-  const [description, , amount] = expected;
+  const [description, serial, amount] = expected;
+  // File chứa khoản suy từ ngày của chính khoản: ghi 31/12 rồi /undo sang năm mới vẫn đúng file.
+  const year = serialYear(serial);
   const label = `${description} · ${formatVND(amount)}`;
-  const rows = await readTableRows(env, last.tableName);
+  const rows = await readTableRows(env, year, last.tableName);
 
   if (!rows) {
     await sendMessage(
@@ -39,6 +42,6 @@ export async function handleUndo(env: Env, chatId: number): Promise<void> {
     return;
   }
 
-  await deleteRow(env, last.tableName, index);
+  await deleteRow(env, year, last.tableName, index);
   await sendMessage(env, chatId, `↩️ Đã hoàn tác: ${label}`);
 }

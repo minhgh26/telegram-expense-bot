@@ -1,6 +1,9 @@
+import { WORKBOOK_YEAR } from './config';
 import type { Env } from './env';
 import { type SheetData, cellAt, colOffset } from './graph/sheet';
 import { readRange } from './graph/workbook';
+import { hasWorkbook } from './graph/workbook-year';
+import { vnToday } from './parse/date';
 
 export interface NoteConfig {
   /** Mã viết tắt → tên đầy đủ. Nguồn: cột E–F của sheet Note */
@@ -39,14 +42,17 @@ export function parseNote(sheet: SheetData): NoteConfig {
  * Cache ở phạm vi module. Isolate của Worker sống qua nhiều request nên phần lớn
  * tin nhắn dùng lại được — bảng mã viết tắt về cùng một lệnh gọi.
  */
-let cache: { at: number; data: NoteConfig } | null = null;
+let cache: { at: number; year: number; data: NoteConfig } | null = null;
 const TTL_MS = 10 * 60 * 1000;
 
 export async function loadNote(env: Env): Promise<NoteConfig> {
-  if (cache && Date.now() - cache.at < TTL_MS) return cache.data;
+  // Đọc `Note` của file năm nay; chưa có file năm nay thì dùng tạm file gốc.
+  const thisYear = vnToday(Date.now()).y;
+  const year = hasWorkbook(env, thisYear) ? thisYear : WORKBOOK_YEAR;
+  if (cache?.year === year && Date.now() - cache.at < TTL_MS) return cache.data;
   try {
-    const data = parseNote(await readRange(env, 'Note', NOTE_RANGE));
-    cache = { at: Date.now(), data };
+    const data = parseNote(await readRange(env, year, 'Note', NOTE_RANGE));
+    cache = { at: Date.now(), year, data };
     return data;
   } catch {
     // Không đọc được thì vẫn phải ghi được chi tiêu: bỏ bung mã.

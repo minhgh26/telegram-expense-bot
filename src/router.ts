@@ -1,6 +1,7 @@
 import { enqueue } from './db';
 import type { Env } from './env';
 import { AuthExpiredError } from './graph/auth';
+import { hasWorkbook } from './graph/workbook-year';
 import { askAmount, resolveAmount } from './handlers/ambiguous';
 import { handleMonth, handleToday } from './handlers/query';
 import { handleReauth } from './handlers/reauth';
@@ -45,7 +46,9 @@ export async function handleUpdate(
   if (/^\/reauth\b/i.test(text)) { await handleReauth(env, chatId, origin); return; }
 
   const note = await loadNote(env);
-  const parsed = parseMessage(text, Date.now(), note.shortcodes);
+  const parsed = parseMessage(
+    text, Date.now(), note.shortcodes, (year) => hasWorkbook(env, year),
+  );
   if (!parsed.ok) {
     await sendMessage(env, chatId, `⚠️ ${parsed.error}`);
     return;

@@ -60,6 +60,9 @@ Vùng 1000–9999 thật sự mơ hồ (`3000` có thể là gửi xe 3.000đ ho
 
 Bỏ trống = hôm nay · `hqua` · `hkia` · `5/8` (ngày/tháng) · `8/8/2026`
 
+Không gõ năm thì là năm nay, trừ khi ngày đó còn hơn nửa năm nữa mới tới: gõ `31/12` vào đầu
+tháng 1/2027 là 31/12/2026.
+
 ### Mã viết tắt
 
 Đọc trực tiếp từ sheet `Note` (cột E = mã, cột F = tên đầy đủ). Thêm mã mới bằng cách
@@ -154,10 +157,19 @@ Excel desktop khoá file khi mở, Graph sẽ ghi thất bại. Khoản chi **kh
 bot đưa vào hàng đợi và cron thử lại mỗi 5 phút — nhưng bạn nhận `⏳ Đã nhận, đang ghi lại`
 thay vì xác nhận ngay. Xem file thì dùng Excel Online hoặc app điện thoại.
 
-### Sang năm 2027
+### Mỗi năm một file
 
-File hiện tại là của năm 2026. Bot **từ chối** ghi ngày ngoài 2026 thay vì ghi nhầm
-tháng. Khi có file 2027, đổi `WORKBOOK_YEAR` trong `src/config.ts` và `DRIVE_ITEM_ID`.
+Mỗi năm là một file Excel riêng, cùng bố cục. Bot chọn file theo **năm của khoản**: ngày
+1/1/2027 gõ `/food hqua ăn trưa 40k` thì khoản vào file 2026, bảng `food_12`.
+
+| Secret | File |
+|---|---|
+| `DRIVE_ITEM_ID` | năm 2026 (`WORKBOOK_YEAR` trong `src/config.ts`) |
+| `DRIVE_ITEM_ID_2027` | năm 2027 |
+| `DRIVE_ITEM_ID_<năm>` | các năm sau, thêm secret là đủ, không cần sửa code |
+
+Năm chưa có secret thì bot **từ chối** và nói rõ thiếu file năm nào. `/today`, `/thang` và mã
+viết tắt đọc file của năm hiện tại. Khoản thuộc năm khác năm hiện tại thì tin ✅ hiện cả năm.
 
 ### Lệnh hay dùng
 

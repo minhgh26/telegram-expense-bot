@@ -15,7 +15,7 @@ export type ExactEntry = Omit<ParsedEntry, 'amount'> & {
 };
 
 /**
- * Bảng và sheet nhận khoản: luôn là tháng của khoản (`date.m`), bất kể nguồn —
+ * Bảng và sheet nhận khoản, trong file của năm `date.y`: luôn là tháng của khoản (`date.m`), bất kể nguồn —
  * xem docs/adr/0002-khoan-nam-o-thang-tieu-khong-phai-thang-tra.md. Khoản cũ
  * trong hàng đợi ghi lại có thể còn mang `targetMonth`; `decodeStoredEntry` đã bỏ nó.
  */
@@ -44,13 +44,13 @@ export async function performWrite(
   const values = buildRow(e);
   const [description, serial] = values;
 
-  const index = await appendRow(env, table, values);
+  const index = await appendRow(env, e.date.y, table, values);
 
   // Vá định dạng và ghi D1 chạy song song với lệnh đọc: chúng không đụng tới
   // `values` nên không ảnh hưởng kết quả đọc, mà lại tiết kiệm được thời gian chờ.
   const [dest] = await Promise.all([
-    readSheet(env, sheet),
-    fixDateFormat(env, table, index),
+    readSheet(env, e.date.y, sheet),
+    fixDateFormat(env, e.date.y, table, index),
     setLastWrite(env.DB, chatId, {
       sheet, tableName: table, rowIndex: index,
       valuesJson: JSON.stringify(values),
@@ -69,9 +69,9 @@ export async function performWrite(
   const today = vnToday(Date.now());
   const isToday = today.y === e.date.y && today.m === e.date.m && today.d === e.date.d;
 
-  await sendMessage(env, chatId, confirmation({ ...e, label }, totals, isToday));
+  await sendMessage(env, chatId, confirmation({ ...e, label }, totals, isToday, today.y));
 
   // Dọn SAU tin xác nhận và không bao giờ ném ra ngoài: ném ra là khoản bị đẩy vào hàng
   // đợi ghi lại và ghi trùng dù nó đã nằm trong Excel.
-  await tidyTable(env, chatId, table);
+  await tidyTable(env, chatId, e.date.y, table);
 }

@@ -44,6 +44,14 @@ describe('parseDateToken', () => {
   it('lùi qua ranh giới tháng', () =>
     expect(parseDateToken('hqua', { y: 2026, m: 8, d: 1 })).toEqual({ y: 2026, m: 7, d: 31 }));
 
+  it.each([
+    ['31/12', { y: 2027, m: 1, d: 2 }, { y: 2026, m: 12, d: 31 }],
+    ['5/1', { y: 2027, m: 1, d: 2 }, { y: 2027, m: 1, d: 5 }],
+    ['31/12', { y: 2026, m: 12, d: 24 }, { y: 2026, m: 12, d: 31 }],
+    ['31/12/2027', { y: 2027, m: 1, d: 2 }, { y: 2027, m: 12, d: 31 }],
+  ])('quanh năm mới: %s gõ ngày %o → %o', (t, today, want) =>
+    expect(parseDateToken(t, today)).toEqual(want));
+
   it.each(['cơm', '40k', '', '32/8', '5/13', 'abc'])('%s → null', (t) =>
     expect(parseDateToken(t, TODAY)).toBeNull());
 

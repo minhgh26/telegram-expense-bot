@@ -1,7 +1,8 @@
 import {
-  type CategoryKey, type DeferredSource, LEGACY_HSBC_TOKEN, WORKBOOK_YEAR, isCategory,
+  type CategoryKey, type DeferredSource, LEGACY_HSBC_TOKEN, isCategory,
   isDeferredSource,
 } from '../config';
+import { missingWorkbookText } from '../graph/workbook-year';
 import { type Amount, parseAmount } from './amount';
 import { type VNDate, parseDateToken, vnToday } from './date';
 
@@ -60,6 +61,8 @@ export function parseMessage(
   text: string,
   nowMs: number,
   shortcodes: Record<string, string>,
+  /** Năm nào đã có file Excel để ghi — xem src/graph/workbook-year.ts. */
+  hasWorkbook: (year: number) => boolean,
 ): ParseOutcome {
   let raw = text.trim();
   if (!raw.startsWith('/')) {
@@ -128,10 +131,10 @@ export function parseMessage(
   }
   if (!date) date = today;
 
-  if (date.y !== WORKBOOK_YEAR) {
+  if (!hasWorkbook(date.y)) {
     return {
       ok: false,
-      error: `File chỉ ghi được năm ${WORKBOOK_YEAR}, ngày bạn nhập thuộc năm ${date.y}.`,
+      error: `${missingWorkbookText(date.y)} Chưa ghi khoản ngày ${date.d}/${date.m}/${date.y}.`,
     };
   }
 
