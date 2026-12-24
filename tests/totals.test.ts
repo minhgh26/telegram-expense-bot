@@ -54,6 +54,11 @@ describe('computeTotals — khoản chi vừa ghi được cộng vào cả ba t
       .toEqual({ categoryMonth: 50_000, today: 50_000, monthSpend: 50_000 }));
 });
 
+it('computeTotals: nhãn Ăn ngoài trên sheet viết khác → dòng 1 vẫn cộng vào tổng sẵn có', () => {
+  const values = sheet.values.map((r) => r.map((v) => (v === 'Ăn ngoài' ? 'Ăn hàng' : v)));
+  expect(computeTotals({ ...sheet, values }, 'Ăn ngoài', T, SPEND_50K).categoryMonth).toBe(220_000);
+});
+
 describe('computeTotals — khoản không phải chi (thu nhập, đầu tư, tiết kiệm)', () => {
   it('dòng 1 cộng khoản vừa ghi; Tổng chi và chi hôm nay giữ nguyên', () =>
     expect(computeTotals(sheet, 'Thu nhập', T, INCOME_20TR)).toEqual({

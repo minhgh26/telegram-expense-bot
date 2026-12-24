@@ -93,7 +93,7 @@ export async function handleMonth(env: Env, chatId: number, args: string): Promi
     const a = until(current.value, month);
     const b = until(previous.value, base);
     comparison = comparisonText(a, b, monthName(base, today.y), {
-      day: today.d, undated: a.undated + b.undated,
+      day: today.d, undated: a.undated + b.undated, byCategory: a.reliable && b.reliable,
     });
   } else {
     comparison = comparisonText(

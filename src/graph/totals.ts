@@ -1,6 +1,5 @@
-import {
-  LABEL_COL, SPEND_BLOCKS, type SheetData, TOTAL_LABEL, VALUE_COL, cellAt, colOffset, num, text,
-} from './sheet';
+import { SPEND_BLOCKS, type SheetData, cellAt, colOffset, num } from './sheet';
+import { readSummary } from './summary';
 
 export interface Totals {
   /** Tổng nhóm trong tháng của khoản, đã gồm khoản vừa ghi */
@@ -42,18 +41,8 @@ export function sumDay(sheet: SheetData, daySerial: number): number {
 export function computeTotals(
   sheet: SheetData, categoryLabel: string, daySerial: number, written: Written,
 ): Totals {
-  const off = colOffset(sheet.address);
-  let categoryMonth = 0;
-  let monthSpend = 0;
-
-  for (const row of sheet.values) {
-    const label = text(cellAt(row, LABEL_COL, off));
-    if (!label) continue;
-    const v = num(cellAt(row, VALUE_COL, off));
-    if (v === null) continue;
-    if (label === categoryLabel) categoryMonth = v;
-    else if (label === TOTAL_LABEL) monthSpend = v;
-  }
+  const { spend, others, total: monthSpend } = readSummary(sheet);
+  const categoryMonth = [...spend, ...others].find(([label]) => label === categoryLabel)?.[1] ?? 0;
 
   const add = written.spend ? written.amount : 0;
   return {

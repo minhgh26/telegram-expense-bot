@@ -1,9 +1,8 @@
 import {
   CATEGORIES, DEFERRED_SOURCES, type DeferredSource, isDeferredSource,
 } from '../config';
-import {
-  LABEL_COL, SPEND_BLOCKS, type SheetData, TOTAL_LABEL, VALUE_COL, cellAt, colOffset, num, text,
-} from './sheet';
+import { SPEND_BLOCKS, type SheetData, cellAt, colOffset, num, text } from './sheet';
+import { readSummary, resolveSpendNames } from './summary';
 
 /** Chi theo nhóm và tổng chi — hai vế của một phép so sánh. */
 export interface Spending {
@@ -20,11 +19,6 @@ export interface MonthSummary extends Spending {
   bySource: [DeferredSource, number][];
 }
 
-const LABELS = new Set<string>(Object.values(CATEGORIES).map((c) => c.label));
-const SPEND_LABELS = new Set<string>(
-  Object.values(CATEGORIES).filter((c) => c.spend).map((c) => c.label),
-);
-
 const SOURCE_PREFIX = /^\[(\w+)\]/;
 const TABLE_TOTAL = /^tổng cộng$/i;
 
@@ -34,47 +28,46 @@ const add = <K>(map: Map<K, number>, key: K, amount: number) =>
 interface SpendRow { category: string | null; description: string; date: number | null; amount: number }
 
 /**
- * Mọi khoản chi trên sheet, kèm nhóm. Các bảng nhóm xếp chồng nhau trong một khối cột;
- * nhóm của dòng là ô tiêu đề (đúng nhãn nhóm, không có số tiền) gần nhất phía trên nó.
+ * Mọi khoản chi trên sheet, kèm nhóm. Các bảng nhóm xếp chồng nhau trong một khối cột: tên
+ * nhóm là ô chữ đứng ngay trên dòng tiêu đề cột ("Mô tả", "Ngày", "số tiền").
  */
 function spendRows(sheet: SheetData): SpendRow[] {
   const off = colOffset(sheet.address);
   const rows: SpendRow[] = [];
+  const titles: string[] = [];
   for (const c of SPEND_BLOCKS) {
+    let lastText = '';
     let category: string | null = null;
     for (const row of sheet.values) {
       const description = text(cellAt(row, c, off));
-      const amount = num(cellAt(row, c + 2, off));
+      const dateCell = cellAt(row, c + 1, off);
+      const amountCell = cellAt(row, c + 2, off);
+      const amount = num(amountCell);
       if (amount === null) {
-        if (SPEND_LABELS.has(description)) category = description;
+        if (text(dateCell) && text(amountCell)) {
+          category = lastText;
+          titles.push(lastText);
+        } else if (description) {
+          lastText = description;
+        }
         continue;
       }
       // Dòng tổng của bảng nhóm không phải một khoản.
       if (TABLE_TOTAL.test(description)) continue;
-      rows.push({ category, description, date: num(cellAt(row, c + 1, off)), amount });
+      rows.push({ category, description, date: num(dateCell), amount });
     }
   }
-  return rows;
+  const names = resolveSpendNames(titles);
+  const nameOf = new Map(titles.map((t, i) => [t, names[i]!]));
+  return rows.map((r) => ({
+    ...r, category: r.category === null ? null : nameOf.get(r.category)!,
+  }));
 }
 
 /** Tổng cả tháng, lấy từ bảng tổng hợp M:O; riêng tổng theo nguồn cộng từ tiền tố trong mô tả. */
 export function summarizeMonth(sheet: SheetData): MonthSummary {
-  const off = colOffset(sheet.address);
-  const rows: [string, number][] = [];
-  const byCategory = new Map<string, number>();
-  let total = 0;
-  let income = 0;
-
-  for (const row of sheet.values) {
-    const label = text(cellAt(row, LABEL_COL, off));
-    const v = num(cellAt(row, VALUE_COL, off));
-    if (!label || v === null) continue;
-    if (label === TOTAL_LABEL) { total = v; continue; }
-    if (label === CATEGORIES.income.label) { income = v; continue; }
-    if (!LABELS.has(label)) continue;
-    rows.push([label, v]);
-    if (SPEND_LABELS.has(label)) byCategory.set(label, v);
-  }
+  const { spend, total, others } = readSummary(sheet);
+  const income = CATEGORIES.income.label;
 
   const sources = new Map<DeferredSource, number>();
   for (const r of spendRows(sheet)) {
@@ -85,24 +78,39 @@ export function summarizeMonth(sheet: SheetData): MonthSummary {
     .filter((s) => sources.has(s))
     .map((s): [DeferredSource, number] => [s, sources.get(s)!]);
 
-  return { rows, byCategory, total, income, bySource };
+  return {
+    rows: [...spend, ...others.filter(([label]) => label !== income)],
+    byCategory: new Map(spend),
+    total,
+    income: others.find(([label]) => label === income)?.[1] ?? 0,
+    bySource,
+  };
 }
 
 /**
  * Chi tính đến hết ngày `lastSerial`, cộng từ từng khoản. Khoản thiếu ngày không biết nằm
  * trước hay sau mốc đó nên không được cộng; tổng của chúng trả riêng ở `undated`.
+ *
+ * `reliable` = cộng cả tháng theo cách này ra đúng số của từng nhóm trong bảng tổng hợp.
+ * Không khớp thì đừng hiện chênh lệch theo nhóm: tiền có thể đang bị xếp nhầm nhóm.
  */
 export function spendingUntil(
   sheet: SheetData, lastSerial: number,
-): Spending & { undated: number } {
+): Spending & { undated: number; reliable: boolean } {
   const byCategory = new Map<string, number>();
+  const wholeMonth = new Map<string, number>();
   let total = 0;
   let undated = 0;
   for (const r of spendRows(sheet)) {
+    const category = r.category ?? '';
+    add(wholeMonth, category, r.amount);
     if (r.date === null) { undated += r.amount; continue; }
     if (r.date > lastSerial) continue;
     total += r.amount;
-    if (r.category) add(byCategory, r.category, r.amount);
+    add(byCategory, category, r.amount);
   }
-  return { byCategory, total, undated };
+  const expected = new Map(readSummary(sheet).spend);
+  const reliable = [...new Set([...wholeMonth.keys(), ...expected.keys()])].every((label) =>
+    Math.abs((wholeMonth.get(label) ?? 0) - (expected.get(label) ?? 0)) < 1);
+  return { byCategory, total, undated, reliable };
 }

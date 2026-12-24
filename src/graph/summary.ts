@@ -1,0 +1,52 @@
+import { CATEGORIES } from '../config';
+import {
+  LABEL_COL, type SheetData, TOTAL_LABEL, VALUE_COL, cellAt, colOffset, num, text,
+} from './sheet';
+
+const LABELS = new Set<string>(Object.values(CATEGORIES).map((c) => c.label));
+export const SPEND_LABELS: readonly string[] =
+  Object.values(CATEGORIES).filter((c) => c.spend).map((c) => c.label);
+
+/**
+ * Tên nhóm chi trên sheet → nhãn chuẩn trong CATEGORIES. Tên trên sheet do người dùng đặt nên
+ * có thể không trùng từng chữ với nhãn chuẩn. Còn đúng MỘT tên lạ và đúng MỘT nhóm chưa thấy
+ * thì tên lạ là nhóm đó; mơ hồ hơn thì giữ nguyên tên trên sheet, không đoán.
+ */
+export function resolveSpendNames(names: string[]): string[] {
+  const unknown = names.filter((n) => !SPEND_LABELS.includes(n));
+  const missing = SPEND_LABELS.filter((l) => !names.includes(l));
+  const only = unknown.length === 1 && missing.length === 1 ? missing[0]! : null;
+  return names.map((n) => (SPEND_LABELS.includes(n) ? n : only ?? (n || '(không tên)')));
+}
+
+export interface SummaryTable {
+  /** Các nhóm chi: những dòng nằm trên dòng Tổng chi */
+  spend: [label: string, amount: number][];
+  total: number;
+  /** Các nhóm khác (thu nhập, đầu tư, tiết kiệm) có mặt trong bảng */
+  others: [label: string, amount: number][];
+}
+
+/** Đọc bảng tổng hợp M:O của sheet tháng. */
+export function readSummary(sheet: SheetData): SummaryTable {
+  const off = colOffset(sheet.address);
+  const rows: [string, number][] = [];
+  for (const row of sheet.values) {
+    const v = num(cellAt(row, VALUE_COL, off));
+    if (v !== null) rows.push([text(cellAt(row, LABEL_COL, off)), v]);
+  }
+
+  const totalAt = rows.findIndex(([label]) => label === TOTAL_LABEL);
+  const isOther = (label: string) => LABELS.has(label) && !SPEND_LABELS.includes(label);
+  // Không thấy dòng Tổng chi thì không biết dòng lạ là gì: chỉ nhận nhãn chuẩn.
+  const spend = totalAt === -1
+    ? rows.filter(([label]) => SPEND_LABELS.includes(label))
+    : rows.slice(0, totalAt).filter(([label, v]) => !isOther(label) && (label || v !== 0));
+  const names = resolveSpendNames(spend.map(([label]) => label));
+
+  return {
+    spend: spend.map(([, v], i) => [names[i]!, v]),
+    total: totalAt === -1 ? 0 : rows[totalAt]![1],
+    others: rows.filter(([label]) => isOther(label)),
+  };
+}
