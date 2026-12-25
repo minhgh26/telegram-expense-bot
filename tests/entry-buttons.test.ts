@@ -1,4 +1,6 @@
+// @ts-expect-error repo không cài @types/node; vitest chạy trên Node nên module có thật
 import { readFileSync, readdirSync } from 'node:fs';
+// @ts-expect-error repo không cài @types/node; vitest chạy trên Node nên module có thật
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Env } from '../src/env';

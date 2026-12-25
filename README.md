@@ -39,7 +39,7 @@ Vị trí của ngày và mô tả linh hoạt — bot quét token, không đọ
 ### Lệnh khác
 
 `/undo` hoàn tác khoản gần nhất · `/today` chi tiêu hôm nay · `/thang` xem một tháng
-· `/reauth` cấp quyền lại OneDrive · `/help`
+· `/nam` tổng kết năm · `/reauth` cấp quyền lại OneDrive · `/help`
 
 ### Nút dưới tin ✅
 
@@ -71,6 +71,17 @@ là **Trả ngay**), và phần chênh lệch so với tháng kia.
 Có tháng này trong phép so thì **cả hai tháng chỉ tính đến hết ngày hôm nay** (ngày 24 thì so
 1–24 với 1–24). Khoản thiếu ngày không tính vào phép so này, bot ghi rõ số tiền bị bỏ ra.
 Tháng 1 so với tháng 12 ở file năm trước; năm đó không có file thì bot nói rõ là chưa so được.
+
+### Tổng kết năm
+
+`/nam` tổng kết năm nay, `/nam 2026` xem năm cũ. Bot trả lời: tổng chi, thu nhập, tổng từng nhóm và
+
+- **Tháng chi nhiều nhất.** Tháng này được tính cả khi chưa hết, bot ghi rõ là chưa hết tháng.
+- **Nhóm tăng mạnh nhất:** nhóm có mức chi trung bình mỗi tháng tăng nhiều tiền nhất từ nửa đầu
+  sang nửa sau của các tháng đã trọn. Số tháng lẻ thì bỏ tháng giữa: 1–11 là T7–T11 so với T1–T5.
+- **5 khoản lớn nhất.** Các khoản trùng cả mô tả lẫn số tiền gộp thành một dòng, ví dụ `(12 lần)`.
+
+Không đọc được tháng nào thì bot nói rõ các tổng chưa gồm tháng đó.
 
 ### Số tiền
 
@@ -172,9 +183,10 @@ hai lệnh (sắp + đọc), chạy sau tin xác nhận.
 
 ### Việc bảo trì duy nhất
 
-**Refresh token chết thì cấp lại ngay trong chat.** Bot báo `🔑 Hết hiệu lực xác thực`
+**Refresh token chết thì cấp lại ngay trong chat.** Bot báo `🔑 Hết quyền OneDrive`
 thì gửi `/reauth`, bấm link, đăng nhập — bot tự lấy quyền về qua redirect, không cần gửi
-lại `/reauth`. Không cần mở laptop. Chi tiết ở `docs/SETUP.md` mục 5.
+lại `/reauth`. Khoản gõ trong lúc mất quyền được giữ lại và tự ghi trong khoảng 5 phút sau khi
+cấp quyền xong. Không cần mở laptop. Chi tiết ở `docs/SETUP.md` mục 5.
 
 Bot in ra refresh token mới — **chép vào `.dev.vars`**, vì D1 và `.dev.vars` dùng chung
 một chuỗi token nên chạy `scripts/*.mjs` là làm token phía bot chết, và ngược lại.
@@ -185,8 +197,9 @@ App là public client thật (không có client secret nào trên Azure để m�
 ### Đừng mở file gốc bằng Excel desktop khi đang dùng bot
 
 Excel desktop khoá file khi mở, Graph sẽ ghi thất bại. Khoản chi **không bị mất** —
-bot đưa vào hàng đợi và cron thử lại mỗi 5 phút — nhưng bạn nhận `⏳ Đã nhận, đang ghi lại`
-thay vì xác nhận ngay. Xem file thì dùng Excel Online hoặc app điện thoại.
+bot đưa vào hàng đợi và cron thử lại mỗi 5 phút — nhưng bạn nhận `⏳ OneDrive đang lỗi`
+thay vì xác nhận ngay. Sau 20 lần thử (gần 2 giờ) bot báo `❌` kèm đúng khoản chưa ghi được rồi
+thôi thử. `/undo` lúc khoản còn chờ thì bỏ khoản đó khỏi hàng đợi. Xem file thì dùng Excel Online hoặc app điện thoại.
 
 ### Mỗi năm một file
 

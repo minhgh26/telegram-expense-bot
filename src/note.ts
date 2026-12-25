@@ -8,6 +8,8 @@ import { vnToday } from './parse/date';
 export interface NoteConfig {
   /** Mã viết tắt → tên đầy đủ. Nguồn: cột E–F của sheet Note */
   shortcodes: Record<string, string>;
+  /** true = không đọc được sheet Note và cũng không có bản đọc trước đó. */
+  unavailable?: boolean;
 }
 
 /** Note là sheet cấu hình, không dài ra — vùng cố định là đủ và giữ chỉ số ổn định. */
@@ -56,6 +58,6 @@ export async function loadNote(env: Env): Promise<NoteConfig> {
     return data;
   } catch {
     // Không đọc được thì vẫn phải ghi được chi tiêu: bỏ bung mã.
-    return cache?.data ?? { shortcodes: {} };
+    return cache?.data ?? { shortcodes: {}, unavailable: true };
   }
 }

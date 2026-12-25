@@ -39,11 +39,10 @@ const recordOf = (r: EntryRecord, e: ExactEntry): EntryRecord => ({
 async function locateRow(env: Env, r: EntryRecord): Promise<number | null> {
   const year = entryOf(r).date.y;
   let rows = await readTableRows(env, year, r.tableName);
-  if (rows && !isSortedByDate(rows)) {
+  if (!isSortedByDate(rows)) {
     await new Promise((done) => setTimeout(done, STALE_READ_RETRY_MS));
     rows = await readTableRows(env, year, r.tableName);
   }
-  if (!rows) throw new Error(`không đọc được bảng ${r.tableName}`);
   return findRowIndex(rows, JSON.parse(r.valuesJson) as RowValues);
 }
 
