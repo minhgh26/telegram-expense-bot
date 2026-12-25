@@ -67,7 +67,7 @@ export const HTML = `<!doctype html>
       <input id="description" class="line" maxlength="120" autocapitalize="none" placeholder="vd. ăn trưa" required></div>
     </section>
     <section id="frequent" hidden>
-      <h2>Hay ghi <small>bấm là lưu luôn</small></h2>
+      <h2>Hay ghi <small>bấm là lưu</small></h2>
       <div id="frequent-list" class="quick"></div>
     </section>
     <fieldset><legend>Nhóm</legend><div class="tiles">${
@@ -158,7 +158,10 @@ button:disabled{opacity:.55}
 .error{margin-top:14px;font-weight:600}
 
 .quick{display:flex;gap:8px}
-#frequent-list{overflow-x:auto;margin:0 -14px;padding:0 14px 4px;scrollbar-width:none}
+#frequent{display:flex;align-items:center;gap:10px}
+#frequent h2{flex:none;margin:0 0 0 2px;line-height:1.25}
+#frequent small{display:block;margin:0}
+#frequent-list{flex:1;overflow-x:auto;margin:0 -14px 0 0;padding:2px 14px 4px 2px;scrollbar-width:none}
 #frequent-list button{display:flex;align-items:center;gap:8px;flex:none;min-height:42px;padding:4px 14px 4px 8px;text-align:left;font-size:14px;line-height:1.2}
 #frequent-list b{display:block}
 #frequent-list small{color:var(--muted);font-size:13px}
@@ -264,11 +267,11 @@ nav a[aria-current]{color:color-mix(in srgb,var(--brand2),#fff var(--lift));font
 @media(max-height:700px){#save{margin-top:12px}.tiles span{flex-direction:row;justify-content:flex-start;text-align:left;gap:6px;min-height:42px;padding:3px 5px 3px 8px}.tiles svg{width:18px;height:18px}}
 @media(min-height:780px) and (max-width:899px){
 section:not(.hero),fieldset{margin-top:14px}
-.tiles span{min-height:68px;gap:4px}
+.tiles span{min-height:74px;gap:4px}
 .tiles svg{width:32px;height:32px;padding:6px;border-radius:10px;background:color-mix(in srgb,var(--c) 12%,var(--card))}
 .tiles input:checked+span svg{background:rgb(255 255 255/.2)}
 .segment span{min-height:42px}
-#save{margin-top:28px}
+#save{margin-top:32px}
 }
 @media(min-width:560px){nav{border-radius:18px 18px 0 0}#add .hero,#month .hero{margin-top:14px;border-radius:22px}}
 @media(hover:hover){button:not(:disabled):hover,.tiles span:hover{filter:brightness(.96)}}
