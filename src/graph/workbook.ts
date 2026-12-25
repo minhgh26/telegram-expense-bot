@@ -71,6 +71,16 @@ export async function appendBlankRow(env: Env, year: number, table: string): Pro
   await addRow(env, year, table, Array<null>(ROW_WIDTH).fill(null));
 }
 
+/** Thay số tiền của một dòng. `null` ở hai ô kia: Graph giữ nguyên mô tả và ngày. */
+export async function updateAmount(
+  env: Env, year: number, table: string, index: number, amount: number,
+): Promise<void> {
+  await graphFetch(env, `${tbl(env, year, table)}/rows/itemAt(index=${index})/range`, {
+    method: 'PATCH',
+    body: JSON.stringify({ values: [[null, null, amount]] }),
+  });
+}
+
 export async function deleteRow(env: Env, year: number, table: string, index: number): Promise<void> {
   await graphFetch(env, `${tbl(env, year, table)}/rows/itemAt(index=${index})`, { method: 'DELETE' });
 }
@@ -78,17 +88,14 @@ export async function deleteRow(env: Env, year: number, table: string, index: nu
 /**
  * Đọc mọi dòng dữ liệu của bảng trong một lệnh gọi (không gồm dòng tiêu đề).
  * Chỉ số trong mảng trả về chính là chỉ số dòng của `rows/itemAt` / `deleteRow`.
- * Trả `null` khi không đọc được, để phân biệt với bảng rỗng.
+ * Không đọc được thì ném, để phân biệt với bảng rỗng và để người gọi biết vì sao.
  */
-export async function readTableRows(env: Env, year: number, table: string): Promise<unknown[][] | null> {
-  try {
-    const r = (await graphFetch(
-      env, `${tbl(env, year, table)}/dataBodyRange?$select=values`,
-    )) as { values?: unknown[][] };
-    return r.values ?? null;
-  } catch {
-    return null;
-  }
+export async function readTableRows(env: Env, year: number, table: string): Promise<unknown[][]> {
+  const r = (await graphFetch(
+    env, `${tbl(env, year, table)}/dataBodyRange?$select=values`,
+  )) as { values?: unknown[][] };
+  if (!r.values) throw new Error(`Graph không trả về các dòng của bảng ${table}`);
+  return r.values;
 }
 
 /**
