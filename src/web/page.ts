@@ -4,7 +4,7 @@ import { DEFERRED_ALLOWED } from '../parse/message';
 const THEME = '#0b5d63';
 
 /** Nét vẽ 24×24 của từng nhóm và của thanh dưới cùng. */
-const ICONS: Record<CategoryKey | 'add' | 'chart', string> = {
+const ICONS: Record<CategoryKey | 'add' | 'chart' | 'pen', string> = {
   food: 'M3 11h18a9 9 0 0 1-18 0zM8 21h8M9 7.5c0-1.6 1-1.6 1-3.2M14 7.5c0-1.6 1-1.6 1-3.2',
   eat_out: 'M7 3v18M4 3v5a3 3 0 0 0 6 0V3M17 21V3c-2.4 1-4 4-4 7.5V14h4',
   transport: 'M4 17v-5l1.8-5.2A2 2 0 0 1 7.7 5.5h8.6a2 2 0 0 1 1.9 1.3L20 12v5zM4 12h16M6 17v2.5M18 17v2.5M7.5 14.5h.01M16.5 14.5h.01',
@@ -15,6 +15,7 @@ const ICONS: Record<CategoryKey | 'add' | 'chart', string> = {
   invest: 'M3 17l6-6 4 4 8-8M15.5 7H21v5.5',
   saving: 'M5 6c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6',
   add: 'M12 5v14M5 12h14',
+  pen: 'M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 3L8 18.5zM14.5 6l3 3',
   chart: 'M5 20v-9M12 20V4M19 20v-6',
 };
 const icon = (name: keyof typeof ICONS) =>
@@ -61,8 +62,8 @@ export const HTML = `<!doctype html>
 <main id="add" hidden>
   <form id="entry-form" autocomplete="off">
     <section class="hero duo">
-      <input id="amount" class="line" aria-label="Số tiền, 40 là 40k" maxlength="20" autocapitalize="off" spellcheck="false" placeholder="Số tiền" required>
-      <input id="description" class="line" aria-label="Mô tả" maxlength="120" autocapitalize="none" placeholder="Mô tả" required>
+      <div class="slip"><label class="cell"><i aria-hidden="true">₫</i><input id="amount" class="line" aria-label="Số tiền, 40 là 40k" maxlength="20" autocapitalize="off" spellcheck="false" placeholder="Số tiền" required></label>
+      <label class="cell">${icon('pen')}<input id="description" class="line" aria-label="Mô tả" maxlength="120" autocapitalize="none" placeholder="Mô tả" required></label></div>
     </section>
     <section id="frequent" aria-label="Khoản hay ghi, bấm để điền vào ô, ấn giữ để đổi vị trí" hidden>
       <div id="frequent-list" class="quick"></div>
@@ -137,12 +138,19 @@ body:has(>#login:not([hidden])){padding:0}
 #login img{border-radius:18px;box-shadow:0 6px 20px rgb(0 0 0/.25);display:block}
 #login h1{font-size:34px;line-height:1.15;margin:18px 0 8px}
 #login label{display:block;margin:26px 0 6px;font-size:14px}
-.duo{display:grid;grid-template-columns:2fr 3fr;gap:8px;padding:calc(10px + env(safe-area-inset-top)) 14px 12px}
+.duo{padding:calc(12px + env(safe-area-inset-top)) 14px 14px}
+.slip{display:grid;grid-template-columns:9fr 13fr;border-radius:15px;background:var(--card);color:var(--ink);box-shadow:0 4px 14px rgb(4 40 44/.28)}
+.cell{position:relative;display:flex;align-items:center;gap:9px;height:50px;padding:0 12px;cursor:text}
+.cell+.cell::before{content:"";position:absolute;left:0;top:12px;bottom:12px;width:1px;background:color-mix(in srgb,var(--ink) 14%,transparent)}
+.cell::after{content:"";position:absolute;inset:auto 14px 0;height:3px;border-radius:3px 3px 0 0;background:color-mix(in srgb,var(--brand2),#fff var(--lift));transform:scaleX(0);transition:transform .22s}
+.cell:focus-within::after{transform:none}
+.cell i,.cell svg{flex:none;width:26px;height:26px;padding:5px;border-radius:8px;background:color-mix(in srgb,var(--brand2) 13%,var(--card));color:color-mix(in srgb,var(--brand2),#fff var(--lift))}
+.cell i{padding:0;font:700 15px/26px Roboto,system-ui,sans-serif;text-align:center}
+.cell .line{color:inherit;height:100%;font-size:18px}
+.cell .line::placeholder{color:var(--muted);opacity:.85}
 .line{width:100%;background:none;border:0;padding:0;font-size:20px;height:32px;color:var(--on);outline:0}
 .line::placeholder{color:var(--on);opacity:.6;font-weight:400}
-.duo .line{height:44px;padding:0 12px;border-radius:12px;background:rgb(255 255 255/.15)}
-.duo .line:focus{background:rgb(255 255 255/.24);box-shadow:0 0 0 2px var(--on)}
-#amount{font-size:23px;font-weight:700}
+#amount{font-weight:700}
 #code{background:rgb(255 255 255/.15);border-radius:12px;height:54px;padding:0 14px;letter-spacing:.04em}
 #code:focus{box-shadow:0 0 0 2px var(--on)}
 
@@ -259,7 +267,7 @@ nav a[aria-current]{color:color-mix(in srgb,var(--brand2),#fff var(--lift));font
 #tray .more{display:flex;align-items:center;justify-content:center;gap:5px;width:44px;min-height:28px;padding:0;background:color-mix(in srgb,var(--c) 14%,var(--card));color:color-mix(in srgb,var(--c),var(--ink) 25%);box-shadow:none}
 #tray .more::after{content:"";width:6px;height:6px;margin-top:3px;border:solid currentColor;border-width:2px 0 0 2px;transform:rotate(45deg)}
 #tray .more.open::after{margin-top:-3px;transform:rotate(225deg)}
-@media(prefers-reduced-motion:reduce){#save,.pick span,.tiles svg,.tiles span::before,nav a{transition:none!important}#tray .mark{animation:none!important}#tray .track i{transition:none}#tray .binned,#tray .binned .lid{animation:none}}
+@media(prefers-reduced-motion:reduce){#save,.cell::after,.pick span,.tiles svg,.tiles span::before,nav a{transition:none!important}#tray .mark{animation:none!important}#tray .track i{transition:none}#tray .binned,#tray .binned .lid{animation:none}}
 #toast{position:fixed;z-index:1;left:14px;right:14px;top:calc(12px + env(safe-area-inset-top));max-width:492px;margin:0 auto;padding:14px 16px;border-radius:14px;background:var(--ink);color:var(--bg);box-shadow:0 8px 28px rgb(0 0 0/.28)}
 @media(max-width:380px){#tray .badge{display:none}#tray button{padding:0 9px}.five span{font-size:12px;gap:3px}.dot{width:6px;height:6px}}
 @media(max-height:700px){#save{margin-top:24px}.tiles span{flex-direction:row;justify-content:flex-start;text-align:left;gap:6px;min-height:42px;padding:3px 5px 3px 8px}.tiles svg{width:18px;height:18px}}
