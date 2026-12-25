@@ -1,5 +1,6 @@
 export interface StoredToken { refreshToken: string; accessToken: string | null; expiresAt: number }
 export interface LastWrite { sheet: string; tableName: string; rowIndex: number; valuesJson: string }
+export type TakenWrite = LastWrite & { createdAt: number };
 export interface PendingEntry { id: string; chatId: number; payloadJson: string }
 
 export async function getToken(db: D1Database): Promise<StoredToken | null> {
@@ -61,18 +62,31 @@ export async function clearLastWrite(db: D1Database, chatId: number): Promise<vo
   await db.prepare('DELETE FROM last_write WHERE chat_id = ?').bind(chatId).run();
 }
 
+/**
+ * Trả lại bản ghi vừa `takeLastWrite` khi /undo chưa xoá được dòng, để gõ /undo lần nữa
+ * vẫn được. Trong lúc đó đã có khoản mới hơn thì giữ khoản mới.
+ */
+export async function restoreLastWrite(
+  db: D1Database, chatId: number, w: TakenWrite,
+): Promise<void> {
+  await db.prepare(
+    `INSERT INTO last_write (chat_id, sheet, table_name, row_index, values_json, created_at)
+     VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(chat_id) DO NOTHING`,
+  ).bind(chatId, w.sheet, w.tableName, w.rowIndex, w.valuesJson, w.createdAt).run();
+}
+
 /** Đọc rồi xoá — /undo chỉ dùng được một lần cho mỗi lần ghi. */
-export async function takeLastWrite(db: D1Database, chatId: number): Promise<LastWrite | null> {
+export async function takeLastWrite(db: D1Database, chatId: number): Promise<TakenWrite | null> {
   const r = await db.prepare(
-    'SELECT sheet, table_name, row_index, values_json FROM last_write WHERE chat_id = ?',
+    'SELECT sheet, table_name, row_index, values_json, created_at FROM last_write WHERE chat_id = ?',
   ).bind(chatId).first<{
-    sheet: string; table_name: string; row_index: number; values_json: string;
+    sheet: string; table_name: string; row_index: number; values_json: string; created_at: number;
   }>();
   if (!r) return null;
   await clearLastWrite(db, chatId);
   return {
     sheet: r.sheet, tableName: r.table_name,
-    rowIndex: r.row_index, valuesJson: r.values_json,
+    rowIndex: r.row_index, valuesJson: r.values_json, createdAt: r.created_at,
   };
 }
 
@@ -99,13 +113,42 @@ export async function enqueue(db: D1Database, chatId: number, payloadJson: strin
   ).bind(chatId, payloadJson, Date.now()).run();
 }
 
+/** Quá số lần này thì bot báo người dùng một lần rồi thôi thử. */
+export const MAX_ATTEMPTS = 20;
+
 export async function dueOutbox(db: D1Database, limit: number) {
   const { results } = await db.prepare(
-    'SELECT id, chat_id, payload_json, attempts FROM outbox WHERE attempts < 20 ORDER BY id LIMIT ?',
-  ).bind(limit).all<{ id: number; chat_id: number; payload_json: string; attempts: number }>();
+    'SELECT id, chat_id, payload_json, attempts FROM outbox WHERE attempts < ? ORDER BY id LIMIT ?',
+  ).bind(MAX_ATTEMPTS, limit).all<{ id: number; chat_id: number; payload_json: string; attempts: number }>();
   return results.map((r) => ({
     id: r.id, chatId: r.chat_id, payloadJson: r.payload_json, attempts: r.attempts,
   }));
+}
+
+/** Số khoản còn được thử ghi lại, của mọi tài khoản. */
+export async function countOutbox(db: D1Database): Promise<number> {
+  const r = await db.prepare('SELECT COUNT(*) AS n FROM outbox WHERE attempts < ?')
+    .bind(MAX_ATTEMPTS).first<{ n: number }>();
+  return r?.n ?? 0;
+}
+
+export async function isQueued(db: D1Database, id: number): Promise<boolean> {
+  return (await db.prepare('SELECT id FROM outbox WHERE id = ?').bind(id).first()) !== null;
+}
+
+/**
+ * Lấy ra khỏi hàng đợi khoản mới nhất của chat, CHỈ KHI nó mới hơn khoản ghi vào Excel
+ * gần nhất — lúc đó nó mới là "khoản gần nhất" mà /undo nói tới.
+ */
+export async function takeNewestQueued(db: D1Database, chatId: number): Promise<string | null> {
+  const r = await db.prepare(
+    `DELETE FROM outbox WHERE id = (
+       SELECT id FROM outbox WHERE chat_id = ? AND attempts < ?
+          AND created_at > COALESCE((SELECT created_at FROM last_write WHERE chat_id = ?), 0)
+        ORDER BY id DESC LIMIT 1
+     ) RETURNING payload_json`,
+  ).bind(chatId, MAX_ATTEMPTS, chatId).first<{ payload_json: string }>();
+  return r?.payload_json ?? null;
 }
 
 export async function dropOutbox(db: D1Database, id: number): Promise<void> {

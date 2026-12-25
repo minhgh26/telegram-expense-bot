@@ -168,9 +168,10 @@ hai lệnh (sắp + đọc), chạy sau tin xác nhận.
 
 ### Việc bảo trì duy nhất
 
-**Refresh token chết thì cấp lại ngay trong chat.** Bot báo `🔑 Hết hiệu lực xác thực`
+**Refresh token chết thì cấp lại ngay trong chat.** Bot báo `🔑 Hết quyền OneDrive`
 thì gửi `/reauth`, bấm link, đăng nhập — bot tự lấy quyền về qua redirect, không cần gửi
-lại `/reauth`. Không cần mở laptop. Chi tiết ở `docs/SETUP.md` mục 5.
+lại `/reauth`. Khoản gõ trong lúc mất quyền được giữ lại và tự ghi trong khoảng 5 phút sau khi
+cấp quyền xong. Không cần mở laptop. Chi tiết ở `docs/SETUP.md` mục 5.
 
 Bot in ra refresh token mới — **chép vào `.dev.vars`**, vì D1 và `.dev.vars` dùng chung
 một chuỗi token nên chạy `scripts/*.mjs` là làm token phía bot chết, và ngược lại.
@@ -181,8 +182,9 @@ App là public client thật (không có client secret nào trên Azure để m�
 ### Đừng mở file gốc bằng Excel desktop khi đang dùng bot
 
 Excel desktop khoá file khi mở, Graph sẽ ghi thất bại. Khoản chi **không bị mất** —
-bot đưa vào hàng đợi và cron thử lại mỗi 5 phút — nhưng bạn nhận `⏳ Đã nhận, đang ghi lại`
-thay vì xác nhận ngay. Xem file thì dùng Excel Online hoặc app điện thoại.
+bot đưa vào hàng đợi và cron thử lại mỗi 5 phút — nhưng bạn nhận `⏳ OneDrive đang lỗi`
+thay vì xác nhận ngay. Sau 20 lần thử (gần 2 giờ) bot báo `❌` kèm đúng khoản chưa ghi được rồi
+thôi thử. `/undo` lúc khoản còn chờ thì bỏ khoản đó khỏi hàng đợi. Xem file thì dùng Excel Online hoặc app điện thoại.
 
 ### Mỗi năm một file
 

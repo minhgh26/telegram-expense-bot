@@ -8,7 +8,7 @@ import { appendRow, fixDateFormat, readSheet } from '../graph/workbook';
 import { toExcelSerial, vnToday } from '../parse/date';
 import type { ParsedEntry } from '../parse/message';
 import { sendMessage } from '../telegram/api';
-import { confirmation } from '../telegram/format';
+import { confirmation, entryLine } from '../telegram/format';
 import { tidyTable } from './tidy';
 
 export type ExactEntry = Omit<ParsedEntry, 'amount'> & {
@@ -35,6 +35,10 @@ export function buildRow(e: ExactEntry): RowValues {
   const description = e.source ? `[${e.source}] ${e.description}` : e.description;
   return [description, toExcelSerial(e.date), e.amount];
 }
+
+/** Khoản trên một dòng, để tin nhắn nói rõ đang nhắc tới khoản nào. */
+export const describeEntry = (e: ExactEntry): string =>
+  entryLine({ ...e, label: CATEGORIES[e.category].label }, vnToday(Date.now()).y);
 
 export async function performWrite(
   env: Env, chatId: number, e: ExactEntry,
@@ -95,22 +99,30 @@ export async function performWrite(
 
 /**
  * Mọi đường nhận khoản (gõ đủ số tiền, chọn nút số tiền mơ hồ) đi qua đây: lỗi Graph
- * thì khoản vào hàng đợi ghi lại, không bao giờ mất.
+ * hay hết quyền thì khoản vào hàng đợi ghi lại, không bao giờ mất.
  */
 export async function writeOrQueue(env: Env, chatId: number, e: ExactEntry): Promise<void> {
   try {
     await performWrite(env, chatId, e);
   } catch (err) {
-    if (err instanceof AuthExpiredError) {
+    console.error('chua ghi duoc khoan:', err);
+    const line = describeEntry(e);
+    try {
+      await enqueue(env.DB, chatId, JSON.stringify(e));
+    } catch (queueErr) {
+      console.error('khong dua duoc khoan vao hang doi:', queueErr);
       await sendMessage(
-        env, chatId,
-        '🔑 Hết hiệu lực xác thực, chưa ghi được khoản này.\n'
-        + 'Gửi /reauth để cấp quyền lại, rồi nhập lại khoản.',
+        env, chatId, `❌ Chưa ghi được và cũng chưa giữ lại được khoản này, bạn gõ lại giúp:\n${line}`,
       );
       return;
     }
-    // Graph lỗi → không được mất khoản chi. Đưa vào hàng đợi, cron sẽ thử lại.
-    await enqueue(env.DB, chatId, JSON.stringify(e));
-    await sendMessage(env, chatId, '⏳ Đã nhận, đang ghi lại. Sẽ báo khi xong.');
+    await sendMessage(
+      env, chatId,
+      err instanceof AuthExpiredError
+        ? `🔑 Hết quyền OneDrive nên chưa ghi được, bot đã giữ khoản này lại:\n${line}\n\n`
+          + 'Gửi /reauth để cấp quyền. Sau đó bot tự ghi trong khoảng 5 phút, bạn không phải gõ lại.'
+        : `⏳ OneDrive đang lỗi nên chưa ghi được, bot đã giữ khoản này lại:\n${line}\n\n`
+          + 'Bot tự thử lại mỗi 5 phút và báo khi xong, bạn không phải gõ lại.',
+    );
   }
 }

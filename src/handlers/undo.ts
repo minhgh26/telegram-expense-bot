@@ -1,13 +1,25 @@
-import { takeLastWrite } from '../db';
+import { restoreLastWrite, takeLastWrite, takeNewestQueued } from '../db';
 import type { Env } from '../env';
 import { findRowIndex } from '../graph/find-row';
 import type { RowValues } from '../graph/sheet';
 import { deleteRow, readTableRows } from '../graph/workbook';
 import { serialYear } from '../parse/date';
+import { decodeStoredEntry } from '../parse/message';
 import { sendMessage } from '../telegram/api';
-import { formatVND } from '../telegram/format';
+import { esc, formatVND } from '../telegram/format';
+import { failureText } from './failure';
+import { describeEntry, type ExactEntry } from './write';
 
 export async function handleUndo(env: Env, chatId: number): Promise<void> {
+  // Khoản gần nhất có thể còn nằm trong hàng đợi ghi lại. Không xét nó trước thì /undo xoá
+  // nhầm khoản cũ hơn trong Excel, còn khoản người dùng muốn bỏ vẫn được ghi sau đó.
+  const queued = await takeNewestQueued(env.DB, chatId);
+  if (queued !== null) {
+    const entry = decodeStoredEntry<ExactEntry>(queued);
+    await sendMessage(env, chatId, `↩️ Đã bỏ khoản đang chờ ghi: ${describeEntry(entry)}`);
+    return;
+  }
+
   const last = await takeLastWrite(env.DB, chatId);
   if (!last) {
     await sendMessage(env, chatId, 'Không còn gì để hoàn tác.');
@@ -18,14 +30,18 @@ export async function handleUndo(env: Env, chatId: number): Promise<void> {
   const [description, serial, amount] = expected;
   // File chứa khoản suy từ ngày của chính khoản: ghi 31/12 rồi /undo sang năm mới vẫn đúng file.
   const year = serialYear(serial);
-  const label = `${description} · ${formatVND(amount)}`;
-  const rows = await readTableRows(env, year, last.tableName);
+  const label = `${esc(description)} · ${formatVND(amount)}`;
+  const keepForRetry = async (err: unknown) => {
+    console.error('hoan tac that bai:', err);
+    await restoreLastWrite(env.DB, chatId, last);
+    await sendMessage(env, chatId, failureText(err, `chưa hoàn tác được: ${label}`, '/undo'));
+  };
 
-  if (!rows) {
-    await sendMessage(
-      env, chatId,
-      '⚠️ Không đọc được dòng đó nữa. Không hoàn tác, bạn kiểm tra file giúp.',
-    );
+  let rows: unknown[][];
+  try {
+    rows = await readTableRows(env, year, last.tableName);
+  } catch (err) {
+    await keepForRetry(err);
     return;
   }
 
@@ -42,6 +58,11 @@ export async function handleUndo(env: Env, chatId: number): Promise<void> {
     return;
   }
 
-  await deleteRow(env, year, last.tableName, index);
+  try {
+    await deleteRow(env, year, last.tableName, index);
+  } catch (err) {
+    await keepForRetry(err);
+    return;
+  }
   await sendMessage(env, chatId, `↩️ Đã hoàn tác: ${label}`);
 }
