@@ -39,7 +39,7 @@ Vị trí của ngày và mô tả linh hoạt — bot quét token, không đọ
 ### Lệnh khác
 
 `/undo` hoàn tác khoản gần nhất · `/today` chi tiêu hôm nay · `/thang` xem một tháng
-· `/reauth` cấp quyền lại OneDrive · `/help`
+· `/bieudo` ảnh biểu đồ · `/reauth` cấp quyền lại OneDrive · `/help`
 
 ### Xem và so sánh tháng
 
@@ -56,6 +56,19 @@ là **Trả ngay**), và phần chênh lệch so với tháng kia.
 Có tháng này trong phép so thì **cả hai tháng chỉ tính đến hết ngày hôm nay** (ngày 24 thì so
 1–24 với 1–24). Khoản thiếu ngày không tính vào phép so này, bot ghi rõ số tiền bị bỏ ra.
 Tháng 1 so với tháng 12 ở file năm trước; năm đó không có file thì bot nói rõ là chưa so được.
+
+### Biểu đồ
+
+| Gõ | Bot gửi ảnh |
+|---|---|
+| `/bieudo` | tháng này, mỗi nhóm chi một thanh |
+| `/bieudo 11` · `/bieudo 12/2026` | một tháng khác |
+| `/bieudo nam` | năm nay, mỗi tháng một cột |
+| `/bieudo 2026` | một năm khác |
+
+Tháng chưa hết được vẽ cột nhạt trong biểu đồ năm. Ảnh vẽ ngay trong Worker (`src/chart/`),
+số liệu không gửi cho dịch vụ vẽ ảnh nào; chỉ Telegram nhận ảnh. Nét chữ là Inter (SIL OFL 1.1),
+nhúng sẵn bằng `scripts/build-font.py`.
 
 ### Số tiền
 
