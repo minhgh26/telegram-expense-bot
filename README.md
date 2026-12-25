@@ -132,7 +132,8 @@ bằng **Chrome**, đăng nhập, rồi menu ⋮ > **Thêm vào màn hình chín
 
 **Bảo mật.** Không có mật khẩu: chỉ tài khoản Telegram được phép mới lấy được mã, mã dùng một lần và
 hết hạn sau 5 phút. Mỗi lần có thiết bị đăng nhập, bot nhắn kèm nút đăng xuất tất cả; `/web thoat all` cũng
-làm việc đó. Phiên hết sau 7 ngày không dùng, lâu nhất 30 ngày. Trang không lưu số liệu trên máy.
+làm việc đó. `/web ls` liệt kê thiết bị đang đăng nhập kèm vị trí ở lần dùng gần nhất (đoán theo mạng, có thể
+lệch thành phố). Phiên hết sau 7 ngày không dùng, lâu nhất 30 ngày. Trang không lưu số liệu trên máy.
 Lý do và các rủi ro còn lại: [ADR-0003](docs/adr/0003-dang-nhap-trang-web-bang-ma-telegram.md).
 
 ### Sao lưu và dòng nghi trùng

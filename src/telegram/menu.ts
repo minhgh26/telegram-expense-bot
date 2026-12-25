@@ -18,7 +18,7 @@ export const MENU: readonly (readonly [command: string, description: string])[] 
   ['bieudo', 'Ảnh biểu đồ chi tiêu (vd. /bieudo 11, /bieudo nam)'],
   ['nam', 'Tổng kết năm (vd. /nam 2026)'],
   ['han', 'Số chưa trả của thẻ và ví, đặt ngày nhắc'],
-  ['web', 'Mở trang web (/web thoat all: đăng xuất mọi thiết bị)'],
+  ['web', 'Mở trang web (/web ls: xem thiết bị, /web thoat all: đăng xuất hết)'],
   ['saoluu', 'Sao lưu file Excel và tìm dòng nghi trùng'],
   ['reauth', 'Cấp quyền lại OneDrive'],
   ['help', 'Hướng dẫn cú pháp'],

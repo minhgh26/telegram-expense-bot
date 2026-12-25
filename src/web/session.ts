@@ -1,5 +1,6 @@
 import { allowedChatIds, type Env } from '../env';
 import { sha256Base64Url } from '../graph/pkce';
+import { deviceOf } from '../telegram/web';
 
 /**
  * Đăng nhập trang web bằng mã dùng một lần lấy qua Telegram — xem docs/adr/0003.
@@ -9,7 +10,8 @@ export const CODE_TTL_MS = 5 * 60_000;
 /** Cookie chết sau bấy lâu không dùng, và trễ nhất là sau `SESSION_MAX_MS` dù dùng hằng ngày. */
 export const SESSION_IDLE_MS = 7 * 86_400_000;
 export const SESSION_MAX_MS = 30 * 86_400_000;
-const TOUCH_EVERY_MS = 3_600_000;
+/** `last_seen` ghi thưa để đỡ tốn lượt ghi D1, nên có thể cũ hơn thực tế chừng này. */
+export const TOUCH_EVERY_MS = 5 * 60_000;
 const ENTRY_ID_TTL_MS = 2 * 86_400_000;
 
 /** `__Host-`: trình duyệt chỉ nhận khi có Secure, Path=/ và không có Domain. */
@@ -20,7 +22,7 @@ const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const CODE = new RegExp(`^[${ALPHABET}]{12}$`);
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
-/** Cùng câu lệnh với migrations/0006_web.sql. */
+/** Cùng câu lệnh với migrations/0006_web.sql và 0007_web_device.sql. */
 const TABLES = [
   `CREATE TABLE IF NOT EXISTS web_code (
      chat_id INTEGER PRIMARY KEY, code_hash TEXT NOT NULL, expires_at INTEGER NOT NULL)`,
@@ -28,6 +30,7 @@ const TABLES = [
      token_hash TEXT PRIMARY KEY, chat_id INTEGER NOT NULL,
      expires_at INTEGER NOT NULL, last_seen INTEGER NOT NULL)`,
   'CREATE TABLE IF NOT EXISTS web_entry (id TEXT PRIMARY KEY, created_at INTEGER NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS web_device (token_hash TEXT PRIMARY KEY, device TEXT NOT NULL)',
 ];
 
 const ready = new WeakSet<D1Database>();
@@ -67,11 +70,12 @@ export async function redeemCode(env: Env, raw: string): Promise<number | null> 
 
 /** Mở phiên mới. `cookie` là header Set-Cookie, `cancel` xoá phiên khi chưa kịp dùng. */
 export async function openSession(
-  db: D1Database, chatId: number,
+  db: D1Database, chatId: number, req: Request,
 ): Promise<{ cookie: string; cancel: () => Promise<unknown> }> {
   const now = Date.now();
   await db.prepare('DELETE FROM web_session WHERE expires_at <= ? OR last_seen <= ?')
     .bind(now, now - SESSION_IDLE_MS).run();
+  await db.prepare('DELETE FROM web_device WHERE token_hash NOT IN (SELECT token_hash FROM web_session)').run();
   await db.prepare('DELETE FROM web_entry WHERE created_at <= ?').bind(now - ENTRY_ID_TTL_MS).run();
 
   const bytes = crypto.getRandomValues(new Uint8Array(32));
@@ -81,11 +85,17 @@ export async function openSession(
   await db.prepare(
     'INSERT INTO web_session (token_hash, chat_id, expires_at, last_seen) VALUES (?, ?, ?, ?)',
   ).bind(hash, chatId, now + SESSION_MAX_MS, now).run();
+  await saveDevice(db, hash, deviceOf(req));
   return {
     cookie: `${COOKIE}=${token}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${SESSION_MAX_MS / 1000}`,
     cancel: () => db.prepare('DELETE FROM web_session WHERE token_hash = ?').bind(hash).run(),
   };
 }
+
+const saveDevice = (db: D1Database, hash: string, device: string) => db.prepare(
+  `INSERT INTO web_device (token_hash, device) VALUES (?, ?)
+   ON CONFLICT(token_hash) DO UPDATE SET device = excluded.device`,
+).bind(hash, device).run();
 
 export const EXPIRED_COOKIE = `${COOKIE}=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0`;
 
@@ -105,13 +115,38 @@ export async function sessionChat(env: Env, req: Request): Promise<number | null
   const now = Date.now();
   const hash = await sha256Base64Url(token);
   const r = await env.DB.prepare(
-    'SELECT chat_id, last_seen FROM web_session WHERE token_hash = ? AND expires_at > ? AND last_seen > ?',
-  ).bind(hash, now, now - SESSION_IDLE_MS).first<{ chat_id: number; last_seen: number }>();
+    `SELECT chat_id, last_seen, device FROM web_session LEFT JOIN web_device USING (token_hash)
+      WHERE token_hash = ? AND expires_at > ? AND last_seen > ?`,
+  ).bind(hash, now, now - SESSION_IDLE_MS)
+    .first<{ chat_id: number; last_seen: number; device: string | null }>();
   if (!r || !allowedChatIds(env).includes(String(r.chat_id))) return null;
   if (now - r.last_seen > TOUCH_EVERY_MS) {
     await env.DB.prepare('UPDATE web_session SET last_seen = ? WHERE token_hash = ?').bind(now, hash).run();
   }
+  // Giữ nơi dùng gần nhất, không phải nơi đăng nhập: cookie bị lấy sang máy khác thì /web ls thấy được.
+  const device = deviceOf(req);
+  if (device !== r.device) await saveDevice(env.DB, hash, device);
   return r.chat_id;
+}
+
+export interface OpenSession {
+  /** `null` = phiên mở từ trước khi bot lưu thiết bị và chưa dùng lại. */
+  device: string | null;
+  since: number;
+  lastSeen: number;
+}
+
+/** Các phiên còn vào được, của mọi tài khoản được phép, mới dùng nhất trước. */
+export async function listSessions(env: Env): Promise<OpenSession[]> {
+  await ensureWebTables(env.DB);
+  const now = Date.now();
+  const { results } = await env.DB.prepare(
+    `SELECT chat_id, expires_at, last_seen, device FROM web_session LEFT JOIN web_device USING (token_hash)
+      WHERE expires_at > ? AND last_seen > ? ORDER BY last_seen DESC`,
+  ).bind(now, now - SESSION_IDLE_MS)
+    .all<{ chat_id: number; expires_at: number; last_seen: number; device: string | null }>();
+  return results.filter((r) => allowedChatIds(env).includes(String(r.chat_id)))
+    .map((r) => ({ device: r.device, since: r.expires_at - SESSION_MAX_MS, lastSeen: r.last_seen }));
 }
 
 export async function closeSession(db: D1Database, req: Request): Promise<void> {
@@ -125,6 +160,7 @@ export async function closeSession(db: D1Database, req: Request): Promise<void> 
 export async function closeAllSessions(db: D1Database): Promise<number> {
   await ensureWebTables(db);
   await db.prepare('DELETE FROM web_code').run();
+  await db.prepare('DELETE FROM web_device').run();
   return (await db.prepare('DELETE FROM web_session').run()).meta.changes;
 }
 
