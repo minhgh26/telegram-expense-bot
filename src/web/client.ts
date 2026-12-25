@@ -295,7 +295,7 @@ function stuckLine(job) {
   // Đang hỏi số tiền thì hai nút đã nêu số, không nhắc lại số vừa gõ.
   const text = job.state === 'ask' ? el('span', 'what', el('b', '', job.entry.description)) : what(job, job.error);
   return [badgeOf(job), text,
-    ...(job.state === 'ask' ? job.choices.map((n) => action(brief(n), () => resend(job, n)))
+    ...(job.state === 'ask' ? job.choices.map((n) => { const b = action(brief(n), () => resend(job, n)); b.className = 'sum'; return b; })
       : job.invalid ? [action('Sửa', () => edit(job))]
         : [action('Thử lại', () => resend(job, job.entry.amount))]),
     cross];
@@ -320,8 +320,7 @@ function renderTray() {
       const more = action('+' + rest.length, () => { showAll = !showAll; renderTray(); });
       more.className = showAll ? 'more open' : 'more';
       more.setAttribute('aria-label', showAll ? 'Thu gọn' : 'Xem ' + rest.length + ' khoản còn lại');
-      // Ngay sau tên, trước các nút: nút và thùng rác của mọi dòng mới thẳng cột.
-      line.splice(2, 0, more);
+      line.push(more);
     } else showAll = false;
     $('tray-line').replaceChildren(...line);
     $('tray-list').replaceChildren(...(showAll ? rest : []).map((job) => el('li', '',

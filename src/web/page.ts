@@ -248,7 +248,10 @@ nav a[aria-current]{color:color-mix(in srgb,var(--brand2),#fff var(--lift));font
 @keyframes shake{25%{transform:rotate(-9deg)}60%{transform:rotate(7deg)}to{transform:none}}
 @keyframes strike{to{background-size:100% 2px;opacity:.75}}
 @keyframes drain{to{transform:scaleX(0)}}
-#tray .more{display:flex;align-items:center;gap:5px;min-height:28px;padding:0 10px;background:color-mix(in srgb,var(--c) 14%,var(--card));color:color-mix(in srgb,var(--c),var(--ink) 25%);box-shadow:none}
+/* Bề rộng cố định, và các dòng dưới chừa đúng chỗ của nút +n: tiền với thùng rác mới thẳng cột. */
+#tray .sum{min-width:52px;padding:0 5px}
+#tray-list li{padding-right:52px}
+#tray .more{display:flex;align-items:center;justify-content:center;gap:5px;width:44px;min-height:28px;padding:0;background:color-mix(in srgb,var(--c) 14%,var(--card));color:color-mix(in srgb,var(--c),var(--ink) 25%);box-shadow:none}
 #tray .more::after{content:"";width:6px;height:6px;margin-top:3px;border:solid currentColor;border-width:2px 0 0 2px;transform:rotate(45deg)}
 #tray .more.open::after{margin-top:-3px;transform:rotate(225deg)}
 @media(prefers-reduced-motion:reduce){.pick span,.tiles svg,.tiles span::before,nav a{transition:none!important}#tray .mark{animation:none!important}#tray .track i{transition:none}#tray .binned,#tray .binned .lid{animation:none}}
