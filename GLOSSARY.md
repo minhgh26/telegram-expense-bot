@@ -129,7 +129,7 @@ _Tránh_: "mật khẩu" — không có mật khẩu nào cả.
 
 **Phiên**:
 Một thiết bị đang đăng nhập trang web. Hết khi người dùng đăng xuất, sau 7 ngày không dùng, hoặc
-sau 30 ngày. `/thoat` kết thúc mọi phiên của mọi tài khoản được phép.
+sau 30 ngày. `/web thoat all` kết thúc mọi phiên của mọi tài khoản được phép.
 
 **Khoản hay ghi**:
 Khoản có cùng nhóm, mô tả, số tiền và nguồn đã ghi từ 2 lần trong 90 ngày; trang web hiện thành nút

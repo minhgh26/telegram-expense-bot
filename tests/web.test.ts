@@ -270,13 +270,22 @@ describe('phiên', () => {
     expect((await call('/web/api/frequent', { cookie })).status).toBe(401);
   });
 
-  it.each(['nút', '/web thoat', '/thoat'])('%s: mọi thiết bị của mọi tài khoản bị đăng xuất, mã đang chờ bị huỷ', async (how) => {
+  it.each(['nút', '/web thoat all', '/web thoat'])('%s: mọi thiết bị của mọi tài khoản bị đăng xuất, mã đang chờ bị huỷ', async (how) => {
     const { call, signIn, newCode, press, telegram } = setup();
     const cookies = [await signIn(), await signIn(OTHER)];
     const code = await newCode();
     await (how === 'nút' ? press('web:out') : telegram(how));
     for (const cookie of cookies) expect((await call('/web/api/frequent', { cookie })).status).toBe(401);
     expect((await call('/web/api/login', { body: { code } })).status).toBe(401);
+  });
+
+  it('gõ sai sau /web → chỉ dẫn, không gửi mã, không đăng xuất ai', async () => {
+    const { call, signIn, telegram, state, sqlite } = setup();
+    const cookie = await signIn();
+    await telegram('/web thoat al');
+    expect(state.replies.at(-1)!.text).toContain('/web thoat all');
+    expect(sqlite.prepare('SELECT * FROM web_code').all()).toEqual([]);
+    expect((await call('/web/api/frequent', { cookie })).status).toBe(200);
   });
 
   it('tài khoản bị gỡ khỏi danh sách được phép → phiên hết hiệu lực ngay', async () => {

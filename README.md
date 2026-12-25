@@ -40,7 +40,7 @@ Vị trí của ngày và mô tả linh hoạt — bot quét token, không đọ
 
 `/undo` hoàn tác khoản gần nhất · `/today` chi tiêu hôm nay · `/thang` xem một tháng
 · `/han` số chưa trả của thẻ và ví · `/nam` tổng kết năm
-· `/web` trang web · `/thoat` đăng xuất trang web mọi thiết bị · `/saoluu` sao lưu và tìm dòng nghi trùng · `/reauth` cấp quyền lại OneDrive · `/help`
+· `/web` trang web · `/saoluu` sao lưu và tìm dòng nghi trùng · `/reauth` cấp quyền lại OneDrive · `/help`
 
 ### Nút dưới tin ✅
 
@@ -131,7 +131,7 @@ bằng **Chrome**, đăng nhập, rồi menu ⋮ > **Thêm vào màn hình chín
 - **Tháng này:** tổng chi, so cùng kỳ tháng trước, chi theo nhóm, số chưa trả và hạn của thẻ, ví.
 
 **Bảo mật.** Không có mật khẩu: chỉ tài khoản Telegram được phép mới lấy được mã, mã dùng một lần và
-hết hạn sau 5 phút. Mỗi lần có thiết bị đăng nhập, bot nhắn kèm nút đăng xuất tất cả; `/thoat` cũng
+hết hạn sau 5 phút. Mỗi lần có thiết bị đăng nhập, bot nhắn kèm nút đăng xuất tất cả; `/web thoat all` cũng
 làm việc đó. Phiên hết sau 7 ngày không dùng, lâu nhất 30 ngày. Trang không lưu số liệu trên máy.
 Lý do và các rủi ro còn lại: [ADR-0003](docs/adr/0003-dang-nhap-trang-web-bang-ma-telegram.md).
 
