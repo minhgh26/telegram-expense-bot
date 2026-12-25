@@ -73,7 +73,8 @@ const commands = [
   ['undo', 'Hoàn tác khoản vừa ghi'],
   ['today', 'Xem chi tiêu hôm nay'],
   ['thang', 'Xem một tháng, so với tháng trước (vd. /thang 11)'],
-  ['han', 'Số cần trả của thẻ và ví, đặt ngày nhắc'],
+  ['han', 'Số chưa trả của thẻ và ví, đặt ngày nhắc'],
+  ['nam', 'Tổng kết năm (vd. /nam 2026)'],
   ['reauth', 'Cấp quyền lại OneDrive'],
   ['help', 'Hướng dẫn cú pháp'],
 ].map(([command, description]) => ({ command, description }));

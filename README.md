@@ -39,7 +39,7 @@ Vị trí của ngày và mô tả linh hoạt — bot quét token, không đọ
 ### Lệnh khác
 
 `/undo` hoàn tác khoản gần nhất · `/today` chi tiêu hôm nay · `/thang` xem một tháng
-· `/han` số cần trả của thẻ và ví · `/reauth` cấp quyền lại OneDrive · `/help`
+· `/han` số chưa trả của thẻ và ví · `/nam` tổng kết năm · `/reauth` cấp quyền lại OneDrive · `/help`
 
 ### Xem và so sánh tháng
 
@@ -77,6 +77,17 @@ Nguồn mới đặt được coi như đã trả hết đến cuối tháng tr�
 không được tính vào số chưa trả. Số tiền cộng từ các khoản mang nhãn của nguồn đó (khoản tiêu đúng
 ngày chốt thuộc kỳ vừa chốt), không gồm phí, lãi hay khoản chưa ghi, nên cần đối chiếu với app. Ngày
 29–31 ở tháng ngắn hơn được hiểu là ngày cuối tháng.
+
+### Tổng kết năm
+
+`/nam` tổng kết năm nay, `/nam 2026` xem năm cũ. Bot trả lời: tổng chi, thu nhập, tổng từng nhóm và
+
+- **Tháng chi nhiều nhất.** Tháng này được tính cả khi chưa hết, bot ghi rõ là chưa hết tháng.
+- **Nhóm tăng mạnh nhất:** nhóm có mức chi trung bình mỗi tháng tăng nhiều tiền nhất từ nửa đầu
+  sang nửa sau của các tháng đã trọn. Số tháng lẻ thì bỏ tháng giữa: 1–11 là T7–T11 so với T1–T5.
+- **5 khoản lớn nhất.** Các khoản trùng cả mô tả lẫn số tiền gộp thành một dòng, ví dụ `(12 lần)`.
+
+Không đọc được tháng nào thì bot nói rõ các tổng chưa gồm tháng đó.
 
 ### Số tiền
 

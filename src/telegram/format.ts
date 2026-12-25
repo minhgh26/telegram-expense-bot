@@ -10,7 +10,7 @@ export const formatVND = (n: number): string =>
 
 export const dm = (d: VNDate) => `${String(d.d).padStart(2, '0')}/${String(d.m).padStart(2, '0')}`;
 
-const esc = (s: string) =>
+export const esc = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /** Căn phải cột số trong khối <pre> để dễ đọc trên điện thoại. */
@@ -142,7 +142,7 @@ export function helpText(note: NoteConfig): string {
     ),
     '',
     '<b>Lệnh khác</b>',
-    '/undo /today /thang /han /reauth /help',
+    '/undo /today /thang /nam /han /reauth /help',
     '',
     '<b>Xem tháng</b>',
     '<code>/thang</code> tháng này · <code>/thang 11</code> tháng cũ · '
@@ -150,9 +150,12 @@ export function helpText(note: NoteConfig): string {
     '<code>/thang 11 8</code> so tháng 11 với tháng 8 (bỏ trống = so với tháng liền trước)',
     '',
     '<b>Nhắc trả thẻ và ví</b>',
-    '<code>/han</code> số cần trả · <code>/han hsbc 7 22</code> chốt ngày 7, hạn trả ngày 22 · '
+    '<code>/han</code> số chưa trả · <code>/han hsbc 7 22</code> chốt ngày 7, hạn trả ngày 22 · '
     + '<code>/han hsbc 7 55 ngày</code> chốt ngày 7, miễn lãi 55 ngày · '
     + '<code>/han hsbc tat</code> thôi nhắc',
+    '',
+    '<b>Tổng kết năm</b>',
+    '<code>/nam</code> năm nay · <code>/nam 2026</code> năm cũ',
     '',
     `<b>Mã viết tắt</b>\n${esc(codes || '(chưa có)')}`,
   ].join('\n');

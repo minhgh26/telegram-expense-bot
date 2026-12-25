@@ -25,13 +25,13 @@ const TABLE_TOTAL = /^tổng cộng$/i;
 const add = <K>(map: Map<K, number>, key: K, amount: number) =>
   map.set(key, (map.get(key) ?? 0) + amount);
 
-interface SpendRow { category: string | null; description: string; date: number | null; amount: number }
+export interface SpendRow { category: string | null; description: string; date: number | null; amount: number }
 
 /**
  * Mọi khoản chi trên sheet, kèm nhóm. Các bảng nhóm xếp chồng nhau trong một khối cột: tên
  * nhóm là ô chữ đứng ngay trên dòng tiêu đề cột ("Mô tả", "Ngày", "số tiền").
  */
-function spendRows(sheet: SheetData): SpendRow[] {
+export function spendRows(sheet: SheetData): SpendRow[] {
   const off = colOffset(sheet.address);
   const rows: SpendRow[] = [];
   const titles: string[] = [];

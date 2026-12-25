@@ -20,8 +20,7 @@ export function fromExcelSerial(serial: number): VNDate {
 }
 
 /** Năm của một serial ngày Excel. */
-export const serialYear = (serial: number): number =>
-  new Date(EXCEL_EPOCH_MS + serial * 86_400_000).getUTCFullYear();
+export const serialYear = (serial: number): number => fromExcelSerial(serial).y;
 
 function shiftDays(base: VNDate, delta: number): VNDate {
   const t = new Date(Date.UTC(base.y, base.m - 1, base.d) + delta * 86_400_000);
