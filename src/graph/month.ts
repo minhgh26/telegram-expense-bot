@@ -64,6 +64,12 @@ function spendRows(sheet: SheetData): SpendRow[] {
   }));
 }
 
+/** Nguồn trả sau của một khoản, đọc từ tiền tố trong mô tả. */
+function sourceOf(r: SpendRow): DeferredSource | null {
+  const token = SOURCE_PREFIX.exec(r.description)?.[1]?.toLowerCase();
+  return token && isDeferredSource(token) ? token : null;
+}
+
 /** Tổng cả tháng, lấy từ bảng tổng hợp M:O; riêng tổng theo nguồn cộng từ tiền tố trong mô tả. */
 export function summarizeMonth(sheet: SheetData): MonthSummary {
   const { spend, total, others } = readSummary(sheet);
@@ -71,8 +77,8 @@ export function summarizeMonth(sheet: SheetData): MonthSummary {
 
   const sources = new Map<DeferredSource, number>();
   for (const r of spendRows(sheet)) {
-    const token = SOURCE_PREFIX.exec(r.description)?.[1]?.toLowerCase();
-    if (token && isDeferredSource(token)) add(sources, token, r.amount);
+    const source = sourceOf(r);
+    if (source) add(sources, source, r.amount);
   }
   const bySource = (Object.keys(DEFERRED_SOURCES) as DeferredSource[])
     .filter((s) => sources.has(s))
@@ -85,6 +91,26 @@ export function summarizeMonth(sheet: SheetData): MonthSummary {
     income: others.find(([label]) => label === income)?.[1] ?? 0,
     bySource,
   };
+}
+
+export interface DeferredSpending {
+  amount: number;
+  count: number;
+  /** Tổng các khoản của nguồn này thiếu ngày: không biết thuộc kỳ nào nên không nằm trong `amount` */
+  undated: number;
+}
+
+/** Các khoản trả bằng `source` có ngày trong khoảng [first, last] trên một sheet tháng. */
+export function deferredSpending(
+  sheet: SheetData, source: DeferredSource, first: number, last: number,
+): DeferredSpending {
+  const sum: DeferredSpending = { amount: 0, count: 0, undated: 0 };
+  for (const r of spendRows(sheet)) {
+    if (sourceOf(r) !== source) continue;
+    if (r.date === null) sum.undated += r.amount;
+    else if (r.date >= first && r.date <= last) { sum.amount += r.amount; sum.count += 1; }
+  }
+  return sum;
 }
 
 /**

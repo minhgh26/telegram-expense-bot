@@ -8,7 +8,7 @@ import type { VNMonth } from '../parse/month';
 export const formatVND = (n: number): string =>
   `${Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.')}đ`;
 
-const dm = (d: VNDate) => `${String(d.d).padStart(2, '0')}/${String(d.m).padStart(2, '0')}`;
+export const dm = (d: VNDate) => `${String(d.d).padStart(2, '0')}/${String(d.m).padStart(2, '0')}`;
 
 const esc = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -142,12 +142,16 @@ export function helpText(note: NoteConfig): string {
     ),
     '',
     '<b>Lệnh khác</b>',
-    '/undo /today /thang /reauth /help',
+    '/undo /today /thang /han /reauth /help',
     '',
     '<b>Xem tháng</b>',
     '<code>/thang</code> tháng này · <code>/thang 11</code> tháng cũ · '
     + '<code>/thang 12/2026</code> kèm năm',
     '<code>/thang 11 8</code> so tháng 11 với tháng 8 (bỏ trống = so với tháng liền trước)',
+    '',
+    '<b>Nhắc trả thẻ và ví</b>',
+    '<code>/han</code> số cần trả · <code>/han hsbc 7 22</code> chốt ngày 7, hạn trả ngày 22 · '
+    + '<code>/han hsbc tat</code> thôi nhắc',
     '',
     `<b>Mã viết tắt</b>\n${esc(codes || '(chưa có)')}`,
   ].join('\n');

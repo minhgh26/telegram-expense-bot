@@ -3,9 +3,10 @@ import type { Env } from '../env';
 const api = (env: Env, method: string) =>
   `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`;
 
+/** Trả về Telegram có nhận tin hay không. */
 export async function sendMessage(
   env: Env, chatId: number, html: string, replyMarkup?: unknown,
-): Promise<void> {
+): Promise<boolean> {
   const res = await fetch(api(env, 'sendMessage'), {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -18,6 +19,7 @@ export async function sendMessage(
   });
   // Không ném lỗi: gửi tin thất bại không được phép làm hỏng luồng ghi đã thành công.
   if (!res.ok) console.error('sendMessage that bai:', res.status, await res.text());
+  return res.ok;
 }
 
 export async function answerCallback(env: Env, id: string, text?: string): Promise<void> {

@@ -39,7 +39,7 @@ Vị trí của ngày và mô tả linh hoạt — bot quét token, không đọ
 ### Lệnh khác
 
 `/undo` hoàn tác khoản gần nhất · `/today` chi tiêu hôm nay · `/thang` xem một tháng
-· `/reauth` cấp quyền lại OneDrive · `/help`
+· `/han` số cần trả của thẻ và ví · `/reauth` cấp quyền lại OneDrive · `/help`
 
 ### Xem và so sánh tháng
 
@@ -56,6 +56,21 @@ là **Trả ngay**), và phần chênh lệch so với tháng kia.
 Có tháng này trong phép so thì **cả hai tháng chỉ tính đến hết ngày hôm nay** (ngày 24 thì so
 1–24 với 1–24). Khoản thiếu ngày không tính vào phép so này, bot ghi rõ số tiền bị bỏ ra.
 Tháng 1 so với tháng 12 ở file năm trước; năm đó không có file thì bot nói rõ là chưa so được.
+
+### Nhắc trả thẻ và ví
+
+| Gõ | Bot làm gì |
+|---|---|
+| `/han hsbc 7 22` | đặt thẻ HSBC chốt sao kê ngày 7, hạn trả ngày 22 |
+| `/han hsbc tat` | thôi nhắc thẻ HSBC |
+| `/han` | xem hạn tới và số cần trả của mọi nguồn đã đặt |
+
+Đặt nhiều nguồn trong một tin: mỗi dòng một nguồn. Từ 9 giờ sáng, trước hạn 3 ngày, bot nhắn
+một tin gồm hạn trả và số cần trả, gửi về tài khoản đã đặt. Kỳ không có khoản nào thì không nhắn.
+
+Số cần trả là tổng các khoản mang nhãn của nguồn đó, tiêu từ sau ngày chốt trước đến **hết** ngày
+chốt này. Nó không gồm phí, lãi, hay khoản chưa ghi, nên cần đối chiếu với app. Ngày 29–31 ở tháng
+ngắn hơn được hiểu là ngày cuối tháng.
 
 ### Số tiền
 

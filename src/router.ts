@@ -1,6 +1,7 @@
 import type { Env } from './env';
 import { hasWorkbook } from './graph/workbook-year';
 import { askAmount, resolveAmount } from './handlers/ambiguous';
+import { handleDue } from './handlers/due';
 import { handleMonth, handleToday } from './handlers/query';
 import { handleReauth } from './handlers/reauth';
 import { handleUndo } from './handlers/undo';
@@ -41,6 +42,8 @@ export async function handleUpdate(
   if (/^\/today\b/i.test(text)) { await handleToday(env, chatId); return; }
   const thang = /^\/thang(?:@\w+)?(?:\s+(.*))?$/is.exec(text);
   if (thang) { await handleMonth(env, chatId, thang[1] ?? ''); return; }
+  const han = /^\/han(?:@\w+)?(?:\s+(.*))?$/is.exec(text);
+  if (han) { await handleDue(env, chatId, han[1] ?? ''); return; }
   // Đặt trên loadNote: /reauth phải chạy được đúng lúc bot không còn quyền đọc.
   if (/^\/reauth\b/i.test(text)) { await handleReauth(env, chatId, origin); return; }
 
