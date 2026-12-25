@@ -18,7 +18,7 @@ export const previousMonth = ({ y, m }: VNMonth): VNMonth =>
   m === 1 ? { y: y - 1, m: 12 } : { y, m: m - 1 };
 
 /** Không gõ năm: lần gần nhất của tháng đó, tính cả tháng này — `12` gõ vào tháng 1/2027 là 12/2026. */
-function parseMonth(token: string, today: VNDate): VNMonth | null {
+export function parseMonth(token: string, today: VNDate): VNMonth | null {
   const match = MONTH.exec(token);
   if (!match) return null;
   const m = Number(match[1]);

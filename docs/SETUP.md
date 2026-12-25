@@ -141,8 +141,8 @@ trước thì bên kia chết ngay.
 Nghĩa là mỗi lần `/reauth` mua được **đúng một** lượt chạy script. Cách thoát hẳn là
 đăng ký một app Azure riêng cho `scripts/` — đã cân nhắc, tạm chưa làm.
 
-Khoản chi gõ vào đúng lúc mất quyền thì **không được ghi và không vào hàng đợi** —
-nhập lại sau khi `/reauth` xong.
+Khoản chi gõ vào đúng lúc mất quyền thì vào hàng đợi ghi lại. `/reauth` xong, cron tự ghi
+trong khoảng 5 phút, không phải nhập lại. Thời gian mất quyền không tính vào 20 lần thử.
 
 `/reauth` nằm trong danh sách lệnh ở mục 3, nên nó hiện trong menu của Telegram.
 

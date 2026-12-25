@@ -101,7 +101,7 @@ ngày hôm nay của tháng. Hai tháng đã qua thì so trọn tháng.
 
 **Hàng đợi ghi lại**:
 Nơi giữ các khoản đã nhận của người dùng nhưng chưa ghi được vào Excel. Tồn tại
-để một lỗi phía Graph không bao giờ làm mất khoản của người dùng.
+để lỗi phía Graph hay lúc hết hiệu lực xác thực không làm mất khoản của người dùng.
 _Tránh_: outbox, queue.
 
 **Dọn bảng**:

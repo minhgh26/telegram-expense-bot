@@ -1,14 +1,15 @@
 import { CATEGORIES, type CategoryKey, sheetName, tableName } from '../config';
-import { clearLastWrite, enqueue, logWrite, setLastWrite } from '../db';
+import { clearLastWrite, enqueue, logWrite, newEntryId, setLastWrite } from '../db';
 import type { Env } from '../env';
 import { AuthExpiredError } from '../graph/auth';
 import type { RowValues } from '../graph/sheet';
-import { computeTotals } from '../graph/totals';
+import { computeTotals, type Totals } from '../graph/totals';
 import { appendRow, fixDateFormat, readSheet } from '../graph/workbook';
 import { toExcelSerial, vnToday } from '../parse/date';
 import type { ParsedEntry } from '../parse/message';
 import { sendMessage } from '../telegram/api';
-import { confirmation } from '../telegram/format';
+import { confirmation, entryLine } from '../telegram/format';
+import { attachEntryButtons } from './entry-buttons';
 import { tidyTable } from './tidy';
 
 export type ExactEntry = Omit<ParsedEntry, 'amount'> & {
@@ -35,6 +36,17 @@ export function buildRow(e: ExactEntry): RowValues {
   const description = e.source ? `[${e.source}] ${e.description}` : e.description;
   return [description, toExcelSerial(e.date), e.amount];
 }
+
+/** Tin ✅ của một khoản: dùng cả lúc vừa ghi lẫn lúc sửa bằng nút. */
+export function confirmationOf(e: ExactEntry, totals: Totals): string {
+  const today = vnToday(Date.now());
+  const isToday = today.y === e.date.y && today.m === e.date.m && today.d === e.date.d;
+  return confirmation({ ...e, label: CATEGORIES[e.category].label }, totals, isToday, today.y);
+}
+
+/** Khoản trên một dòng, để tin nhắn nói rõ đang nhắc tới khoản nào. */
+export const describeEntry = (e: ExactEntry): string =>
+  entryLine({ ...e, label: CATEGORIES[e.category].label }, vnToday(Date.now()).y);
 
 export async function performWrite(
   env: Env, chatId: number, e: ExactEntry,
@@ -72,6 +84,7 @@ export async function performWrite(
     }).catch(logLate('ghi nhật ký')),
   ]);
 
+  let messageId: number | null = null;
   try {
     const label = CATEGORIES[e.category].label;
     // Tổng theo ngày CỦA KHOẢN VỪA GHI, không phải hôm nay — để con số hiện ra
@@ -80,10 +93,7 @@ export async function performWrite(
       amount: e.amount, spend: CATEGORIES[e.category].spend,
     });
 
-    const today = vnToday(Date.now());
-    const isToday = today.y === e.date.y && today.m === e.date.m && today.d === e.date.d;
-
-    await sendMessage(env, chatId, confirmation({ ...e, label }, totals, isToday, today.y));
+    messageId = await sendMessage(env, chatId, confirmationOf(e, totals));
   } catch (err) {
     logLate('gửi tin xác nhận')(err);
   }
@@ -91,26 +101,43 @@ export async function performWrite(
   // Dọn SAU tin xác nhận và không bao giờ ném ra ngoài: ném ra là khoản bị đẩy vào hàng
   // đợi ghi lại và ghi trùng dù nó đã nằm trong Excel.
   await tidyTable(env, chatId, e.date.y, table);
+
+  // Nút chỉ hiện SAU khi dọn xong: bấm lúc bảng đang được sắp thì chỉ số dòng vừa tìm
+  // có thể trỏ sang khoản khác.
+  if (messageId !== null) {
+    await attachEntryButtons(env, {
+      id: newEntryId(), chatId, messageId,
+      tableName: table, valuesJson: JSON.stringify(values), entryJson: JSON.stringify(e),
+    }).catch(logLate('gắn nút dưới tin xác nhận'));
+  }
 }
 
 /**
  * Mọi đường nhận khoản (gõ đủ số tiền, chọn nút số tiền mơ hồ) đi qua đây: lỗi Graph
- * thì khoản vào hàng đợi ghi lại, không bao giờ mất.
+ * hay hết quyền thì khoản vào hàng đợi ghi lại, không bao giờ mất.
  */
 export async function writeOrQueue(env: Env, chatId: number, e: ExactEntry): Promise<void> {
   try {
     await performWrite(env, chatId, e);
   } catch (err) {
-    if (err instanceof AuthExpiredError) {
+    console.error('chua ghi duoc khoan:', err);
+    const line = describeEntry(e);
+    try {
+      await enqueue(env.DB, chatId, JSON.stringify(e));
+    } catch (queueErr) {
+      console.error('khong dua duoc khoan vao hang doi:', queueErr);
       await sendMessage(
-        env, chatId,
-        '🔑 Hết hiệu lực xác thực, chưa ghi được khoản này.\n'
-        + 'Gửi /reauth để cấp quyền lại, rồi nhập lại khoản.',
+        env, chatId, `❌ Chưa ghi được và cũng chưa giữ lại được khoản này, bạn gõ lại giúp:\n${line}`,
       );
       return;
     }
-    // Graph lỗi → không được mất khoản chi. Đưa vào hàng đợi, cron sẽ thử lại.
-    await enqueue(env.DB, chatId, JSON.stringify(e));
-    await sendMessage(env, chatId, '⏳ Đã nhận, đang ghi lại. Sẽ báo khi xong.');
+    await sendMessage(
+      env, chatId,
+      err instanceof AuthExpiredError
+        ? `🔑 Hết quyền OneDrive nên chưa ghi được, bot đã giữ khoản này lại:\n${line}\n\n`
+          + 'Gửi /reauth để cấp quyền. Sau đó bot tự ghi trong khoảng 5 phút, bạn không phải gõ lại.'
+        : `⏳ OneDrive đang lỗi nên chưa ghi được, bot đã giữ khoản này lại:\n${line}\n\n`
+          + 'Bot tự thử lại mỗi 5 phút và báo khi xong, bạn không phải gõ lại.',
+    );
   }
 }

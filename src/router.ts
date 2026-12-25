@@ -2,6 +2,8 @@ import type { Env } from './env';
 import { hasWorkbook } from './graph/workbook-year';
 import { askAmount, resolveAmount } from './handlers/ambiguous';
 import { handleDue, handlePaidButton } from './handlers/due';
+import { handleChart } from './handlers/chart';
+import { handleEntryButton, handleNewAmount } from './handlers/edit';
 import { handleMonth, handleToday } from './handlers/query';
 import { handleReauth } from './handlers/reauth';
 import { handleUndo } from './handlers/undo';
@@ -16,7 +18,7 @@ export interface TelegramUpdate {
   message?: { chat: { id: number }; from?: { id: number }; text?: string; date: number };
   callback_query?: {
     id: string; from: { id: number }; data?: string;
-    message?: { chat: { id: number } };
+    message?: { chat: { id: number }; message_id?: number };
   };
 }
 
@@ -31,6 +33,11 @@ export async function handleUpdate(
 
   if (cb?.data?.startsWith('han:') && cb.message) {
     await handlePaidButton(env, cb.id, cb.message.chat.id, cb.data);
+    return;
+  }
+
+  if (cb?.data?.startsWith('e:') && cb.message) {
+    await handleEntryButton(env, cb.id, cb.message.chat.id, cb.data, cb.message.message_id);
     return;
   }
 
@@ -50,10 +57,15 @@ export async function handleUpdate(
   if (thang) { await handleMonth(env, chatId, thang[1] ?? ''); return; }
   const han = /^\/han(?:@\w+)?(?:\s+(.*))?$/is.exec(text);
   if (han) { await handleDue(env, chatId, han[1] ?? ''); return; }
+  const bieudo = /^\/bieudo(?:@\w+)?(?:\s+(.*))?$/is.exec(text);
+  if (bieudo) { await handleChart(env, chatId, bieudo[1] ?? ''); return; }
   const nam = /^\/nam(?:@\w+)?(?:\s+(.*))?$/is.exec(text);
   if (nam) { await handleYear(env, chatId, nam[1] ?? ''); return; }
   // Đặt trên loadNote: /reauth phải chạy được đúng lúc bot không còn quyền đọc.
   if (/^\/reauth\b/i.test(text)) { await handleReauth(env, chatId, origin); return; }
+
+  // Chữ không có lệnh chỉ có nghĩa khi vừa bấm "Sửa tiền": nó là số tiền mới.
+  if (!text.startsWith('/') && await handleNewAmount(env, chatId, text)) return;
 
   const note = await loadNote(env);
   const parsed = parseMessage(
@@ -64,7 +76,7 @@ export async function handleUpdate(
     return;
   }
 
-  const { entry } = parsed;
+  const entry = note.unavailable ? { ...parsed.entry, unexpanded: true } : parsed.entry;
 
   if (entry.amount.kind === 'ambiguous') {
     await askAmount(env, chatId, entry, entry.amount.low, entry.amount.high);

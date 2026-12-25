@@ -55,7 +55,7 @@ function setup() {
         chat: body.chat_id, text: body.text,
         button: body.reply_markup?.inline_keyboard[0][0].callback_data,
       });
-      return Response.json({});
+      return Response.json({ result: { message_id: 1 } });
     }
     state.reads += 1;
     if (state.graphDown) return new Response('lỗi', { status: 400 });

@@ -2,6 +2,7 @@ import { DEFERRED_SOURCES, type DeferredSource } from './config';
 
 export interface StoredToken { refreshToken: string; accessToken: string | null; expiresAt: number }
 export interface LastWrite { sheet: string; tableName: string; rowIndex: number; valuesJson: string }
+export type TakenWrite = LastWrite & { createdAt: number };
 export interface PendingEntry { id: string; chatId: number; payloadJson: string }
 
 export async function getToken(db: D1Database): Promise<StoredToken | null> {
@@ -63,18 +64,31 @@ export async function clearLastWrite(db: D1Database, chatId: number): Promise<vo
   await db.prepare('DELETE FROM last_write WHERE chat_id = ?').bind(chatId).run();
 }
 
+/**
+ * Trả lại bản ghi vừa `takeLastWrite` khi /undo chưa xoá được dòng, để gõ /undo lần nữa
+ * vẫn được. Trong lúc đó đã có khoản mới hơn thì giữ khoản mới.
+ */
+export async function restoreLastWrite(
+  db: D1Database, chatId: number, w: TakenWrite,
+): Promise<void> {
+  await db.prepare(
+    `INSERT INTO last_write (chat_id, sheet, table_name, row_index, values_json, created_at)
+     VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(chat_id) DO NOTHING`,
+  ).bind(chatId, w.sheet, w.tableName, w.rowIndex, w.valuesJson, w.createdAt).run();
+}
+
 /** Đọc rồi xoá — /undo chỉ dùng được một lần cho mỗi lần ghi. */
-export async function takeLastWrite(db: D1Database, chatId: number): Promise<LastWrite | null> {
+export async function takeLastWrite(db: D1Database, chatId: number): Promise<TakenWrite | null> {
   const r = await db.prepare(
-    'SELECT sheet, table_name, row_index, values_json FROM last_write WHERE chat_id = ?',
+    'SELECT sheet, table_name, row_index, values_json, created_at FROM last_write WHERE chat_id = ?',
   ).bind(chatId).first<{
-    sheet: string; table_name: string; row_index: number; values_json: string;
+    sheet: string; table_name: string; row_index: number; values_json: string; created_at: number;
   }>();
   if (!r) return null;
   await clearLastWrite(db, chatId);
   return {
     sheet: r.sheet, tableName: r.table_name,
-    rowIndex: r.row_index, valuesJson: r.values_json,
+    rowIndex: r.row_index, valuesJson: r.values_json, createdAt: r.created_at,
   };
 }
 
@@ -95,19 +109,144 @@ export async function takePending(db: D1Database, id: string): Promise<PendingEn
   return { id: r.id, chatId: r.chat_id, payloadJson: r.payload_json };
 }
 
+/**
+ * Khoản đã vào Excel và tin ✅ của nó, để các nút dưới tin biết phải sửa dòng nào.
+ *
+ * Nằm chung bảng `pending_amount` với khoản mơ hồ chờ nút, phân biệt bằng tiền tố id:
+ * cùng dạng (id ngắn → JSON), và nhờ vậy không cần migration. Không hết hạn.
+ */
+export interface EntryRecord {
+  id: string; chatId: number; messageId: number;
+  tableName: string; valuesJson: string; entryJson: string;
+}
+
+const ENTRY_PREFIX = 'w-';
+const AWAIT_PREFIX = 'sua-tien-';
+const AWAIT_TTL_MS = 3_600_000;
+
+export const newEntryId = (): string => ENTRY_PREFIX + crypto.randomUUID().slice(0, 8);
+
+const toRecord = (r: { payload_json: string } | null): EntryRecord | null =>
+  (r ? JSON.parse(r.payload_json) as EntryRecord : null);
+
+export async function putEntry(db: D1Database, r: EntryRecord): Promise<void> {
+  await db.prepare(
+    'INSERT OR REPLACE INTO pending_amount (id, chat_id, payload_json, created_at) VALUES (?, ?, ?, ?)',
+  ).bind(r.id, r.chatId, JSON.stringify(r), Date.now()).run();
+}
+
+export async function getEntry(
+  db: D1Database, chatId: number, id: string,
+): Promise<EntryRecord | null> {
+  if (!id.startsWith(ENTRY_PREFIX)) return null;
+  return toRecord(await db.prepare(
+    'SELECT payload_json FROM pending_amount WHERE id = ? AND chat_id = ?',
+  ).bind(id, chatId).first<{ payload_json: string }>());
+}
+
+/**
+ * Đọc và xoá trong MỘT câu lệnh: bấm nút hai lần liền nhau thì chỉ một lượt lấy được
+ * khoản, lượt kia nhận `null`. Sửa xong (hoặc hỏng) thì người gọi `putEntry` lại.
+ */
+export async function claimEntry(
+  db: D1Database, chatId: number, id: string,
+): Promise<EntryRecord | null> {
+  if (!id.startsWith(ENTRY_PREFIX)) return null;
+  return toRecord(await db.prepare(
+    'DELETE FROM pending_amount WHERE id = ? AND chat_id = ? RETURNING payload_json',
+  ).bind(id, chatId).first<{ payload_json: string }>());
+}
+
+/** Lấy khoản mới nhất có đúng nội dung này — cho /undo, vốn chỉ biết nội dung dòng. */
+export async function claimEntryByContent(
+  db: D1Database, chatId: number, table: string, valuesJson: string,
+): Promise<EntryRecord | null> {
+  return toRecord(await db.prepare(
+    `DELETE FROM pending_amount WHERE id = (
+       SELECT id FROM pending_amount
+        WHERE id LIKE '${ENTRY_PREFIX}%' AND chat_id = ?
+          AND json_extract(payload_json, '$.tableName') = ?
+          AND json_extract(payload_json, '$.valuesJson') = ?
+        ORDER BY created_at DESC, rowid DESC LIMIT 1)
+     RETURNING payload_json`,
+  ).bind(chatId, table, valuesJson).first<{ payload_json: string }>());
+}
+
+/** Nhớ rằng tin kế tiếp không có lệnh của chat này là số tiền mới của khoản `entryId`. */
+export async function awaitAmount(db: D1Database, chatId: number, entryId: string): Promise<void> {
+  await db.prepare(
+    'INSERT OR REPLACE INTO pending_amount (id, chat_id, payload_json, created_at) VALUES (?, ?, ?, ?)',
+  ).bind(AWAIT_PREFIX + chatId, chatId, JSON.stringify({ entryId }), Date.now()).run();
+}
+
+export async function awaitedEntryId(db: D1Database, chatId: number): Promise<string | null> {
+  const r = await db.prepare(
+    'SELECT payload_json FROM pending_amount WHERE id = ? AND created_at > ?',
+  ).bind(AWAIT_PREFIX + chatId, Date.now() - AWAIT_TTL_MS).first<{ payload_json: string }>();
+  return r ? (JSON.parse(r.payload_json) as { entryId: string }).entryId : null;
+}
+
+export async function stopAwaitingAmount(db: D1Database, chatId: number): Promise<void> {
+  await db.prepare('DELETE FROM pending_amount WHERE id = ?').bind(AWAIT_PREFIX + chatId).run();
+}
+
+/** Khoản vừa sửa cũng là khoản /undo đang nhớ thì cho /undo trỏ theo; `next` null là đã xoá. */
+export async function moveLastWrite(
+  db: D1Database, chatId: number,
+  old: { tableName: string; valuesJson: string },
+  next: { tableName: string; valuesJson: string } | null,
+): Promise<void> {
+  const where = 'WHERE chat_id = ? AND table_name = ? AND values_json = ?';
+  const key = [chatId, old.tableName, old.valuesJson];
+  await (next
+    ? db.prepare(`UPDATE last_write SET table_name = ?, values_json = ? ${where}`)
+      .bind(next.tableName, next.valuesJson, ...key)
+    : db.prepare(`DELETE FROM last_write ${where}`).bind(...key)
+  ).run();
+}
+
 export async function enqueue(db: D1Database, chatId: number, payloadJson: string): Promise<void> {
   await db.prepare(
     'INSERT INTO outbox (chat_id, payload_json, created_at) VALUES (?, ?, ?)',
   ).bind(chatId, payloadJson, Date.now()).run();
 }
 
+/** Quá số lần này thì bot báo người dùng một lần rồi thôi thử. */
+export const MAX_ATTEMPTS = 20;
+
 export async function dueOutbox(db: D1Database, limit: number) {
   const { results } = await db.prepare(
-    'SELECT id, chat_id, payload_json, attempts FROM outbox WHERE attempts < 20 ORDER BY id LIMIT ?',
-  ).bind(limit).all<{ id: number; chat_id: number; payload_json: string; attempts: number }>();
+    'SELECT id, chat_id, payload_json, attempts FROM outbox WHERE attempts < ? ORDER BY id LIMIT ?',
+  ).bind(MAX_ATTEMPTS, limit).all<{ id: number; chat_id: number; payload_json: string; attempts: number }>();
   return results.map((r) => ({
     id: r.id, chatId: r.chat_id, payloadJson: r.payload_json, attempts: r.attempts,
   }));
+}
+
+/** Số khoản còn được thử ghi lại, của mọi tài khoản. */
+export async function countOutbox(db: D1Database): Promise<number> {
+  const r = await db.prepare('SELECT COUNT(*) AS n FROM outbox WHERE attempts < ?')
+    .bind(MAX_ATTEMPTS).first<{ n: number }>();
+  return r?.n ?? 0;
+}
+
+export async function isQueued(db: D1Database, id: number): Promise<boolean> {
+  return (await db.prepare('SELECT id FROM outbox WHERE id = ?').bind(id).first()) !== null;
+}
+
+/**
+ * Lấy ra khỏi hàng đợi khoản mới nhất của chat, CHỈ KHI nó mới hơn khoản ghi vào Excel
+ * gần nhất — lúc đó nó mới là "khoản gần nhất" mà /undo nói tới.
+ */
+export async function takeNewestQueued(db: D1Database, chatId: number): Promise<string | null> {
+  const r = await db.prepare(
+    `DELETE FROM outbox WHERE id = (
+       SELECT id FROM outbox WHERE chat_id = ? AND attempts < ?
+          AND created_at > COALESCE((SELECT created_at FROM last_write WHERE chat_id = ?), 0)
+        ORDER BY id DESC LIMIT 1
+     ) RETURNING payload_json`,
+  ).bind(chatId, MAX_ATTEMPTS, chatId).first<{ payload_json: string }>();
+  return r?.payload_json ?? null;
 }
 
 export async function dropOutbox(db: D1Database, id: number): Promise<void> {

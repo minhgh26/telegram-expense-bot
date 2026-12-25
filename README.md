@@ -41,6 +41,21 @@ Vị trí của ngày và mô tả linh hoạt — bot quét token, không đọ
 `/undo` hoàn tác khoản gần nhất · `/today` chi tiêu hôm nay · `/thang` xem một tháng
 · `/han` số chưa trả của thẻ và ví · `/nam` tổng kết năm · `/reauth` cấp quyền lại OneDrive · `/help`
 
+### Nút dưới tin ✅
+
+Ghi xong, bot dọn bảng rồi hiện ba nút dưới tin xác nhận (chậm hơn tin một hai giây). Nút dùng
+được cho cả khoản cũ, không chỉ khoản gần nhất.
+
+| Nút | Việc |
+|---|---|
+| ↩️ Hoàn tác | xoá dòng khỏi Excel, tin ✅ đổi thành "Đã hoàn tác" |
+| 🏷 Đổi nhóm | chọn nhóm mới, dòng chuyển sang bảng của nhóm đó, giữ ngày và số tiền |
+| ✏️ Sửa tiền | nhắn số mới, ví dụ `45k`, không cần lệnh |
+
+Sửa xong thì tin ✅ cập nhật luôn cả ba dòng tổng. Khoản trả bằng thẻ hoặc ví trả sau chỉ đổi
+được giữa các nhóm chi. Bot tìm dòng theo nội dung: dòng đã bị sửa tay trong Excel thì bot
+báo không thấy và không đụng gì. Tin ✅ gửi trước khi có tính năng này không có nút.
+
 ### Xem và so sánh tháng
 
 | Gõ | Bot trả lời |
@@ -78,6 +93,19 @@ Nguồn mới đặt được coi như đã trả hết đến cuối tháng tr�
 không được tính vào số chưa trả. Số tiền cộng từ các khoản mang nhãn của nguồn đó (khoản tiêu đúng
 ngày chốt thuộc kỳ vừa chốt), không gồm phí, lãi hay khoản chưa ghi, nên cần đối chiếu với app. Ngày
 29–31 ở tháng ngắn hơn được hiểu là ngày cuối tháng.
+
+### Biểu đồ
+
+| Gõ | Bot gửi ảnh |
+|---|---|
+| `/bieudo` | tháng này, mỗi nhóm chi một thanh |
+| `/bieudo 11` · `/bieudo 12/2026` | một tháng khác |
+| `/bieudo nam` | năm nay, mỗi tháng một cột |
+| `/bieudo 2026` | một năm khác |
+
+Tháng chưa hết được vẽ cột nhạt trong biểu đồ năm. Ảnh vẽ ngay trong Worker (`src/chart/`),
+số liệu không gửi cho dịch vụ vẽ ảnh nào; chỉ Telegram nhận ảnh. Nét chữ là Inter (SIL OFL 1.1),
+nhúng sẵn bằng `scripts/build-font.py`.
 
 ### Tổng kết năm
 
@@ -190,9 +218,10 @@ hai lệnh (sắp + đọc), chạy sau tin xác nhận.
 
 ### Việc bảo trì duy nhất
 
-**Refresh token chết thì cấp lại ngay trong chat.** Bot báo `🔑 Hết hiệu lực xác thực`
+**Refresh token chết thì cấp lại ngay trong chat.** Bot báo `🔑 Hết quyền OneDrive`
 thì gửi `/reauth`, bấm link, đăng nhập — bot tự lấy quyền về qua redirect, không cần gửi
-lại `/reauth`. Không cần mở laptop. Chi tiết ở `docs/SETUP.md` mục 5.
+lại `/reauth`. Khoản gõ trong lúc mất quyền được giữ lại và tự ghi trong khoảng 5 phút sau khi
+cấp quyền xong. Không cần mở laptop. Chi tiết ở `docs/SETUP.md` mục 5.
 
 Bot in ra refresh token mới — **chép vào `.dev.vars`**, vì D1 và `.dev.vars` dùng chung
 một chuỗi token nên chạy `scripts/*.mjs` là làm token phía bot chết, và ngược lại.
@@ -203,8 +232,9 @@ App là public client thật (không có client secret nào trên Azure để m�
 ### Đừng mở file gốc bằng Excel desktop khi đang dùng bot
 
 Excel desktop khoá file khi mở, Graph sẽ ghi thất bại. Khoản chi **không bị mất** —
-bot đưa vào hàng đợi và cron thử lại mỗi 5 phút — nhưng bạn nhận `⏳ Đã nhận, đang ghi lại`
-thay vì xác nhận ngay. Xem file thì dùng Excel Online hoặc app điện thoại.
+bot đưa vào hàng đợi và cron thử lại mỗi 5 phút — nhưng bạn nhận `⏳ OneDrive đang lỗi`
+thay vì xác nhận ngay. Sau 20 lần thử (gần 2 giờ) bot báo `❌` kèm đúng khoản chưa ghi được rồi
+thôi thử. `/undo` lúc khoản còn chờ thì bỏ khoản đó khỏi hàng đợi. Xem file thì dùng Excel Online hoặc app điện thoại.
 
 ### Mỗi năm một file
 
