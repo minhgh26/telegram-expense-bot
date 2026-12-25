@@ -214,11 +214,17 @@ nav a[aria-current]{color:color-mix(in srgb,var(--brand2),#fff var(--lift));font
 @media(prefers-reduced-motion:reduce){#tray .track i{animation:none!important;transition:none}}
 #tray-text{font-size:14px;font-weight:600;overflow-wrap:anywhere}
 #tray-list{max-height:40vh;overflow-y:auto}
-#tray-list li{padding-top:8px;margin-top:8px;border-top:1px solid var(--rule)}
-#tray-list b,#tray-list small{display:block;overflow-wrap:anywhere}
-#tray-list small{color:var(--muted);font-size:14px}
-#tray-list div{display:flex;gap:8px;margin-top:6px}
+#tray-list li{font-size:14px;border-top:1px solid var(--rule)}
+#tray-list li:first-child{margin-top:8px}
+#tray-list .pair{padding:7px 0}
+#tray-list .pair span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#tray-list .pair b{font-weight:400;color:var(--muted)}
+#tray-list .stuck .pair b{color:var(--bad);font-weight:600}
+#tray-list small{display:block;color:var(--muted);font-size:14px;overflow-wrap:anywhere}
+#tray-list div{display:flex;gap:8px;margin:6px 0 4px}
 #tray-list button{flex:1;padding:6px 8px;background:var(--track);box-shadow:none;white-space:nowrap}
+#tray-list .row,#tray-list .more{display:flex;width:100%;min-height:36px;padding:0;background:none;text-align:left}
+#tray-list .more{align-items:center;color:color-mix(in srgb,var(--brand2),#fff var(--lift));font-weight:600}
 #toast{position:fixed;z-index:1;left:14px;right:14px;top:calc(12px + env(safe-area-inset-top));max-width:492px;margin:0 auto;padding:14px 16px;border-radius:14px;background:var(--ink);color:var(--bg);box-shadow:0 8px 28px rgb(0 0 0/.28)}
 @media(max-width:380px){.five span{font-size:12px;gap:3px}.dot{width:6px;height:6px}}
 @media(max-height:700px){.tiles span{flex-direction:row;justify-content:flex-start;text-align:left;gap:6px;min-height:42px;padding:3px 5px 3px 8px}.tiles svg{width:18px;height:18px}}

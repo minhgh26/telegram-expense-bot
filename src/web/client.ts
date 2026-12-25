@@ -168,19 +168,15 @@ addEventListener('online', pump);
 addEventListener('beforeunload', (e) => { if (having('wait', 'send', 'ask', 'fail').length) e.preventDefault(); });
 
 function trayText() {
-  const waiting = having('wait', 'send');
-  const done = having('done');
-  if (offline && waiting.length) return 'Mất mạng. Còn ' + waiting.length + ' khoản chờ, có mạng là tự gửi.';
-  if (waiting.length) {
-    const nth = jobs.length > 1 ? ' (' + (jobs.length - waiting.length + 1) + '/' + jobs.length + ')' : '';
-    return 'Đang ghi ' + titleOf(waiting[0].entry) + nth;
-  }
+  const waiting = having('wait', 'send').length;
   const stuck = having('ask', 'fail').length;
-  if (stuck) return (done.length ? 'Đã ghi ' + done.length + ' khoản, ' : '') + stuck + ' khoản cần bạn xem';
-  const held = done.filter((j) => j.result === 'queued').length;
+  if (offline && waiting) return 'Mất mạng. Có mạng lại là tự gửi ' + waiting + ' khoản.';
+  if (waiting) return 'Đang ghi ' + waiting + ' khoản' + (stuck ? ', ' + stuck + ' khoản cần bạn xem' : '');
+  if (stuck) return stuck + ' khoản cần bạn xem';
+  const held = having('done').filter((j) => j.result === 'queued').length;
   if (held) return 'OneDrive đang lỗi. Bot giữ ' + held + ' khoản và tự ghi lại mỗi 5 phút.';
-  if (done.some((j) => j.result === 'duplicate')) return 'Máy chủ đã nhận từ lần gửi trước, không ghi thêm. Xem tin ✅ trong Telegram.';
-  return 'Đã ghi ' + (done.length > 1 ? done.length + ' khoản' : titleOf(done[0].entry));
+  if (having('done').some((j) => j.result === 'duplicate')) return 'Máy chủ đã nhận từ lần gửi trước. Xem tin ✅ trong Telegram.';
+  return 'Đã ghi xong';
 }
 
 const drop = (job) => { jobs = jobs.filter((j) => j !== job); renderTray(); };
@@ -216,25 +212,49 @@ function action(text, run) {
   return b;
 }
 
+const STATE_TEXT = { send: 'đang ghi…', wait: 'chờ', ask: 'chọn số tiền', fail: 'chưa ghi được' };
+const ROWS = 3;
+let showAll = false;
+let opened = null;
+
+/** Một dòng trên thanh. Khoản cần xem bấm vào thì mở ra các nút, mỗi lúc chỉ mở một khoản. */
+function trayRow(job) {
+  const line = pair('span', titleOf(job.entry), STATE_TEXT[job.state]);
+  if (job.state === 'wait' || job.state === 'send') return el('li', '', line);
+  const head = action('', () => { opened = job; renderTray(); });
+  head.className = 'row';
+  head.append(line);
+  if (job !== opened) return el('li', 'stuck', head);
+  return el('li', 'stuck', head, el('small', '', job.error || 'Bạn muốn ghi bao nhiêu?'), el('div', '',
+    ...(job.state === 'ask'
+      ? job.choices.map((n) => action(money(n), () => resend(job, n)))
+      : [action('Thử lại', () => resend(job, job.entry.amount)), action('Sửa', () => edit(job))]),
+    action('Bỏ', () => drop(job))));
+}
+
+/** Chỉ liệt kê khoản chưa xong; khoản ghi được rồi thì rời khỏi thanh. */
 function renderTray() {
   clearTimeout(clearTimer);
-  const waiting = having('wait', 'send').length;
+  const waiting = having('wait', 'send');
   const stuck = having('ask', 'fail');
   $('tray').hidden = !jobs.length || !$('login').hidden;
   if (jobs.length) {
-    $('tray').className = offline && waiting ? 'warn' : waiting ? 'busy' : stuck.length ? 'warn' : 'ok';
+    if (!stuck.includes(opened)) opened = stuck[0];
+    const left = [...stuck, ...waiting];
+    $('tray').className = offline && waiting.length ? 'warn' : waiting.length ? 'busy' : stuck.length ? 'warn' : 'ok';
     $('tray-text').textContent = trayText();
-    const part = jobs.length - waiting + (having('send').length ? 0.5 : 0);
+    const part = jobs.length - left.length + (having('send').length ? 0.5 : 0);
     $('tray-bar').style.width = (100 * part / jobs.length) + '%';
-    $('tray-list').replaceChildren(...stuck.map((job) => el('li', '',
-      el('span', '', el('b', '', titleOf(job.entry)), el('small', '', job.error || 'Bạn muốn ghi bao nhiêu?')),
-      el('div', '',
-        ...(job.choices && job.state === 'ask'
-          ? job.choices.map((n) => action(money(n), () => resend(job, n)))
-          : [action('Thử lại', () => resend(job, job.entry.amount)), action('Sửa', () => edit(job))]),
-        action('Bỏ', () => drop(job))))));
-    if (!waiting && having('done').length) {
-      clearTimer = setTimeout(() => { jobs = having('ask', 'fail', 'wait', 'send'); renderTray(); }, 5000);
+    const rows = (showAll ? left : left.slice(0, ROWS)).map(trayRow);
+    if (left.length > ROWS) {
+      const more = action(showAll ? 'Thu gọn' : 'Còn ' + (left.length - ROWS) + ' khoản nữa', () => { showAll = !showAll; renderTray(); });
+      more.className = 'more';
+      rows.push(el('li', '', more));
+    } else showAll = false;
+    $('tray-list').replaceChildren(...rows);
+    if (!left.length) {
+      const plain = having('done').every((j) => j.result === 'written');
+      clearTimer = setTimeout(() => { jobs = []; renderTray(); }, plain ? 2500 : 8000);
     }
   }
   // Chừa chỗ để thanh này không đè lên nút Lưu và cuối trang.
