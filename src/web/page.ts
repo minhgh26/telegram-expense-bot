@@ -73,7 +73,7 @@ export const HTML = `<!doctype html>
   radios('category', Object.entries(CATEGORIES).map(([k, c]) =>
     [k, c.label, DEFERRED_ALLOWED.has(k as CategoryKey) ? ' data-deferred' : '', icon(k as CategoryKey)]))
 }</div></fieldset>
-    <fieldset id="sources"><legend>Trả bằng</legend><div class="segment five">${
+    <fieldset id="sources" aria-label="Trả bằng"><div class="segment five">${
   radios('source', [['', 'Trả ngay'], ...Object.entries(DEFERRED_SOURCES)
     .map(([k, s]): [string, string, string, string] => [k, shortSource(s.label), '', '<i class="dot"></i>'])])
 }</div></fieldset>
@@ -268,7 +268,7 @@ section:not(.hero),fieldset{margin-top:14px}
 .tiles svg{width:32px;height:32px;padding:6px;border-radius:10px;background:color-mix(in srgb,var(--c) 12%,var(--card))}
 .tiles input:checked+span svg{background:rgb(255 255 255/.2)}
 .segment span{min-height:42px}
-#save{margin-top:32px}
+#save{margin-top:42px}
 }
 @media(min-width:560px){nav{border-radius:18px 18px 0 0}#add .hero,#month .hero{margin-top:14px;border-radius:22px}}
 @media(hover:hover){button:not(:disabled):hover,.tiles span:hover{filter:brightness(.96)}}
