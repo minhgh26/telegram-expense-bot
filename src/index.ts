@@ -1,5 +1,6 @@
 import { allowedChatIds, type Env } from './env';
 import { OAUTH_CALLBACK_PATH } from './graph/pkce';
+import { weeklyBackup } from './handlers/backup';
 import { remindDue } from './handlers/due';
 import { handleOAuthCallback } from './handlers/oauthCallback';
 import { drainOutbox } from './handlers/outbox';
@@ -43,9 +44,19 @@ export default {
     return new Response('ok');
   },
 
-  async scheduled(_ctrl: ScheduledController, env: Env): Promise<void> {
-    // Ghi lại trước, nhắc sau: số cần trả gồm cả khoản vừa ghi lại được.
-    try { await drainOutbox(env); } catch (err) { console.error('drainOutbox', err); }
-    try { await remindDue(env); } catch (err) { console.error('remindDue', err); }
+  async scheduled(ctrl: ScheduledController, env: Env): Promise<void> {
+    // Hàng đợi trước, để bản sao lưu chứa cả khoản vừa ghi lại được.
+    try {
+      await drainOutbox(env);
+    } catch (err) {
+      console.error('drainOutbox', err);
+    }
+    // Trước sao lưu: sao lưu lỗi không được làm mất tin nhắc.
+    try {
+      await remindDue(env);
+    } catch (err) {
+      console.error('remindDue', err);
+    }
+    await weeklyBackup(env, ctrl.scheduledTime);
   },
 } satisfies ExportedHandler<Env>;

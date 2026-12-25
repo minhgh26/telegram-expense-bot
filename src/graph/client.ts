@@ -15,9 +15,9 @@ export async function graphFetch(
     fetch(`${BASE}${path}`, {
       ...init,
       headers: {
+        'content-type': 'application/json',
         ...(init.headers as Record<string, string> | undefined),
         authorization: `Bearer ${token}`,
-        'content-type': 'application/json',
       },
     });
 

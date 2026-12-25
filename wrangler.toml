@@ -7,6 +7,10 @@ binding = "DB"
 database_name = "expense-bot"
 database_id = "e579c622-fe7c-4407-95ef-d6d1d4641cd1"
 
+# So nghĩa hai mô tả khi tìm dòng nghi trùng. Hạn mức miễn phí 10.000 neuron/ngày.
+[ai]
+binding = "AI"
+
 # Hàng đợi ghi lại khi Graph lỗi — thử lại mỗi 5 phút (spec mục 9).
 [triggers]
 crons = ["*/5 * * * *"]

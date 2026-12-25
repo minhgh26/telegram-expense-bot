@@ -34,7 +34,7 @@ function shiftDays(base: VNDate, delta: number): VNDate {
 const COMBINING_MARKS = new RegExp('[\\u0300-\\u036f]', 'g');
 
 /** Bỏ dấu tiếng Việt để "hôm" và "hom" khớp cùng một từ khoá. */
-const deaccent = (s: string) =>
+export const deaccent = (s: string) =>
   s.normalize('NFD').replace(COMBINING_MARKS, '').replace(/đ/gi, 'd').toLowerCase();
 
 const KEYWORDS: Record<string, number> = {
