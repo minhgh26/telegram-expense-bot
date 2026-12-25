@@ -502,10 +502,84 @@ describe('số liệu', () => {
       const ids = (await list()).map((f) => f.id);
       expect((await call('/web/api/order', { body: { ids } })).status).toBe(401);
       expect((await call('/web/api/order', { cookie, body: { ids }, headers: { origin: 'https://evil.example' } })).status).toBe(403);
-      for (const bad of [undefined, [], 'x', [1], ["'; DROP TABLE web_order"], [...ids, ...ids], [null]]) {
+      for (const bad of [undefined, [], 'x', [1], ["'; DROP TABLE web_order"], Array(19).fill(ids[0]), [null]]) {
         expect((await call('/web/api/order', { cookie, body: { ids: bad } })).status).toBe(400);
       }
       expect(sqlite.prepare('SELECT * FROM web_order').all()).toEqual([]);
+    });
+
+    const quick = (o: Record<string, unknown> = {}) => entry({ description: 'gửi xe', amount: '5k', category: 'transport', ...o });
+
+    it.each([true, false])('xoá thì hàng ngắn lại, không có khoản khác thế chỗ; lấy lại thì về đúng chỗ cũ (migration: %s)', async (migrated) => {
+      const { call, cookie, list, names, log } = await start({ migrated });
+      const { id } = (await list()).find((f) => f.description === 'b')!;
+      expect((await call('/web/api/quick-hide', { cookie, body: { id } })).status).toBe(200);
+      expect(await names()).toEqual(['Ăn trưa', 'a', 'c', 'd', 'e']);
+      log('b', 1);
+      expect(await names()).not.toContain('b');
+      await call('/web/api/quick-hide', { cookie, body: { id, undo: true } });
+      expect(await names()).toEqual(['Ăn trưa', 'a', 'b', 'c', 'd', 'e']);
+    });
+
+    it('tự thêm: đứng cuối, không ghi vào Excel, kéo được, xoá rồi lấy lại vẫn còn', async () => {
+      const { call, cookie, list, names, state } = await start();
+      const add = async (o = {}) => await (await call('/web/api/quick', { cookie, body: quick(o) })).json() as { id: string; status: string };
+      const { id, status } = await add({ source: 'hsbc' });
+      expect(status).toBe('added');
+      expect(state.rows).toEqual([]);
+      expect((await list()).at(-1)).toEqual({ id, category: 'transport', source: 'hsbc', description: 'gửi xe', amount: 5000 });
+      expect((await add({ source: 'hsbc', description: 'Gửi xe', amount: '5' })).status).toBe('exists');
+      expect((await add({ category: 'food', description: 'a', amount: '40k', source: null })).status).toBe('exists');
+      const ids = (await list()).map((f) => f.id);
+      expect((await call('/web/api/order', { cookie, body: { ids: [id, ...ids.slice(0, -1)] } })).status).toBe(200);
+      expect((await names())[0]).toBe('gửi xe');
+      await call('/web/api/quick-hide', { cookie, body: { id } });
+      expect(await names()).not.toContain('gửi xe');
+      await call('/web/api/quick-hide', { cookie, body: { id, undo: true } });
+      expect((await names())[0]).toBe('gửi xe');
+    });
+
+    it('thêm lại khoản đã xoá thì hiện lại', async () => {
+      const { call, cookie, list, names } = await start();
+      const { id } = (await list()).find((f) => f.description === 'b')!;
+      await call('/web/api/quick-hide', { cookie, body: { id } });
+      await call('/web/api/quick', { cookie, body: quick({ category: 'food', description: 'b', amount: '40k' }) });
+      expect(await names()).toContain('b');
+    });
+
+    it('khoản không hợp lệ hoặc số chưa rõ → 422; tối đa 12 khoản tự thêm', async () => {
+      const { call, cookie, sqlite, list } = await start();
+      const add = (o: Record<string, unknown>) => call('/web/api/quick', { cookie, body: quick(o) });
+      for (const bad of [{ description: '=1+1' }, { description: '' }, { amount: 'x' }, { category: 'nope' }, { category: 'income', source: 'hsbc' }]) {
+        expect((await add(bad)).status).toBe(422);
+      }
+      expect(await (await add({ amount: '3000' })).json()).toEqual({ choices: [3000, 3000000] });
+      expect(sqlite.prepare('SELECT * FROM web_quick').all()).toEqual([]);
+      for (let i = 0; i < 12; i++) expect((await add({ description: `xe ${i}` })).status).toBe(200);
+      const full = await add({ description: 'xe 12' });
+      expect([full.status, (await full.json() as { error: string }).error]).toEqual([422, expect.stringContaining('đầy')]);
+      expect(await list()).toHaveLength(18);
+      expect((await call('/web/api/order', { cookie, body: { ids: (await list()).map((f) => f.id) } })).status).toBe(200);
+    });
+
+    it('mỗi tài khoản một hàng riêng: không thấy, không xoá được của nhau', async () => {
+      const { call, cookie, signIn, names, sqlite } = await start();
+      const other = await signIn(OTHER);
+      const { id } = await (await call('/web/api/quick', { cookie, body: quick() })).json() as { id: string };
+      expect(await names(other)).not.toContain('gửi xe');
+      for (const undo of [false, true]) await call('/web/api/quick-hide', { cookie: other, body: { id, undo } });
+      expect(await names()).toContain('gửi xe');
+      expect(sqlite.prepare('SELECT * FROM web_quick').all()).toHaveLength(1);
+    });
+
+    it.each([['quick', quick()], ['quick-hide', { id: 'aaaaaaaaaaaaaaaa' }]])('%s: chưa đăng nhập → 401; trang khác → 403; rác → 400', async (path, body) => {
+      const { call, cookie, sqlite } = await start();
+      expect((await call(`/web/api/${path}`, { body })).status).toBe(401);
+      expect((await call(`/web/api/${path}`, { cookie, body, headers: { origin: 'https://evil.example' } })).status).toBe(403);
+      expect((await call('/web/api/quick-hide', { cookie, body: { id: "' OR 1=1 --" } })).status).toBe(400);
+      // id đúng dạng nhưng không có thật: không để lại dòng nào.
+      await call('/web/api/quick-hide', { cookie, body: { id: 'aaaaaaaaaaaaaaaa' } });
+      expect(sqlite.prepare('SELECT * FROM web_quick').all()).toEqual([]);
     });
   });
 });

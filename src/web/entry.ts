@@ -87,14 +87,16 @@ export interface Frequent {
 }
 
 const FREQUENT_DAYS = 90;
+/** Số khoản bot tự rút ra, và số khoản người dùng được tự thêm. */
 const FREQUENT_MAX = 6;
+const OWN_MAX = 12;
 const FREQUENT_ID = /^[\w-]{16}$/;
 /** Luôn có mặt và đứng đầu khi người dùng chưa tự kéo thứ tự nào. */
 const FIRST = 'ăn trưa';
 
 /** Lưu thứ tự người dùng vừa kéo. `false` = danh sách id không hợp lệ. */
 export async function saveOrder(db: D1Database, chatId: number, ids: unknown): Promise<boolean> {
-  if (!Array.isArray(ids) || !ids.length || ids.length > FREQUENT_MAX
+  if (!Array.isArray(ids) || !ids.length || ids.length > FREQUENT_MAX + OWN_MAX
     || !ids.every((id) => typeof id === 'string' && FREQUENT_ID.test(id))) return false;
   await db.prepare(
     `INSERT INTO web_order (chat_id, ids) VALUES (?, ?)
@@ -103,9 +105,47 @@ export async function saveOrder(db: D1Database, chatId: number, ids: unknown): P
   return true;
 }
 
+type Quick = Omit<Frequent, 'id'>;
+const quickKey = (f: Quick) => JSON.stringify([f.category, f.source, f.description.toLowerCase(), f.amount]);
+const quickId = async (key: string) => (await sha256Base64Url(key)).slice(0, 16);
+
+/** Thêm một khoản vào hàng ghi nhanh. Khoản từng bị xoá thì hiện lại. */
+export async function addQuick(
+  db: D1Database, chatId: number, { category, source, description, amount }: ExactEntry,
+): Promise<{ id: string; status: 'added' | 'exists' } | 'full'> {
+  const f: Quick = { category, source, description, amount };
+  const id = await quickId(quickKey(f));
+  if ((await frequentEntries(db, chatId)).some((q) => q.id === id)) return { id, status: 'exists' };
+  const own = await db.prepare(
+    'SELECT COUNT(*) AS n FROM web_quick WHERE chat_id = ? AND hidden = 0 AND entry IS NOT NULL',
+  ).bind(chatId).first<{ n: number }>();
+  if (own!.n >= OWN_MAX) return 'full';
+  await db.prepare(
+    `INSERT INTO web_quick (chat_id, id, entry, hidden) VALUES (?, ?, ?, 0)
+     ON CONFLICT(chat_id, id) DO UPDATE SET entry = excluded.entry, hidden = 0`,
+  ).bind(chatId, id, JSON.stringify(f)).run();
+  return { id, status: 'added' };
+}
+
+/** Xoá một khoản khỏi hàng ghi nhanh, hoặc lấy lại khoản vừa xoá. `false` = id không hợp lệ. */
+export async function hideQuick(db: D1Database, chatId: number, id: unknown, undo: boolean): Promise<boolean> {
+  if (typeof id !== 'string' || !FREQUENT_ID.test(id)) return false;
+  if (undo) {
+    await db.prepare('UPDATE web_quick SET hidden = 0 WHERE chat_id = ? AND id = ?').bind(chatId, id).run();
+  } else if ((await frequentEntries(db, chatId)).some((f) => f.id === id)) {
+    // Chỉ nhận khoản đang hiện, để bảng không phình ra vì id bịa.
+    await db.prepare(
+      `INSERT INTO web_quick (chat_id, id, entry, hidden) VALUES (?, ?, NULL, 1)
+       ON CONFLICT(chat_id, id) DO UPDATE SET hidden = 1`,
+    ).bind(chatId, id).run();
+  }
+  return true;
+}
+
 /**
- * Các khoản đã ghi giống hệt nhau từ 2 lần trong 90 ngày, đọc từ nhật ký ghi ở D1. Xếp theo thứ tự
- * người dùng đã kéo; khoản chưa có trong thứ tự đó đứng sau, nhiều lần nhất trước.
+ * Các khoản tự thêm, cùng các khoản đã ghi giống hệt nhau từ 2 lần trong 90 ngày, đọc từ nhật ký ghi ở D1. Xếp theo thứ tự
+ * người dùng đã kéo; khoản chưa có trong thứ tự đó đứng sau, nhiều lần nhất trước, tự thêm sau cùng.
+ * Xoá một khoản thì hàng ngắn lại, không có khoản khác thế chỗ.
  */
 export async function frequentEntries(db: D1Database, chatId: number): Promise<Frequent[]> {
   const { results } = await db.prepare(
@@ -114,7 +154,7 @@ export async function frequentEntries(db: D1Database, chatId: number): Promise<F
   ).bind(Date.now() - FREQUENT_DAYS * 86_400_000)
     .all<{ table_name: string; description: string | null; amount: number | null; n: number }>();
 
-  const merged = new Map<string, Omit<Frequent, 'id'> & { n: number }>();
+  const merged = new Map<string, Quick & { n: number }>();
   for (const r of results) {
     // "food_12" → "food": cùng một khoản ở các tháng khác nhau thì gộp lại.
     const category = r.table_name.replace(/_\d+$/, '');
@@ -123,16 +163,25 @@ export async function frequentEntries(db: D1Database, chatId: number): Promise<F
     const source = token && isDeferredSource(token) ? token : null;
     const description = m[2]!.trim();
     if (!isCategory(category) || !description || !r.amount || (token && !source)) continue;
-    const key = JSON.stringify([category, source, description.toLowerCase(), r.amount]);
+    const f = { category, description, amount: r.amount, source };
+    const key = quickKey(f);
     const seen = merged.get(key);
     if (seen) seen.n += r.n;
-    else merged.set(key, { category, description, amount: r.amount, source, n: r.n });
+    else merged.set(key, { ...f, n: r.n });
   }
   const first = (f: { description: string }) => Number(f.description.toLowerCase() === FIRST);
   const top = [...merged].filter(([, f]) => f.n > 1)
     .sort(([, a], [, b]) => first(b) - first(a) || b.n - a.n).slice(0, FREQUENT_MAX);
-  const list = await Promise.all(top.map(async ([key, { n: _n, ...f }]) =>
-    ({ id: (await sha256Base64Url(key)).slice(0, 16), ...f })));
+  const auto = await Promise.all(top.map(async ([key, { n: _n, ...f }]) => ({ id: await quickId(key), ...f })));
+
+  const { results: own } = await db.prepare(
+    'SELECT id, entry, hidden FROM web_quick WHERE chat_id = ? ORDER BY rowid',
+  ).bind(chatId).all<{ id: string; entry: string | null; hidden: number }>();
+  const hidden = new Set(own.filter((q) => q.hidden).map((q) => q.id));
+  const list: Frequent[] = auto.filter((f) => !hidden.has(f.id));
+  for (const q of own) {
+    if (q.entry && !q.hidden && !list.some((f) => f.id === q.id)) list.push({ id: q.id, ...JSON.parse(q.entry) as Quick });
+  }
 
   const saved = await db.prepare('SELECT ids FROM web_order WHERE chat_id = ?')
     .bind(chatId).first<{ ids: string }>();

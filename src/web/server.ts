@@ -5,7 +5,7 @@ import { loadNote } from '../note';
 import { sendMessage } from '../telegram/api';
 import { loginAlert, logoutAllButton } from '../telegram/web';
 import { CLIENT_JS } from './client';
-import { frequentEntries, readEntry, saveOrder } from './entry';
+import { addQuick, frequentEntries, hideQuick, readEntry, saveOrder } from './entry';
 import { ICON_192, ICON_512 } from './icons';
 import { NoWorkbookError, dueOverview, monthOverview } from './overview';
 import { HTML, MANIFEST, STYLE_CSS } from './page';
@@ -115,6 +115,16 @@ async function saveEntry(
   return json({ status });
 }
 
+async function saveQuick(env: Env, req: Request, chatId: number): Promise<Response> {
+  const body = await readBody(req);
+  if (!body) return fail('Yêu cầu không hợp lệ.', 400);
+  // Cùng luật với một khoản thật: nút thêm được thì lúc Lưu cũng ghi được.
+  const input = readEntry(env, body, await loadNote(env));
+  if (!input.ok) return json('choices' in input ? { choices: input.choices } : { error: input.error }, 422);
+  const r = await addQuick(env.DB, chatId, input.entry);
+  return r === 'full' ? fail('Hàng này đầy rồi. Ấn giữ một khoản rồi kéo vào thùng rác để bớt đi.', 422) : json(r);
+}
+
 /** Cổng duy nhất của `/web`. Mọi đường dẫn có số liệu đều nằm sau `sessionChat`. */
 export async function handleWeb(req: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
   const url = new URL(req.url);
@@ -143,6 +153,12 @@ export async function handleWeb(req: Request, env: Env, ctx?: ExecutionContext):
       case 'POST order':
         return await saveOrder(env.DB, chatId, (await readBody(req))?.ids)
           ? json({ ok: true }) : fail('Yêu cầu không hợp lệ.', 400);
+      case 'POST quick': return await saveQuick(env, req, chatId);
+      case 'POST quick-hide': {
+        const body = await readBody(req);
+        return await hideQuick(env.DB, chatId, body?.id, body?.undo === true)
+          ? json({ ok: true }) : fail('Yêu cầu không hợp lệ.', 400);
+      }
       case 'GET month': return json(await monthOverview(env));
       case 'GET due': return json(await dueOverview(env));
       case 'POST entry': return await saveEntry(env, req, chatId, ctx);
