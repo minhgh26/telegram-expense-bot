@@ -19,6 +19,7 @@ export const MENU: readonly (readonly [command: string, description: string])[] 
   ['nam', 'Tổng kết năm (vd. /nam 2026)'],
   ['han', 'Số chưa trả của thẻ và ví, đặt ngày nhắc'],
   ['web', 'Mở trang web ghi và xem chi tiêu'],
+  ['thoat', 'Đăng xuất trang web trên mọi thiết bị'],
   ['saoluu', 'Sao lưu file Excel và tìm dòng nghi trùng'],
   ['reauth', 'Cấp quyền lại OneDrive'],
   ['help', 'Hướng dẫn cú pháp'],

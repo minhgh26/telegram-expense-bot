@@ -270,11 +270,11 @@ describe('phiên', () => {
     expect((await call('/web/api/frequent', { cookie })).status).toBe(401);
   });
 
-  it.each(['nút', '/web thoat'])('%s: mọi thiết bị của mọi tài khoản bị đăng xuất, mã đang chờ bị huỷ', async (how) => {
+  it.each(['nút', '/web thoat', '/thoat'])('%s: mọi thiết bị của mọi tài khoản bị đăng xuất, mã đang chờ bị huỷ', async (how) => {
     const { call, signIn, newCode, press, telegram } = setup();
     const cookies = [await signIn(), await signIn(OTHER)];
     const code = await newCode();
-    await (how === 'nút' ? press('web:out') : telegram('/web thoat'));
+    await (how === 'nút' ? press('web:out') : telegram(how));
     for (const cookie of cookies) expect((await call('/web/api/frequent', { cookie })).status).toBe(401);
     expect((await call('/web/api/login', { body: { code } })).status).toBe(401);
   });
