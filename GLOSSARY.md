@@ -103,8 +103,9 @@ Chép nguyên file Excel thành một file mới trong thư mục `Sao lưu` c�
 sáng thứ Hai và khi người dùng gửi `/saoluu`. Bot không ghi đè và không xoá bản sao lưu nào.
 
 **Dòng nghi trùng**:
-Các dòng cùng ngày, cùng số tiền, cùng mô tả (không phân biệt hoa thường, dấu, nguồn trả sau),
-kể cả khi nằm ở hai nhóm khác nhau. Chỉ là nghi ngờ: gửi xe hai lần một ngày cũng trông y hệt,
+Có hai loại. Nghi trùng y hệt: các dòng cùng ngày, cùng số tiền, cùng mô tả (không phân biệt hoa thường, dấu, nguồn trả sau),
+kể cả khi nằm ở hai nhóm khác nhau. AI đoán trùng: hai dòng cùng ngày, cùng số tiền, mô tả khác
+chữ nhưng AI cho là cùng một khoản ("cà phê", "cafe sữa"). Chỉ là nghi ngờ: gửi xe hai lần một ngày cũng trông y hệt,
 nên bot chỉ báo, không bao giờ tự xoá.
 _Tránh_: "dòng trùng" trống không — chỉ người dùng mới biết có trùng thật hay không.
 

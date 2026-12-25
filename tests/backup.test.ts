@@ -15,7 +15,7 @@ interface World {
   backups: string[] | null;
   /** Dòng của sheet tháng trong file gốc, và trong mọi bản sao lưu cũ */
   live?: unknown[][]; old?: unknown[][];
-  sheetFails?: boolean; uploadFails?: boolean; tokenDead?: boolean; body?: string;
+  sheetFails?: boolean; uploadFails?: boolean; tokenDead?: boolean; ai?: (model: string, input: unknown) => Promise<unknown>; body?: string;
 }
 
 function setup(w: World) {
@@ -61,8 +61,9 @@ function setup(w: World) {
   const env = {
     DB: { prepare: () => ({ first: async () => token }) } as unknown as D1Database,
     MS_CLIENT_ID: 'C', DRIVE_ITEM_ID: 'F2026', DRIVE_ITEM_ID_2027: 'F2027',
+    ...(w.ai ? { AI: { run: w.ai } } : {}),
     TELEGRAM_BOT_TOKEN: 'BOT', TELEGRAM_SECRET: 'S', ALLOWED_CHAT_ID: '7,8',
-  } as Env;
+  } as unknown as Env;
   return { env, sent, uploads };
 }
 
@@ -101,7 +102,7 @@ describe('sao lưu hằng tuần', () => {
       backups: ['Chi tiêu 2026 - 2026-12-21.xlsx'], live: DOUBLED, old: DOUBLED,
     });
     await weeklyBackup(env, MONDAY);
-    expect(sent[0]).toContain('Không có dòng nghi trùng mới');
+    expect(sent[0]).toContain('Không có dòng nghi trùng y hệt mới');
     expect(sent[0]).toContain('Còn 1 nhóm đã báo lần trước');
   });
 
@@ -147,5 +148,45 @@ describe('/saoluu', () => {
     const { env, sent } = setup({ backups: [], tokenDead: true });
     await handleBackup(env, 8, MONDAY);
     expect(sent[0]).toContain('/reauth');
+  });
+});
+
+describe('AI so nghĩa', () => {
+  const TWO_WAYS = [['cà phê', T, 35_000], ['cafe sữa', T, 35_000]];
+  const answer = (content: string) => vi.fn(async () => ({ choices: [{ message: { content } }] }));
+
+  it('AI chọn cặp → hiện trong tin, kèm chỗ của hai dòng', async () => {
+    const ai = answer('[1]');
+    const { env, sent } = setup({ backups: [], live: TWO_WAYS, ai });
+    await weeklyBackup(env, MONDAY);
+    expect(ai).toHaveBeenCalledOnce();
+    expect(sent[0]).toContain('25/12 · 35.000đ: "cà phê" và "cafe sữa"');
+    expect(sent[0]).toContain('Tháng 12: dòng 1, 2');
+  });
+
+  it('AI nói không, hoặc trả số ngoài danh sách → không báo cặp nào', async () => {
+    for (const text of ['[]', '[7]']) {
+      const { env, sent } = setup({ backups: [], live: TWO_WAYS, ai: answer(text) });
+      await weeklyBackup(env, MONDAY);
+      expect(sent[0]).not.toContain('🤖');
+    }
+  });
+
+  it('không có cặp nào cần hỏi → không tốn lượt AI', async () => {
+    const ai = answer('[]');
+    const { env } = setup({ backups: [], live: DOUBLED, ai });
+    await weeklyBackup(env, MONDAY);
+    expect(ai).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['hết lượt miễn phí', async () => { throw new Error('3036: daily free allocation'); }, 'Hết lượt AI miễn phí'],
+    ['trả lời lạc đề', answer('tôi không biết'), 'AI không so được'],
+    ['chưa bật AI', undefined, 'AI không so được'],
+  ])('%s → vẫn sao lưu, nói rõ trong tin', async (_n, ai, expected) => {
+    const { env, sent, uploads } = setup({ backups: [], live: TWO_WAYS, ai });
+    await weeklyBackup(env, MONDAY);
+    expect(uploads).toHaveLength(1);
+    expect(sent[0]).toContain(expected);
   });
 });

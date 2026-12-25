@@ -142,13 +142,16 @@ export function helpText(note: NoteConfig): string {
     ),
     '',
     '<b>Lệnh khác</b>',
-    '/undo /today /thang /saoluu /reauth /help',
+    '/undo /today /thang /nam /saoluu /reauth /help',
     '<code>/saoluu</code> sao lưu file Excel và tìm dòng nghi trùng (tự chạy 8h sáng thứ Hai)',
     '',
     '<b>Xem tháng</b>',
     '<code>/thang</code> tháng này · <code>/thang 11</code> tháng cũ · '
     + '<code>/thang 12/2026</code> kèm năm',
     '<code>/thang 11 8</code> so tháng 11 với tháng 8 (bỏ trống = so với tháng liền trước)',
+    '',
+    '<b>Tổng kết năm</b>',
+    '<code>/nam</code> năm nay · <code>/nam 2026</code> năm cũ',
     '',
     `<b>Mã viết tắt</b>\n${esc(codes || '(chưa có)')}`,
   ].join('\n');

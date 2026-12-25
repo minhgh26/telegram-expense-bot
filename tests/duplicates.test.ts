@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { findDuplicates, splitReported } from '../src/graph/duplicates';
+import {
+  type MonthSheet, exactDuplicates, groupRows, pairsToCompare, splitReported,
+} from '../src/graph/duplicates';
+
+const findDuplicates = (sheets: MonthSheet[]) => exactDuplicates(groupRows(sheets));
 
 const T = 46_381; // 25/12/2026
 const row = (cells: Record<number, unknown>): unknown[] =>
@@ -13,7 +17,7 @@ const HEAD = [
 ];
 const dup = (...rows: unknown[][]) => findDuplicates([sheet('Tháng 12', [...HEAD, ...rows])]);
 
-describe('findDuplicates', () => {
+describe('nghi trùng y hệt', () => {
   it('cùng ngày, số tiền, mô tả → một nhóm, kèm tên nhóm và số dòng Excel', () =>
     expect(dup(row({ 0: 'gửi xe', 1: T, 2: 5000 }), row({ 0: 'gửi xe', 1: T, 2: 5000 }))).toMatchObject([{
       description: 'gửi xe', serial: T, amount: 5000,
@@ -55,4 +59,24 @@ it('splitReported: nhóm đã báo thì bỏ, thêm dòng thứ ba thì báo l�
   expect(splitReported(dup(r, r), dup(r, r))).toEqual({ fresh: [], reported: 1 });
   expect(splitReported(dup(r, r, r), dup(r, r)).fresh).toHaveLength(1);
   expect(splitReported(dup(r, r), []).fresh).toHaveLength(1);
+});
+
+describe('pairsToCompare', () => {
+  const groups = (...rows: unknown[][]) => groupRows([sheet('Tháng 12', [...HEAD, ...rows])]);
+  const a = row({ 0: 'cà phê', 1: T, 2: 35_000 });
+  const b = row({ 4: 'cafe sữa', 5: T, 6: 35_000 });
+
+  it('cùng ngày, cùng số tiền, khác mô tả → một cặp', () =>
+    expect(pairsToCompare(groups(a, b), []).map((p) => p.map((g) => g.description)))
+      .toEqual([['cà phê', 'cafe sữa']]));
+
+  it('khác số tiền hoặc khác ngày → không hỏi', () =>
+    expect(pairsToCompare(groups(
+      a, row({ 0: 'x', 1: T, 2: 1 }), row({ 0: 'y', 1: T + 1, 2: 35_000 }),
+    ), [])).toEqual([]));
+
+  it('cả hai đã có trong bản sao lưu trước → không hỏi lại; chỉ một thì vẫn hỏi', () => {
+    expect(pairsToCompare(groups(a, b), groups(a, b))).toEqual([]);
+    expect(pairsToCompare(groups(a, b), groups(a))).toHaveLength(1);
+  });
 });

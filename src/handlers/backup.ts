@@ -4,7 +4,10 @@ import { AuthExpiredError } from '../graph/auth';
 import {
   type BackupFile, type BackupSource, backupName, createBackup, readBackupSource,
 } from '../graph/backup';
-import { type MonthSheet, findDuplicates, splitReported } from '../graph/duplicates';
+import { samePurchases } from '../ai/same-purchase';
+import {
+  type MonthSheet, exactDuplicates, groupRows, pairsToCompare, splitReported,
+} from '../graph/duplicates';
 import { readSheet, readSheetOf } from '../graph/workbook';
 import { hasWorkbook, missingWorkbookText } from '../graph/workbook-year';
 import { vnToday } from '../parse/date';
@@ -36,12 +39,11 @@ async function duplicateReport(
     for (const { y, m } of months) {
       sheets.push({ name: sheetName(m), data: await readSheet(env, y, sheetName(m)) });
     }
-    const current = findDuplicates(sheets);
-    if (!onlyNew || current.length === 0) return { fresh: current, reported: 0 };
+    const current = groupRows(sheets);
 
     // Bot không lưu đã báo gì: bản sao lưu trước chính là file ở lần báo trước.
     const before: MonthSheet[] = [];
-    for (const { y, m } of months) {
+    for (const { y, m } of onlyNew ? months : []) {
       const file = files.find((f) => f.year === y)!;
       const last: BackupFile | undefined =
         file.source.existing.find((f) => f.name !== file.name);
@@ -49,7 +51,11 @@ async function duplicateReport(
         before.push({ name: sheetName(m), data: await readSheetOf(env, last.id, sheetName(m)) });
       }
     }
-    return splitReported(current, findDuplicates(before));
+    const previous = groupRows(before);
+    return {
+      ...splitReported(exactDuplicates(current), exactDuplicates(previous)),
+      similar: await samePurchases(env, pairsToCompare(current, previous)),
+    };
   } catch (err) {
     if (err instanceof AuthExpiredError) throw err;
     // Không đối chiếu được thì vẫn phải sao lưu.

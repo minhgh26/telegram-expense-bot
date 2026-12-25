@@ -39,7 +39,8 @@ Vị trí của ngày và mô tả linh hoạt — bot quét token, không đọ
 ### Lệnh khác
 
 `/undo` hoàn tác khoản gần nhất · `/today` chi tiêu hôm nay · `/thang` xem một tháng
-· `/saoluu` sao lưu và tìm dòng nghi trùng · `/reauth` cấp quyền lại OneDrive · `/help`
+· `/nam` tổng kết năm · `/saoluu` sao lưu và tìm dòng nghi trùng
+· `/reauth` cấp quyền lại OneDrive · `/help`
 
 ### Xem và so sánh tháng
 
@@ -57,6 +58,17 @@ Có tháng này trong phép so thì **cả hai tháng chỉ tính đến hết n
 1–24 với 1–24). Khoản thiếu ngày không tính vào phép so này, bot ghi rõ số tiền bị bỏ ra.
 Tháng 1 so với tháng 12 ở file năm trước; năm đó không có file thì bot nói rõ là chưa so được.
 
+### Tổng kết năm
+
+`/nam` tổng kết năm nay, `/nam 2026` xem năm cũ. Bot trả lời: tổng chi, thu nhập, tổng từng nhóm và
+
+- **Tháng chi nhiều nhất.** Tháng này được tính cả khi chưa hết, bot ghi rõ là chưa hết tháng.
+- **Nhóm tăng mạnh nhất:** nhóm có mức chi trung bình mỗi tháng tăng nhiều tiền nhất từ nửa đầu
+  sang nửa sau của các tháng đã trọn. Số tháng lẻ thì bỏ tháng giữa: 1–11 là T7–T11 so với T1–T5.
+- **5 khoản lớn nhất.** Các khoản trùng cả mô tả lẫn số tiền gộp thành một dòng, ví dụ `(12 lần)`.
+
+Không đọc được tháng nào thì bot nói rõ các tổng chưa gồm tháng đó.
+
 ### Sao lưu và dòng nghi trùng
 
 8 giờ sáng thứ Hai, bot chép file Excel vào thư mục `Sao lưu` cạnh file gốc
@@ -64,6 +76,9 @@ Tháng 1 so với tháng 12 ở file năm trước; năm đó không có file th
 tháng này. Trong tháng 1, bot sao lưu cả file năm cũ. `/saoluu` làm việc đó ngay.
 
 **Nghi trùng** = cùng ngày, cùng số tiền, cùng mô tả (không phân biệt hoa thường, dấu, thẻ/ví).
+Hai dòng cùng ngày, cùng số tiền nhưng khác mô tả thì bot hỏi AI của Cloudflare xem có phải cùng
+một khoản không. Mỗi lần hỏi tốn dưới 100 trong 10.000 neuron miễn phí mỗi ngày; hết lượt hoặc AI
+lỗi thì bot bỏ bước này và nói rõ trong tin, sao lưu vẫn chạy.
 Bot chỉ báo, **không tự xoá dòng nào**. Tin thứ Hai chỉ liệt kê nhóm mới so với bản sao lưu
 trước; `/saoluu` liệt kê tất cả. Bản sao lưu không bao giờ bị ghi đè hay xoá.
 

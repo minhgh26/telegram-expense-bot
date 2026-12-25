@@ -14,6 +14,7 @@ export interface DuplicateRow {
   row: number;
 }
 
+/** Các dòng cùng ngày, cùng số tiền, cùng mô tả. */
 export interface DuplicateGroup {
   key: string;
   description: string;
@@ -31,11 +32,11 @@ const normalize = (description: string): string =>
   deaccent(description.replace(SOURCE_PREFIX, '')).replace(/\s+/g, ' ').trim();
 
 /**
- * Các nhóm dòng nghi trùng: cùng ngày, cùng số tiền, cùng mô tả (không phân biệt hoa thường,
- * dấu, nguồn trả sau) — kể cả khi nằm ở hai nhóm hay hai sheet khác nhau. Dòng thiếu ngày,
- * thiếu mô tả hoặc số tiền 0 bị bỏ qua. Dòng tổng và tiêu đề không có ngày nên tự rơi ra.
+ * Gom mọi khoản theo ngày + số tiền + mô tả (không phân biệt hoa thường, dấu, nguồn trả sau),
+ * kể cả khi nằm ở hai nhóm hay hai sheet khác nhau. Dòng thiếu ngày, thiếu mô tả hoặc số tiền 0
+ * bị bỏ qua. Dòng tổng và tiêu đề không có ngày nên tự rơi ra. Ngày mới nhất trước.
  */
-export function findDuplicates(sheets: MonthSheet[]): DuplicateGroup[] {
+export function groupRows(sheets: MonthSheet[]): DuplicateGroup[] {
   const groups = new Map<string, DuplicateGroup>();
   for (const { name, data } of sheets) {
     const off = colOffset(data.address);
@@ -64,9 +65,30 @@ export function findDuplicates(sheets: MonthSheet[]): DuplicateGroup[] {
       });
     }
   }
-  return [...groups.values()]
-    .filter((g) => g.rows.length > 1)
-    .sort((a, b) => b.serial - a.serial);
+  return [...groups.values()].sort((a, b) => b.serial - a.serial);
+}
+
+/** Nghi trùng y hệt: nhóm có từ hai dòng. */
+export const exactDuplicates = (groups: DuplicateGroup[]): DuplicateGroup[] =>
+  groups.filter((g) => g.rows.length > 1);
+
+/** Hai nhóm cùng ngày, cùng số tiền nhưng khác mô tả: có thể là một khoản ghi hai kiểu. */
+export type Pair = [DuplicateGroup, DuplicateGroup];
+
+/**
+ * Mọi cặp cần hỏi AI. Cặp mà cả hai mô tả đều đã có trong `previous` (bản sao lưu trước) thì
+ * đã được hỏi lần đó rồi, bỏ qua.
+ */
+export function pairsToCompare(groups: DuplicateGroup[], previous: DuplicateGroup[]): Pair[] {
+  const before = new Set(previous.map((g) => g.key));
+  const pairs: Pair[] = [];
+  groups.forEach((a, i) => {
+    for (const b of groups.slice(i + 1)) {
+      if (a.serial !== b.serial || a.amount !== b.amount) continue;
+      if (!(before.has(a.key) && before.has(b.key))) pairs.push([a, b]);
+    }
+  });
+  return pairs;
 }
 
 /** Tách nhóm chưa từng báo khỏi nhóm đã có, với ít nhất ngần ấy dòng, trong bản sao lưu trước. */
