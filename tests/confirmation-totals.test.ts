@@ -62,7 +62,10 @@ function fakeDb(opts: FakeDbOpts = {}) {
         payload_json: JSON.stringify(opts.pending.payload),
       };
     }
-    if (sql.includes('FROM last_write')) return lastWrite;
+    if (sql.startsWith('SELECT id FROM outbox')) {
+      return (opts.outbox ?? []).find((o) => o.id === args[0]) ?? null;
+    }
+    if (sql.startsWith('SELECT') && sql.includes('FROM last_write')) return lastWrite;
     return null;
   };
   // Cột `last_write` ghi theo đúng thứ tự bind của setLastWrite: chat, sheet, table, row, values, created.

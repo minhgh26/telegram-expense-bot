@@ -148,11 +148,12 @@ describe('ALLOWED_CHAT_ID nhiều tài khoản', () => {
     stubNetwork();
     const { db, queries } = fakeDb();
     const lastWriteOf = (chat: number) =>
-      queries.filter((q) => q.sql.includes('last_write') && q.args[0] === chat);
+      queries.filter((q) => / last_write/.test(q.sql) && !q.sql.includes('outbox') && q.args[0] === chat);
 
-    // Đối chứng: 111 có khoản ghi → /undo của 111 lấy và xoá đúng dòng đó.
+    // Đối chứng: 111 có khoản ghi → /undo của 111 lấy đúng dòng đó, rồi trả lại vì mạng giả
+    // không đọc được bảng.
     await post(envWith('111,222', db), message(111, '/undo'));
-    expect(lastWriteOf(111).map((q) => q.sql.split(' ')[0])).toEqual(['SELECT', 'DELETE']);
+    expect(lastWriteOf(111).map((q) => q.sql.split(' ')[0])).toEqual(['SELECT', 'DELETE', 'INSERT']);
 
     // 222 không có khoản ghi nào: nhận "không còn gì", không xoá gì của ai.
     const calls = stubNetwork();
@@ -161,7 +162,7 @@ describe('ALLOWED_CHAT_ID nhiều tài khoản', () => {
 
     expect(calls).toHaveLength(1);
     expect(calls[0]?.body).toMatchObject({ chat_id: 222, text: 'Không còn gì để hoàn tác.' });
-    expect(queries.some((q) => q.sql.startsWith('DELETE') && q.sql.includes('last_write'))).toBe(false);
+    expect(queries.some((q) => q.sql.startsWith('DELETE FROM last_write'))).toBe(false);
     expect(lastWriteOf(111)).toHaveLength(0);
   });
 

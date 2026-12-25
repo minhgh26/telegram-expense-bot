@@ -6,6 +6,7 @@ import { handleMonth, handleToday } from './handlers/query';
 import { handleReauth } from './handlers/reauth';
 import { handleUndo } from './handlers/undo';
 import { type ExactEntry, writeOrQueue } from './handlers/write';
+import { handleYear } from './handlers/year';
 import { parseMessage } from './parse/message';
 import { loadNote } from './note';
 import { sendMessage } from './telegram/api';
@@ -44,6 +45,8 @@ export async function handleUpdate(
   if (thang) { await handleMonth(env, chatId, thang[1] ?? ''); return; }
   const bieudo = /^\/bieudo(?:@\w+)?(?:\s+(.*))?$/is.exec(text);
   if (bieudo) { await handleChart(env, chatId, bieudo[1] ?? ''); return; }
+  const nam = /^\/nam(?:@\w+)?(?:\s+(.*))?$/is.exec(text);
+  if (nam) { await handleYear(env, chatId, nam[1] ?? ''); return; }
   // Đặt trên loadNote: /reauth phải chạy được đúng lúc bot không còn quyền đọc.
   if (/^\/reauth\b/i.test(text)) { await handleReauth(env, chatId, origin); return; }
 
@@ -56,7 +59,7 @@ export async function handleUpdate(
     return;
   }
 
-  const { entry } = parsed;
+  const entry = note.unavailable ? { ...parsed.entry, unexpanded: true } : parsed.entry;
 
   if (entry.amount.kind === 'ambiguous') {
     await askAmount(env, chatId, entry, entry.amount.low, entry.amount.high);

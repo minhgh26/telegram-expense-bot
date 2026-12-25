@@ -12,6 +12,7 @@ import { type VNDate, vnToday } from '../parse/date';
 import { sameMonth } from '../parse/month';
 import { sendMessage, sendPhoto } from '../telegram/api';
 import { esc, formatVND, monthName } from '../telegram/format';
+import { failureText } from './failure';
 
 /** Chỉ đọc bảng tổng hợp, không đọc các khoản: xem cả năm phải đọc tới 12 sheet. */
 const SUMMARY_RANGE = 'M1:O200';
@@ -21,10 +22,8 @@ const readMonth = async (env: Env, y: number, m: number) =>
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-const readErrorText = (reason: unknown, what: string) =>
-  reason instanceof AuthExpiredError
-    ? '🔑 Hết hiệu lực xác thực, chưa đọc được file. Gửi /reauth để cấp quyền lại.'
-    : `⚠️ Chưa đọc được ${what} trong file Excel. Bạn thử lại sau ít phút.`;
+const cannotRead = (err: unknown, what: string) =>
+  failureText(err, `chưa đọc được ${what}`, '/bieudo');
 
 /** `/bieudo [tháng | nam | năm]`: ảnh chi theo nhóm của một tháng, hoặc theo tháng của một năm. */
 export async function handleChart(env: Env, chatId: number, args: string): Promise<void> {
@@ -63,7 +62,7 @@ async function buildMonth(
     summary = await readMonth(env, month.y, month.m);
   } catch (err) {
     console.error('doc sheet ve bieu do that bai:', err);
-    return readErrorText(err, name);
+    return cannotRead(err, name);
   }
   const rows = summary.spend.filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
   if (!rows.length) return `${capitalize(name)} chưa có khoản chi nào để vẽ.`;
@@ -89,7 +88,7 @@ async function buildYear(env: Env, year: number, today: VNDate): Promise<Built> 
   // vừa hết hạn thì nhiều lượt cùng đổi một refresh token, mà mỗi token chỉ đổi được một lần.
   const first = (await Promise.allSettled([readMonth(env, year, last)]))[0];
   if (first.status === 'rejected' && first.reason instanceof AuthExpiredError) {
-    return readErrorText(first.reason, `năm ${year}`);
+    return cannotRead(first.reason, `năm ${year}`);
   }
   const rest = await Promise.allSettled(
     Array.from({ length: last - 1 }, (_, i) => readMonth(env, year, i + 1)),
@@ -100,7 +99,7 @@ async function buildYear(env: Env, year: number, today: VNDate): Promise<Built> 
     return null;
   });
   const failed = totals.flatMap((t, i) => (t === null ? [i + 1] : []));
-  if (failed.length === last) return readErrorText(first.status === 'rejected' ? first.reason : null, `năm ${year}`);
+  if (failed.length === last) return cannotRead(first.status === 'rejected' ? first.reason : null, `năm ${year}`);
 
   const spent = totals.flatMap((t, i) => (t !== null && t > 0 ? [{ m: i + 1, total: t }] : []));
   if (!spent.length) return `Năm ${year} chưa có khoản chi nào để vẽ.`;

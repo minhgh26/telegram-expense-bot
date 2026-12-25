@@ -139,7 +139,7 @@ describe('/bieudo — một tháng theo nhóm', () => {
 
   it('không đọc được file thì nói rõ', async () => {
     const { replies } = await ask('/bieudo', {});
-    expect(replies[0]!.text).toContain('Chưa đọc được tháng 3');
+    expect(replies[0]!.text).toContain('chưa đọc được tháng 3');
   });
 
   it('Telegram không nhận ảnh thì vẫn trả số bằng chữ', async () => {

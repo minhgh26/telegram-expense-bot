@@ -1,6 +1,5 @@
 import { sheetName } from '../config';
 import type { Env } from '../env';
-import { AuthExpiredError } from '../graph/auth';
 import { spendingUntil, summarizeMonth } from '../graph/month';
 import {
   SPEND_BLOCKS, type SheetData, cellAt, colOffset, num, text,
@@ -11,8 +10,9 @@ import { toExcelSerial, vnToday } from '../parse/date';
 import { type VNMonth, parseMonthQuery, sameMonth } from '../parse/month';
 import { sendMessage } from '../telegram/api';
 import {
-  alignedRows, comparisonText, formatVND, monthName, monthText,
+  alignedRows, comparisonText, esc, formatVND, monthName, monthText,
 } from '../telegram/format';
+import { failureText } from './failure';
 
 export async function handleToday(env: Env, chatId: number): Promise<void> {
   const today = vnToday(Date.now());
@@ -22,7 +22,14 @@ export async function handleToday(env: Env, chatId: number): Promise<void> {
   }
   const serial = toExcelSerial(today);
 
-  const cur = await readSheet(env, today.y, sheetName(today.m));
+  let cur: SheetData;
+  try {
+    cur = await readSheet(env, today.y, sheetName(today.m));
+  } catch (err) {
+    console.error('doc sheet hom nay that bai:', err);
+    await sendMessage(env, chatId, failureText(err, 'chưa xem được chi tiêu hôm nay', '/today'));
+    return;
+  }
 
   const items: [string, string][] = [];
   let total = 0;
@@ -42,7 +49,7 @@ export async function handleToday(env: Env, chatId: number): Promise<void> {
   const dm = `${String(today.d).padStart(2, '0')}/${String(today.m).padStart(2, '0')}`;
   await sendMessage(
     env, chatId,
-    `<b>Hôm nay ${dm}</b>\n<pre>${alignedRows(items)}</pre>\n<b>Tổng: ${formatVND(total)}</b>`,
+    `<b>Hôm nay ${dm}</b>\n<pre>${esc(alignedRows(items))}</pre>\n<b>Tổng: ${formatVND(total)}</b>`,
   );
 }
 
@@ -72,9 +79,7 @@ export async function handleMonth(env: Env, chatId: number, args: string): Promi
     console.error('doc sheet thang that bai:', current.reason);
     await sendMessage(
       env, chatId,
-      current.reason instanceof AuthExpiredError
-        ? '🔑 Hết hiệu lực xác thực, chưa đọc được file. Gửi /reauth để cấp quyền lại.'
-        : `⚠️ Chưa đọc được ${monthName(month, today.y)} trong file Excel. Bạn thử lại sau ít phút.`,
+      failureText(current.reason, `chưa đọc được ${monthName(month, today.y)}`, '/thang'),
     );
     return;
   }

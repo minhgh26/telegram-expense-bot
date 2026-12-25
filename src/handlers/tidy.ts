@@ -13,7 +13,6 @@ async function readSortedRows(env: Env, year: number, table: string): Promise<un
   for (let attempt = 0; attempt < 2; attempt++) {
     if (attempt > 0) await new Promise((r) => setTimeout(r, STALE_READ_RETRY_MS));
     const rows = await readTableRows(env, year, table);
-    if (!rows) throw new Error('không đọc được các dòng của bảng sau khi sắp');
     if (isSortedByDate(rows)) return rows;
   }
   throw new Error('bản đọc sau khi sắp vẫn là thứ tự cũ');

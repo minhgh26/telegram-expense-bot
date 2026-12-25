@@ -1,9 +1,9 @@
-import { getToken, putPendingAuth, saveToken } from '../db';
+import { countOutbox, getToken, putPendingAuth, saveToken } from '../db';
 import type { Env } from '../env';
 import { exchangeRefreshToken } from '../graph/auth';
 import { OAUTH_CALLBACK_PATH, buildAuthorizeUrl, generatePkce, generateState } from '../graph/pkce';
 import { sendMessage } from '../telegram/api';
-import { reauthDone, reauthPrompt, reauthUnusable } from '../telegram/format';
+import { reauthDone, reauthPending, reauthPrompt, reauthUnusable } from '../telegram/format';
 
 /** Đủ rộng cho một người bấm link và đăng nhập, không cần bấm gấp. */
 const PENDING_TTL_MS = 15 * 60_000;
@@ -69,4 +69,9 @@ export async function adoptChainIfUsable(env: Env, chatId: number, refreshToken:
     expiresAt: probe.expiresAt,
   });
   await sendMessage(env, chatId, reauthDone(probe.refreshToken));
+
+  // Chỉ báo, KHÔNG ghi luôn ở đây: cron có thể đang ghi cùng những khoản đó (thành hai dòng
+  // trùng), và trình duyệt đóng tab là lượt chạy này bị cắt giữa chừng.
+  const waiting = await countOutbox(env.DB);
+  if (waiting > 0) await sendMessage(env, chatId, reauthPending(waiting));
 }

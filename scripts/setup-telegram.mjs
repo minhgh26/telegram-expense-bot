@@ -74,6 +74,7 @@ const commands = [
   ['today', 'Xem chi tiêu hôm nay'],
   ['thang', 'Xem một tháng, so với tháng trước (vd. /thang 11)'],
   ['bieudo', 'Ảnh biểu đồ chi tiêu (vd. /bieudo 11, /bieudo nam)'],
+  ['nam', 'Tổng kết năm (vd. /nam 2026)'],
   ['reauth', 'Cấp quyền lại OneDrive'],
   ['help', 'Hướng dẫn cú pháp'],
 ].map(([command, description]) => ({ command, description }));
