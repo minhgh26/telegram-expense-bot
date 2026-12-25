@@ -1,7 +1,7 @@
 import type { Env } from './env';
 import { hasWorkbook } from './graph/workbook-year';
 import { askAmount, resolveAmount } from './handlers/ambiguous';
-import { handleDue } from './handlers/due';
+import { handleDue, handlePaidButton } from './handlers/due';
 import { handleMonth, handleToday } from './handlers/query';
 import { handleReauth } from './handlers/reauth';
 import { handleUndo } from './handlers/undo';
@@ -25,6 +25,11 @@ export async function handleUpdate(
   const cb = update.callback_query;
   if (cb?.data?.startsWith('a:') && cb.message) {
     await resolveAmount(env, cb.id, cb.message.chat.id, cb.data);
+    return;
+  }
+
+  if (cb?.data?.startsWith('han:') && cb.message) {
+    await handlePaidButton(env, cb.id, cb.message.chat.id, cb.data);
     return;
   }
 

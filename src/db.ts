@@ -155,8 +155,15 @@ export async function clearPendingAuth(db: D1Database): Promise<void> {
   await db.prepare('DELETE FROM pending_auth WHERE id = 1').run();
 }
 
-/** Ngày chốt và hạn trả của một nguồn trả sau. `chatId` là tài khoản đã đặt — tin nhắc gửi về đó. */
-export interface PayDue { source: DeferredSource; cutoffDay: number; dueDay: number; chatId: number }
+/** Hạn trả: một ngày cố định trong tháng, hoặc số ngày miễn lãi tối đa ngân hàng công bố. */
+export type DueRule = { dueDay: number } | { freeDays: number };
+
+/** Lịch trả của một nguồn trả sau. `chatId` là tài khoản đã đặt — tin nhắc gửi về đó. */
+export interface PayDue {
+  source: DeferredSource; cutoffDay: number; rule: DueRule; chatId: number;
+  /** Khoản có ngày đến hết serial này coi như đã trả */
+  paidThrough: number;
+}
 
 /**
  * Tự tạo bảng thay vì chờ chạy migration: deploy từ cloud không có quyền D1.
@@ -165,37 +172,54 @@ export interface PayDue { source: DeferredSource; cutoffDay: number; dueDay: num
 async function ensurePayDue(db: D1Database): Promise<void> {
   await db.prepare(
     `CREATE TABLE IF NOT EXISTS pay_due (
-       source TEXT PRIMARY KEY, cutoff_day INTEGER NOT NULL, due_day INTEGER NOT NULL,
-       chat_id INTEGER NOT NULL, reminded_for INTEGER)`,
+       source TEXT PRIMARY KEY, cutoff_day INTEGER NOT NULL, due_day INTEGER, free_days INTEGER,
+       chat_id INTEGER NOT NULL, paid_through INTEGER NOT NULL,
+       reminded_for INTEGER, month_reminded_for INTEGER)`,
   ).run();
 }
 
-export async function listPayDue(db: D1Database): Promise<(PayDue & { remindedFor: number | null })[]> {
+export async function listPayDue(db: D1Database): Promise<
+(PayDue & { remindedFor: number | null; monthRemindedFor: number | null })[]> {
   await ensurePayDue(db);
   const { results } = await db.prepare(
-    'SELECT source, cutoff_day, due_day, chat_id, reminded_for FROM pay_due',
+    `SELECT source, cutoff_day, due_day, free_days, chat_id, paid_through, reminded_for,
+       month_reminded_for FROM pay_due`,
   ).all<{
-    source: string; cutoff_day: number; due_day: number; chat_id: number; reminded_for: number | null;
+    source: string; cutoff_day: number; due_day: number | null; free_days: number | null;
+    chat_id: number; paid_through: number; reminded_for: number | null;
+    month_reminded_for: number | null;
   }>();
   return (Object.keys(DEFERRED_SOURCES) as DeferredSource[]).flatMap((source) =>
     results.filter((r) => r.source === source).map((r) => ({
-      source, cutoffDay: r.cutoff_day, dueDay: r.due_day, chatId: r.chat_id,
-      remindedFor: r.reminded_for,
+      source, cutoffDay: r.cutoff_day, chatId: r.chat_id, paidThrough: r.paid_through,
+      rule: r.due_day === null ? { freeDays: r.free_days! } : { dueDay: r.due_day },
+      remindedFor: r.reminded_for, monthRemindedFor: r.month_reminded_for,
     })));
 }
 
+/** Đặt lại lịch của nguồn đã có thì giữ nguyên mốc đã trả; `paidThrough` chỉ dùng cho nguồn mới. */
 export async function savePayDue(db: D1Database, p: PayDue): Promise<void> {
   await ensurePayDue(db);
   await db.prepare(
-    `INSERT INTO pay_due (source, cutoff_day, due_day, chat_id) VALUES (?, ?, ?, ?)
+    `INSERT INTO pay_due (source, cutoff_day, due_day, free_days, chat_id, paid_through)
+     VALUES (?, ?, ?, ?, ?, ?)
      ON CONFLICT(source) DO UPDATE SET cutoff_day = excluded.cutoff_day,
-       due_day = excluded.due_day, chat_id = excluded.chat_id`,
-  ).bind(p.source, p.cutoffDay, p.dueDay, p.chatId).run();
+       due_day = excluded.due_day, free_days = excluded.free_days, chat_id = excluded.chat_id`,
+  ).bind(
+    p.source, p.cutoffDay, 'dueDay' in p.rule ? p.rule.dueDay : null,
+    'freeDays' in p.rule ? p.rule.freeDays : null, p.chatId, p.paidThrough,
+  ).run();
 }
 
 export async function deletePayDue(db: D1Database, source: DeferredSource): Promise<void> {
   await ensurePayDue(db);
   await db.prepare('DELETE FROM pay_due WHERE source = ?').bind(source).run();
+}
+
+export async function setPaidThrough(
+  db: D1Database, source: DeferredSource, serial: number,
+): Promise<void> {
+  await db.prepare('UPDATE pay_due SET paid_through = ? WHERE source = ?').bind(serial, source).run();
 }
 
 /**
@@ -214,4 +238,16 @@ export async function claimReminder(
 /** Gửi hỏng: bỏ dấu để lượt cron sau nhắc lại. */
 export async function releaseReminder(db: D1Database, source: DeferredSource): Promise<void> {
   await db.prepare('UPDATE pay_due SET reminded_for = NULL WHERE source = ?').bind(source).run();
+}
+
+/** Như `claimReminder`, cho tin nhắc gộp cuối tháng của mọi nguồn. */
+export async function claimMonthReminder(db: D1Database, serial: number): Promise<boolean> {
+  const r = await db.prepare(
+    'UPDATE pay_due SET month_reminded_for = ? WHERE month_reminded_for IS NOT ?',
+  ).bind(serial, serial).run();
+  return r.meta.changes > 0;
+}
+
+export async function releaseMonthReminder(db: D1Database): Promise<void> {
+  await db.prepare('UPDATE pay_due SET month_reminded_for = NULL').run();
 }

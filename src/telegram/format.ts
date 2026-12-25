@@ -151,6 +151,7 @@ export function helpText(note: NoteConfig): string {
     '',
     '<b>Nhắc trả thẻ và ví</b>',
     '<code>/han</code> số cần trả · <code>/han hsbc 7 22</code> chốt ngày 7, hạn trả ngày 22 · '
+    + '<code>/han hsbc 7 55 ngày</code> chốt ngày 7, miễn lãi 55 ngày · '
     + '<code>/han hsbc tat</code> thôi nhắc',
     '',
     `<b>Mã viết tắt</b>\n${esc(codes || '(chưa có)')}`,

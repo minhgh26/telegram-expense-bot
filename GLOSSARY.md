@@ -80,12 +80,16 @@ nghỉ hưu của thẻ HSBC; mọi tiền tố `[cc]` trong file được đổ
 
 **Kỳ sao kê**:
 Khoảng ngày từ sau ngày chốt trước đến hết ngày chốt này của một nguồn trả sau. Khoản tiêu đúng
-ngày chốt thuộc kỳ đó. Kỳ chỉ dùng để tính **số cần trả**, không đổi tháng của khoản.
+ngày chốt thuộc kỳ đó. Kỳ chỉ dùng để tính phần đến hạn của **số chưa trả**, không đổi tháng của khoản.
 
-**Số cần trả**:
-Tổng các khoản mang nhãn một nguồn trong một kỳ sao kê. Cộng từ khoản đã ghi nên có thể lệch
-số trên sao kê thật (phí, lãi, khoản quên ghi).
-_Tránh_: "dư nợ" — bot không biết đã trả bao nhiêu.
+**Số chưa trả**:
+Tổng các khoản mang nhãn một nguồn có ngày sau **mốc đã trả**, kể cả phần chưa chốt sao kê. Cộng
+từ khoản đã ghi nên có thể lệch số thật (phí, lãi, khoản quên ghi).
+_Tránh_: "dư nợ".
+
+**Mốc đã trả**:
+Ngày mà mọi khoản của một nguồn đến hết ngày đó coi như đã trả. Chỉ đổi khi người dùng bấm nút;
+bot không thấy được tiền rời tài khoản.
 
 **Trả ngay**:
 Phần tổng chi không thuộc nguồn trả sau nào: tổng chi trừ tổng của bốn nguồn.

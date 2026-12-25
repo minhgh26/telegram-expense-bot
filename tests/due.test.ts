@@ -1,6 +1,7 @@
 // @ts-expect-error dự án không cài @types/node; vitest chạy trên Node nên có sẵn module này
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DueRule } from '../src/db';
 import type { Env } from '../src/env';
 import worker from '../src/index';
 import { fromExcelSerial, toExcelSerial } from '../src/parse/date';
@@ -26,6 +27,8 @@ const SHEETS: Record<string, Item[]> = {
     ['[hsbc] đúng ngày chốt', [2026, 12, 7], 30_000],
     ['[hsbc] kỳ sau', [2026, 12, 8], 400_000],
     ['[hsbc] thiếu ngày', null, 9_000],
+    ['[vpb] xăng', [2026, 12, 24], 70_000],
+    ['[vpb] ngày cuối năm', [2026, 12, 31], 8_000],
   ],
   'FILE27 Tháng 1': [['[hsbc] tết', [2027, 1, 5], 100_000]],
 };
@@ -42,12 +45,16 @@ function setup() {
     all: async () => ({ results: sqlite.prepare(sql).all(...args) }),
   });
   const state = { graphDown: false, telegramDown: false, reads: 0 };
-  const sent: { chat: number; text: string }[] = [];
+  const sent: { chat: number; text: string; button?: string }[] = [];
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
     if (url.includes('api.telegram.org')) {
       if (state.telegramDown) return new Response('lỗi', { status: 502 });
       const body = JSON.parse(init.body as string);
-      sent.push({ chat: body.chat_id, text: body.text });
+      if (!url.endsWith('/sendMessage')) return Response.json({});
+      sent.push({
+        chat: body.chat_id, text: body.text,
+        button: body.reply_markup?.inline_keyboard[0][0].callback_data,
+      });
       return Response.json({});
     }
     state.reads += 1;
@@ -61,16 +68,24 @@ function setup() {
     MS_CLIENT_ID: 'C', TELEGRAM_BOT_TOKEN: 'B', TELEGRAM_SECRET: 'S', ALLOWED_CHAT_ID: '1,2',
     DRIVE_ITEM_ID: 'FILE26', DRIVE_ITEM_ID_2027: 'FILE27',
   } as Env;
+  const post = async (update: unknown) => {
+    sent.length = 0;
+    await worker.fetch(new Request('https://w.example/', {
+      method: 'POST', headers: { 'x-telegram-bot-api-secret-token': 'S' },
+      body: JSON.stringify(update),
+    }), env);
+  };
   return {
     state, sent,
     say: async (text: string, from = 1) => {
-      sent.length = 0;
-      await worker.fetch(new Request('https://w.example/', {
-        method: 'POST', headers: { 'x-telegram-bot-api-secret-token': 'S' },
-        body: JSON.stringify({ message: { chat: { id: from }, from: { id: from }, text, date: 0 } }),
-      }), env);
+      await post({ message: { chat: { id: from }, from: { id: from }, text, date: 0 } });
       expect(sent).toHaveLength(1);
-      return sent.pop()!.text;
+      return sent[0]!.text;
+    },
+    /** Bấm nút dưới tin vừa nhận */
+    press: async (data = sent[0]!.button!) => {
+      await post({ callback_query: { id: 'q', from: { id: 1 }, data, message: { chat: { id: 1 } } } });
+      return sent[0]?.text;
     },
     cron: async () => {
       sent.length = 0;
@@ -82,130 +97,186 @@ function setup() {
 
 /** Giờ VN */
 const at = (y: number, m: number, d: number, h = 9) => vi.setSystemTime(Date.UTC(y, m - 1, d, h - 7));
-beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); at(2026, 12, 10); });
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); at(2026, 12, 25); });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+const ALL = '/han hsbc 7 55 ngày\nvpb 26 45 ngày\nspl 24 10\nzlp 28 4';
 
 describe('/han', () => {
   it('chưa đặt gì → chỉ cách đặt', async () =>
     expect(await setup().say('/han')).toContain('/han hsbc 7 22'));
 
-  it('đặt ngày → lưu, trả lời hạn tới và số cần trả của đúng kỳ', async () => {
+  it('nguồn mới: coi như đã trả hết tháng trước, chỉ cộng khoản tháng này', async () => {
     const bot = setup();
     const reply = [
-      '💳 <b>Thẻ HSBC</b> · chốt 7, hạn 22',
-      'Hạn tới: 22/12 (còn 12 ngày)',
-      'Cần trả: <b>230.000đ</b> (kỳ 08/11–07/12)',
+      '💳 <b>Thẻ HSBC</b> · chốt 7, miễn lãi 55 ngày',
+      'Chưa trả: <b>430.000đ</b> (từ 01/12)',
+      'Hạn tới 01/01 (còn 7 ngày): 30.000đ, kỳ 08/11–07/12',
       'Chưa tính 9.000đ của các khoản thiếu ngày.',
     ].join('\n');
-    expect(await bot.say('/han hsbc 7 22')).toBe(`✅ Đã lưu.\n\n${reply}`);
+    expect(await bot.say('/han hsbc 7 55 ngày')).toBe(`✅ Đã lưu.\n\n${reply}`);
     expect(await bot.say('/han')).toBe(reply);
   });
 
-  it('nhiều dòng một tin, sửa lại, rồi tắt', async () => {
+  it('bốn nguồn một tin: đúng hạn từng nguồn và tổng', async () => {
+    const reply = await setup().say(ALL);
+    expect(reply).toContain('Hạn tới 01/01');
+    expect(reply).toContain('Hạn tới 10/01 (còn 16 ngày): 70.000đ, kỳ 27/11–26/12, chưa chốt');
+    expect(reply).toContain('chốt 24, hạn 10');
+    expect(reply).toContain('Hạn tới 04/01');
+    expect(reply).toContain('Tổng chưa trả: 500.000đ');
+  });
+
+  it('sửa lịch rồi tắt', async () => {
     const bot = setup();
-    const both = await bot.say('/han hsbc 7 22\nvpb 26 10');
-    expect(both).toContain('Thẻ HSBC');
-    expect(both).toContain('chốt 26, hạn 10');
+    await bot.say(ALL);
     expect(await bot.say('/han vpb 25 9')).toContain('chốt 25, hạn 9');
     expect(await bot.say('/han hsbc tắt')).not.toContain('HSBC');
   });
 
-  it.each(['/han hsbc', '/han hsbc 7', '/han hsbc 0 22', '/han hsbc 7 32', '/han acb 7 22',
-    '/han vpb 1 2\nhsbc 7'])('%s → báo lỗi, không lưu gì', async (text) => {
-    const bot = setup();
-    expect(await bot.say(text)).toContain('chưa đổi gì');
-    expect(await bot.say('/han')).toContain('Chưa đặt hạn trả');
-  });
+  it.each(['/han hsbc', '/han hsbc 7', '/han hsbc 0 22', '/han hsbc 7 32', '/han hsbc 7 20 ngày',
+    '/han hsbc 7 75 ngày', '/han acb 7 22', '/han vpb 1 2\nhsbc 7'])(
+    '%s → báo lỗi, không lưu gì', async (text) => {
+      const bot = setup();
+      expect(await bot.say(text)).toContain('chưa đổi gì');
+      expect(await bot.say('/han')).toContain('Chưa đặt hạn trả');
+    });
 
   it('OneDrive lỗi → vẫn lưu và nói rõ thiếu số tiền', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const bot = setup();
     bot.state.graphDown = true;
-    const reply = await bot.say('/han hsbc 7 22');
+    const reply = await bot.say(ALL);
     expect(reply).toContain('✅ Đã lưu');
     expect(reply).toContain('Chưa đọc được file Excel');
-    expect(reply).not.toContain('Cần trả');
+    expect(reply).not.toContain('Chưa trả');
   });
 });
 
-describe('nhắc trước hạn', () => {
-  it('đúng một tin, từ 9 giờ sáng trước hạn 3 ngày, về tài khoản đã đặt', async () => {
+describe('tin gộp cuối tháng', () => {
+  it('đúng một tin lúc 9 giờ ngày cuối tháng, gồm phần chưa chốt, về tài khoản đã đặt', async () => {
     const bot = setup();
-    await bot.say('/han hsbc 7 22', 2);
-    at(2026, 12, 18, 23); expect(await bot.cron()).toEqual([]);
-    at(2026, 12, 19, 8); expect(await bot.cron()).toEqual([]);
-    at(2026, 12, 19, 9);
+    await bot.say(ALL, 2);
+    // HSBC hạn 1/1 đã trong khoảng 3 ngày, nhưng để tin gộp nhắc.
+    at(2026, 12, 29); expect(await bot.cron()).toEqual([]);
+    at(2026, 12, 31, 8); expect(await bot.cron()).toEqual([]);
+    at(2026, 12, 31, 9);
     expect(await bot.cron()).toEqual([[
-      '🔔 Sắp đến hạn trả', '💳 <b>Thẻ HSBC</b>', 'Hạn trả: <b>22/12</b> (còn 3 ngày)',
-      'Cần trả: <b>230.000đ</b>', 'Kỳ 08/11–07/12, 2 khoản.',
-      'Chưa tính 9.000đ của các khoản thiếu ngày.', '',
+      '🔔 <b>Cuối tháng, trả thẻ và ví</b>', 'Các khoản chưa trả, đến hết 30/12:',
+      '<pre>Thẻ HSBC            430.000đ',
+      'Thẻ VPBank           70.000đ',
+      'SPayLater                 0đ',
+      'Ví trả sau ZaloPay        0đ',
+      'Tổng                500.000đ</pre>',
+      'Chưa tính 9.000đ của các khoản thiếu ngày.',
       'Số này cộng từ các khoản đã ghi, chưa gồm phí và lãi. Đối chiếu với app trước khi trả.',
     ].join('\n')]);
     expect(bot.sent[0]!.chat).toBe(2);
     expect(await bot.cron()).toEqual([]);
-    at(2026, 12, 22); expect(await bot.cron()).toEqual([]);
   });
 
-  it('kỳ sau được nhắc tiếp, cộng qua hai file năm', async () => {
+  it('bấm Đã trả hết → không nhắc hạn nữa; khoản ngày 31 dồn sang tháng sau', async () => {
     const bot = setup();
-    await bot.say('/han hsbc 7 22');
-    at(2026, 12, 19); await bot.cron();
-    at(2027, 1, 19);
-    expect((await bot.cron())[0]).toContain('Cần trả: <b>500.000đ</b>');
+    await bot.say(ALL);
+    at(2026, 12, 31); await bot.cron();
+    expect(await bot.press()).toContain('đã trả hết các khoản đến 30/12');
+    for (const d of [1, 2, 3, 4, 7, 8, 9, 10]) { at(2027, 1, d); expect(await bot.cron()).toEqual([]); }
+    at(2027, 1, 31);
+    // vpb 31/12 (8.000) + hsbc 5/1 (100.000)
+    expect((await bot.cron())[0]).toMatch(/Tổng +108\.000đ/);
   });
 
-  it('kỳ không có khoản nào → không nhắn, không đọc lại file', async () => {
+  it('không bấm gì → vẫn nhắc trước hạn của từng nguồn còn nợ', async () => {
     const bot = setup();
-    await bot.say('/han spl 7 22');
-    at(2026, 12, 19);
-    expect(await bot.cron()).toEqual([]);
-    const { reads } = bot.state;
-    await bot.cron();
-    expect(bot.state.reads).toBe(reads);
+    await bot.say(ALL);
+    at(2026, 12, 31); await bot.cron();
+    at(2027, 1, 1);
+    const [text] = await bot.cron();
+    expect(text).toContain('Hạn trả: <b>01/01</b> (hôm nay)');
+    expect(text).toContain('Cần trả: <b>30.000đ</b>');
+    expect(await bot.press()).toContain('Thẻ HSBC: đã trả hết các khoản đến 07/12');
+    at(2027, 1, 7);
+    expect(await bot.cron()).toEqual([expect.stringContaining('Cần trả: <b>70.000đ</b>')]);
+  });
+
+  it('bấm nhầm thì hoàn lại được; bấm lại nút cũ không kéo lùi mốc', async () => {
+    const bot = setup();
+    await bot.say(ALL);
+    at(2026, 12, 31); await bot.cron();
+    const paid = bot.sent[0]!.button!;
+    await bot.press();
+    expect(await bot.press()).toContain('chưa trả từ 01/12');
+    expect(await bot.say('/han')).toContain('Tổng chưa trả: 508.000đ');
+    await bot.press(paid);
+    await bot.press('han:paid:46000');
+    expect(await bot.say('/han')).toContain('(từ 31/12)');
   });
 
   it('OneDrive lỗi → thử lại; tới 12 giờ vẫn lỗi thì nhắc không kèm số tiền', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const bot = setup();
-    await bot.say('/han hsbc 7 22');
+    await bot.say(ALL);
     bot.state.graphDown = true;
-    at(2026, 12, 19, 9); expect(await bot.cron()).toEqual([]);
-    at(2026, 12, 19, 12);
-    const [text] = await bot.cron();
-    expect(text).toContain('Chưa đọc được file Excel');
+    at(2026, 12, 31, 9); expect(await bot.cron()).toEqual([]);
+    at(2026, 12, 31, 12);
+    expect(await bot.cron()).toEqual([expect.stringContaining('Chưa đọc được file Excel')]);
     expect(await bot.cron()).toEqual([]);
   });
 
   it('Telegram lỗi → lượt sau nhắc lại', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const bot = setup();
-    await bot.say('/han hsbc 7 22');
-    at(2026, 12, 19);
+    await bot.say(ALL);
+    at(2026, 12, 31);
     bot.state.telegramDown = true;
     expect(await bot.cron()).toEqual([]);
     bot.state.telegramDown = false;
     expect(await bot.cron()).toHaveLength(1);
   });
 
+  it('không nợ gì → không nhắn, không đọc lại file', async () => {
+    const bot = setup();
+    await bot.say('/han spl 24 10');
+    at(2026, 12, 31);
+    expect(await bot.cron()).toEqual([]);
+    const { reads } = bot.state;
+    await bot.cron();
+    expect(bot.state.reads).toBe(reads);
+  });
+});
+
+describe('nhắc trước hạn khi hạn nằm giữa tháng', () => {
+  it('đúng một tin trước hạn 3 ngày', async () => {
+    const bot = setup();
+    at(2026, 12, 10); await bot.say('/han hsbc 7 22');
+    at(2026, 12, 18, 23); expect(await bot.cron()).toEqual([]);
+    at(2026, 12, 19); expect(await bot.cron()).toEqual([expect.stringContaining('(còn 3 ngày)')]);
+    expect(await bot.cron()).toEqual([]);
+  });
   it('chốt sát hạn: đợi qua ngày chốt rồi mới nhắc', async () => {
     const bot = setup();
-    await bot.say('/han hsbc 20 22');
+    at(2026, 12, 10); await bot.say('/han hsbc 20 22');
     at(2026, 12, 20); expect(await bot.cron()).toEqual([]);
     at(2026, 12, 21); expect(await bot.cron()).toHaveLength(1);
   });
 });
 
 describe('kỳ sao kê', () => {
-  const show = (cutoff: number, due: number, y: number, m: number, d: number) => {
-    const s = nextStatement(cutoff, due, { y, m, d });
+  const show = (cutoff: number, rule: DueRule, y: number, m: number, d: number) => {
+    const s = nextStatement(cutoff, rule, { y, m, d });
     return [s.first, s.last, s.due].map((n) => Object.values(fromExcelSerial(n)).join('-'));
   };
-  it('hạn trả nằm ở tháng sau ngày chốt, qua năm mới', () =>
-    expect(show(26, 10, 2026, 12, 25)).toEqual(['2026-11-27', '2026-12-26', '2027-1-10']));
+  it('hạn trả cố định nằm ở tháng sau ngày chốt, qua năm mới', () =>
+    expect(show(24, { dueDay: 10 }, 2026, 12, 25)).toEqual(['2026-11-25', '2026-12-24', '2027-1-10']));
   it('đúng ngày hạn vẫn là kỳ này, hôm sau sang kỳ mới', () => {
-    expect(show(7, 22, 2026, 12, 22)[2]).toBe('2026-12-22');
-    expect(show(7, 22, 2026, 12, 23)).toEqual(['2026-12-8', '2027-1-7', '2027-1-22']);
+    expect(show(7, { dueDay: 22 }, 2026, 12, 22)[2]).toBe('2026-12-22');
+    expect(show(7, { dueDay: 22 }, 2026, 12, 23)).toEqual(['2026-12-8', '2027-1-7', '2027-1-22']);
+  });
+  it('miễn lãi 55 ngày: 25 ngày sau ngày chốt, ngày hạn đổi theo tháng', () => {
+    expect(show(7, { freeDays: 55 }, 2027, 1, 1)[2]).toBe('2027-1-1');
+    expect(show(7, { freeDays: 55 }, 2027, 1, 2)).toEqual(['2026-12-8', '2027-1-7', '2027-2-1']);
+    expect(show(7, { freeDays: 55 }, 2027, 2, 2)[2]).toBe('2027-3-4');
   });
   it('ngày 31 ở tháng ngắn là ngày cuối tháng', () =>
-    expect(show(31, 15, 2027, 3, 1)).toEqual(['2027-2-1', '2027-2-28', '2027-3-15']));
+    expect(show(31, { dueDay: 15 }, 2027, 3, 1)).toEqual(['2027-2-1', '2027-2-28', '2027-3-15']));
 });

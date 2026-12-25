@@ -61,16 +61,22 @@ Tháng 1 so với tháng 12 ở file năm trước; năm đó không có file th
 
 | Gõ | Bot làm gì |
 |---|---|
-| `/han hsbc 7 22` | đặt thẻ HSBC chốt sao kê ngày 7, hạn trả ngày 22 |
+| `/han spl 24 10` | SPayLater chốt sao kê ngày 24, hạn trả ngày 10 |
+| `/han hsbc 7 55 ngày` | HSBC chốt ngày 7, miễn lãi tối đa 55 ngày: hạn trả là 25 ngày sau ngày chốt |
 | `/han hsbc tat` | thôi nhắc thẻ HSBC |
-| `/han` | xem hạn tới và số cần trả của mọi nguồn đã đặt |
+| `/han` | số chưa trả và hạn tới của mọi nguồn đã đặt |
 
-Đặt nhiều nguồn trong một tin: mỗi dòng một nguồn. Từ 9 giờ sáng, trước hạn 3 ngày, bot nhắn
-một tin gồm hạn trả và số cần trả, gửi về tài khoản đã đặt. Kỳ không có khoản nào thì không nhắn.
+Đặt nhiều nguồn trong một tin: mỗi dòng một nguồn. Tin nhắc gửi về tài khoản đã đặt.
 
-Số cần trả là tổng các khoản mang nhãn của nguồn đó, tiêu từ sau ngày chốt trước đến **hết** ngày
-chốt này. Nó không gồm phí, lãi, hay khoản chưa ghi, nên cần đối chiếu với app. Ngày 29–31 ở tháng
-ngắn hơn được hiểu là ngày cuối tháng.
+- **Cuối tháng:** 9 giờ sáng ngày cuối tháng, một tin gộp số chưa trả của từng nguồn và tổng, tính đến
+  hết hôm trước, kể cả phần chưa chốt sao kê. Trả xong thì bấm **Đã trả hết**.
+- **Trước hạn:** kỳ đã chốt mà chưa bấm Đã trả thì bot nhắc một lần, trước hạn 3 ngày. Tin gộp cuối
+  tháng còn đến kịp trước hạn thì bot để tin đó nhắc.
+
+Nguồn mới đặt được coi như đã trả hết đến cuối tháng trước. Khoản ghi bù cho ngày đã bấm Đã trả sẽ
+không được tính vào số chưa trả. Số tiền cộng từ các khoản mang nhãn của nguồn đó (khoản tiêu đúng
+ngày chốt thuộc kỳ vừa chốt), không gồm phí, lãi hay khoản chưa ghi, nên cần đối chiếu với app. Ngày
+29–31 ở tháng ngắn hơn được hiểu là ngày cuối tháng.
 
 ### Số tiền
 
