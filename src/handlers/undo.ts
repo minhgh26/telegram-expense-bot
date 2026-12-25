@@ -1,11 +1,13 @@
-import { restoreLastWrite, takeLastWrite, takeNewestQueued } from '../db';
+import {
+  claimEntryByContent, restoreLastWrite, takeLastWrite, takeNewestQueued,
+} from '../db';
 import type { Env } from '../env';
 import { findRowIndex } from '../graph/find-row';
 import type { RowValues } from '../graph/sheet';
 import { deleteRow, readTableRows } from '../graph/workbook';
 import { serialYear } from '../parse/date';
 import { decodeStoredEntry } from '../parse/message';
-import { sendMessage } from '../telegram/api';
+import { editButtons, sendMessage } from '../telegram/api';
 import { esc, formatVND } from '../telegram/format';
 import { failureText } from './failure';
 import { describeEntry, type ExactEntry } from './write';
@@ -65,4 +67,8 @@ export async function handleUndo(env: Env, chatId: number): Promise<void> {
     return;
   }
   await sendMessage(env, chatId, `↩️ Đã hoàn tác: ${label}`);
+
+  // Gỡ nút dưới tin ✅ của khoản vừa xoá: còn nút thì bấm tiếp sẽ sửa nhầm khoản giống hệt.
+  const entry = await claimEntryByContent(env.DB, chatId, last.tableName, last.valuesJson);
+  if (entry) await editButtons(env, chatId, entry.messageId);
 }

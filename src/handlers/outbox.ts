@@ -8,10 +8,10 @@ import { esc } from '../telegram/format';
 import { describeEntry, performWrite, type ExactEntry } from './write';
 
 /**
- * Mỗi khoản tốn khoảng 7–9 lệnh gọi ra ngoài, mà gói miễn phí của Cloudflare chỉ cho 50 lệnh
+ * Mỗi khoản tốn khoảng 8–10 lệnh gọi ra ngoài, mà gói miễn phí của Cloudflare chỉ cho 50 lệnh
  * mỗi lượt chạy. Lượt sau (5 phút) ghi tiếp phần còn lại.
  */
-const PER_RUN = 5;
+const PER_RUN = 4;
 
 /** Chạy theo Cron mỗi 5 phút: thử ghi lại các khoản đã nhận nhưng chưa vào Excel. */
 export async function drainOutbox(env: Env): Promise<void> {

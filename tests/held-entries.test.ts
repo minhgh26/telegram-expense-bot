@@ -181,13 +181,13 @@ describe('OneDrive lỗi', () => {
     expect(await bot.cron()).toBe('');
   });
 
-  it('mỗi lượt cron ghi tối đa 5 khoản, lượt sau ghi tiếp', async () => {
+  it('mỗi lượt cron ghi tối đa 4 khoản, lượt sau ghi tiếp', async () => {
     const bot = setup();
     bot.state.mode = 'down';
     for (let i = 1; i <= 7; i++) await bot.say(`/food món${i} 50k`);
     bot.state.mode = 'ok';
     await bot.cron();
-    expect(bot.filled()).toHaveLength(5);
+    expect(bot.filled()).toHaveLength(4);
     await bot.cron();
     expect(bot.filled()).toHaveLength(7);
   });

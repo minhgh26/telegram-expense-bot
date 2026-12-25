@@ -107,6 +107,102 @@ export async function takePending(db: D1Database, id: string): Promise<PendingEn
   return { id: r.id, chatId: r.chat_id, payloadJson: r.payload_json };
 }
 
+/**
+ * Khoản đã vào Excel và tin ✅ của nó, để các nút dưới tin biết phải sửa dòng nào.
+ *
+ * Nằm chung bảng `pending_amount` với khoản mơ hồ chờ nút, phân biệt bằng tiền tố id:
+ * cùng dạng (id ngắn → JSON), và nhờ vậy không cần migration. Không hết hạn.
+ */
+export interface EntryRecord {
+  id: string; chatId: number; messageId: number;
+  tableName: string; valuesJson: string; entryJson: string;
+}
+
+const ENTRY_PREFIX = 'w-';
+const AWAIT_PREFIX = 'sua-tien-';
+const AWAIT_TTL_MS = 3_600_000;
+
+export const newEntryId = (): string => ENTRY_PREFIX + crypto.randomUUID().slice(0, 8);
+
+const toRecord = (r: { payload_json: string } | null): EntryRecord | null =>
+  (r ? JSON.parse(r.payload_json) as EntryRecord : null);
+
+export async function putEntry(db: D1Database, r: EntryRecord): Promise<void> {
+  await db.prepare(
+    'INSERT OR REPLACE INTO pending_amount (id, chat_id, payload_json, created_at) VALUES (?, ?, ?, ?)',
+  ).bind(r.id, r.chatId, JSON.stringify(r), Date.now()).run();
+}
+
+export async function getEntry(
+  db: D1Database, chatId: number, id: string,
+): Promise<EntryRecord | null> {
+  if (!id.startsWith(ENTRY_PREFIX)) return null;
+  return toRecord(await db.prepare(
+    'SELECT payload_json FROM pending_amount WHERE id = ? AND chat_id = ?',
+  ).bind(id, chatId).first<{ payload_json: string }>());
+}
+
+/**
+ * Đọc và xoá trong MỘT câu lệnh: bấm nút hai lần liền nhau thì chỉ một lượt lấy được
+ * khoản, lượt kia nhận `null`. Sửa xong (hoặc hỏng) thì người gọi `putEntry` lại.
+ */
+export async function claimEntry(
+  db: D1Database, chatId: number, id: string,
+): Promise<EntryRecord | null> {
+  if (!id.startsWith(ENTRY_PREFIX)) return null;
+  return toRecord(await db.prepare(
+    'DELETE FROM pending_amount WHERE id = ? AND chat_id = ? RETURNING payload_json',
+  ).bind(id, chatId).first<{ payload_json: string }>());
+}
+
+/** Lấy khoản mới nhất có đúng nội dung này — cho /undo, vốn chỉ biết nội dung dòng. */
+export async function claimEntryByContent(
+  db: D1Database, chatId: number, table: string, valuesJson: string,
+): Promise<EntryRecord | null> {
+  return toRecord(await db.prepare(
+    `DELETE FROM pending_amount WHERE id = (
+       SELECT id FROM pending_amount
+        WHERE id LIKE '${ENTRY_PREFIX}%' AND chat_id = ?
+          AND json_extract(payload_json, '$.tableName') = ?
+          AND json_extract(payload_json, '$.valuesJson') = ?
+        ORDER BY created_at DESC, rowid DESC LIMIT 1)
+     RETURNING payload_json`,
+  ).bind(chatId, table, valuesJson).first<{ payload_json: string }>());
+}
+
+/** Nhớ rằng tin kế tiếp không có lệnh của chat này là số tiền mới của khoản `entryId`. */
+export async function awaitAmount(db: D1Database, chatId: number, entryId: string): Promise<void> {
+  await db.prepare(
+    'INSERT OR REPLACE INTO pending_amount (id, chat_id, payload_json, created_at) VALUES (?, ?, ?, ?)',
+  ).bind(AWAIT_PREFIX + chatId, chatId, JSON.stringify({ entryId }), Date.now()).run();
+}
+
+export async function awaitedEntryId(db: D1Database, chatId: number): Promise<string | null> {
+  const r = await db.prepare(
+    'SELECT payload_json FROM pending_amount WHERE id = ? AND created_at > ?',
+  ).bind(AWAIT_PREFIX + chatId, Date.now() - AWAIT_TTL_MS).first<{ payload_json: string }>();
+  return r ? (JSON.parse(r.payload_json) as { entryId: string }).entryId : null;
+}
+
+export async function stopAwaitingAmount(db: D1Database, chatId: number): Promise<void> {
+  await db.prepare('DELETE FROM pending_amount WHERE id = ?').bind(AWAIT_PREFIX + chatId).run();
+}
+
+/** Khoản vừa sửa cũng là khoản /undo đang nhớ thì cho /undo trỏ theo; `next` null là đã xoá. */
+export async function moveLastWrite(
+  db: D1Database, chatId: number,
+  old: { tableName: string; valuesJson: string },
+  next: { tableName: string; valuesJson: string } | null,
+): Promise<void> {
+  const where = 'WHERE chat_id = ? AND table_name = ? AND values_json = ?';
+  const key = [chatId, old.tableName, old.valuesJson];
+  await (next
+    ? db.prepare(`UPDATE last_write SET table_name = ?, values_json = ? ${where}`)
+      .bind(next.tableName, next.valuesJson, ...key)
+    : db.prepare(`DELETE FROM last_write ${where}`).bind(...key)
+  ).run();
+}
+
 export async function enqueue(db: D1Database, chatId: number, payloadJson: string): Promise<void> {
   await db.prepare(
     'INSERT INTO outbox (chat_id, payload_json, created_at) VALUES (?, ?, ?)',
