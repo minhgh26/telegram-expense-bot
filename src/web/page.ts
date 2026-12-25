@@ -124,7 +124,7 @@ export const STYLE_CSS = `
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html,body{margin:0;min-height:100%}
-body{background:var(--bg);color:var(--ink);font:16px/1.45 Roboto,system-ui,sans-serif;padding-bottom:calc(56px + var(--tray,0px) + env(safe-area-inset-bottom));-webkit-tap-highlight-color:transparent}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 Roboto,system-ui,sans-serif;padding-bottom:calc(56px + max(45px,var(--tray,0px)) + env(safe-area-inset-bottom));-webkit-tap-highlight-color:transparent}
 main,nav{max-width:520px;margin:0 auto}
 h1,h2,p,ul,dl,dd,fieldset,em{margin:0;padding:0;border:0;font-style:normal;list-style:none}
 input,button{font:inherit;color:inherit}
@@ -192,7 +192,8 @@ button:disabled{opacity:.55}
 #days legend{float:left;margin:0 0 0 2px}
 #days .segment{flex:1}
 #date{height:44px;width:100%;padding:0 14px;border:0;border-radius:12px;background:var(--card);box-shadow:var(--shade)}
-#save{margin-top:18px;position:sticky;bottom:calc(58px + var(--tray,0px) + env(safe-area-inset-bottom))}
+/* Luôn chừa sẵn chỗ cho thanh khoản chờ một dòng (45px): thanh hiện hay ẩn thì nút Lưu vẫn đứng yên. */
+#save{margin-top:18px;transition:bottom .2s;position:sticky;bottom:calc(58px + max(45px,var(--tray,0px)) + env(safe-area-inset-bottom))}
 
 #month h1{font-size:16px;font-weight:500;opacity:.9}
 .total{font-size:42px;font-weight:700;line-height:1.15;letter-spacing:-.02em}
@@ -258,7 +259,7 @@ nav a[aria-current]{color:color-mix(in srgb,var(--brand2),#fff var(--lift));font
 #tray .more{display:flex;align-items:center;justify-content:center;gap:5px;width:44px;min-height:28px;padding:0;background:color-mix(in srgb,var(--c) 14%,var(--card));color:color-mix(in srgb,var(--c),var(--ink) 25%);box-shadow:none}
 #tray .more::after{content:"";width:6px;height:6px;margin-top:3px;border:solid currentColor;border-width:2px 0 0 2px;transform:rotate(45deg)}
 #tray .more.open::after{margin-top:-3px;transform:rotate(225deg)}
-@media(prefers-reduced-motion:reduce){.pick span,.tiles svg,.tiles span::before,nav a{transition:none!important}#tray .mark{animation:none!important}#tray .track i{transition:none}#tray .binned,#tray .binned .lid{animation:none}}
+@media(prefers-reduced-motion:reduce){#save,.pick span,.tiles svg,.tiles span::before,nav a{transition:none!important}#tray .mark{animation:none!important}#tray .track i{transition:none}#tray .binned,#tray .binned .lid{animation:none}}
 #toast{position:fixed;z-index:1;left:14px;right:14px;top:calc(12px + env(safe-area-inset-top));max-width:492px;margin:0 auto;padding:14px 16px;border-radius:14px;background:var(--ink);color:var(--bg);box-shadow:0 8px 28px rgb(0 0 0/.28)}
 @media(max-width:380px){#tray .badge{display:none}#tray button{padding:0 9px}.five span{font-size:12px;gap:3px}.dot{width:6px;height:6px}}
 @media(max-height:700px){#save{margin-top:12px}.tiles span{flex-direction:row;justify-content:flex-start;text-align:left;gap:6px;min-height:42px;padding:3px 5px 3px 8px}.tiles svg{width:18px;height:18px}}
@@ -273,8 +274,8 @@ section:not(.hero),fieldset{margin-top:14px}
 @media(min-width:560px){nav{border-radius:18px 18px 0 0}#add .hero,#month .hero{margin-top:14px;border-radius:22px}}
 @media(hover:hover){button:not(:disabled):hover,.tiles span:hover{filter:brightness(.96)}}
 @media(min-width:900px){
-body{padding:0 0 var(--tray,0px)}
-body:has(>#add:not([hidden])){display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:24px;align-items:start;max-width:1240px;margin:0 auto;padding:24px 24px calc(24px + var(--tray,0px))}
+body{padding:0 0 max(45px,var(--tray,0px))}
+body:has(>#add:not([hidden])){display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:24px;align-items:start;max-width:1240px;margin:0 auto;padding:24px 24px calc(24px + max(45px,var(--tray,0px)))}
 #add,#month{width:100%;max-width:none;margin:0}
 #tabs{display:none}
 #add .hero,#month .hero{margin:0}

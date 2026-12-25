@@ -313,7 +313,9 @@ function renderTray() {
   clearTimeout(clearTimer);
   const waiting = having('wait', 'send');
   const stuck = having('ask', 'fail', 'gone');
+  const opening = $('tray').hidden;
   $('tray').hidden = !jobs.length || !$('login').hidden;
+  if (opening && !$('tray').hidden) motion($('tray'), [{ opacity: 0, translate: '0 10px' }, {}], 200, { easing: 'ease-out' });
   if (jobs.length) {
     const left = [...stuck, ...waiting];
     const rest = offline && !stuck.length ? left : left.slice(1);
