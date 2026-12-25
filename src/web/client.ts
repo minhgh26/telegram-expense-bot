@@ -264,7 +264,13 @@ function trayText(waiting) {
 
 const amountOf = (e) => (typeof e.amount === 'number' ? money(e.amount) : e.amount);
 const badgeOf = (job) => categoryBadge(nameOf('category-' + job.entry.category));
-const what = (job, note) => el('span', 'what', el('b', '', job.entry.description), el('small', '', note || amountOf(job.entry)));
+/** Tên khoản và lời kèm trên một dòng, dài quá thì "…"; chạm vào là hiện đủ, chạm nữa thì gọn lại. */
+function what(job, note, kind) {
+  const text = el('span', 'what cut' + (job.full ? ' full' : ''), el('b', '', job.entry.description),
+    ...(note ? [el('small', kind || '', note)] : []));
+  text.addEventListener('click', () => { job.full = !job.full; renderTray(); });
+  return text;
+}
 
 /** "2k", "1k5", "2tr", "1tr5" như cách gõ; số lẻ hơn thì viết đủ. */
 function brief(n) {
@@ -283,7 +289,7 @@ function stuckLine(job) {
     back.className = 'back';
     // Vẽ lại giữa chừng thì vạch đếm ngược chạy tiếp, không chạy lại từ đầu.
     const delay = (job.goneAt - Date.now()) + 'ms';
-    const text = el('span', 'what gone', el('b', '', job.entry.description));
+    const text = el('span', 'what cut gone', el('b', '', job.entry.description));
     const mark = el('i', 'binned', bin());
     for (const e of [back, text.firstChild, mark]) e.style.setProperty('--delay', delay);
     return [mark, text, back];
@@ -293,7 +299,7 @@ function stuckLine(job) {
   cross.setAttribute('aria-label', 'Bỏ khoản ' + titleOf(job.entry));
   cross.className = 'cross';
   // Đang hỏi số tiền thì hai nút đã nêu số, không nhắc lại số vừa gõ.
-  const text = job.state === 'ask' ? el('span', 'what', el('b', '', job.entry.description)) : what(job, job.error);
+  const text = what(job, job.state === 'ask' ? '' : job.error || amountOf(job.entry), 'why');
   return [badgeOf(job), text,
     ...(job.state === 'ask' ? job.choices.map((n) => { const b = action(brief(n), () => resend(job, n)); b.className = 'sum'; return b; })
       : job.invalid ? [action('Sửa', () => edit(job))]
@@ -314,7 +320,7 @@ function renderTray() {
     const part = jobs.length - left.length + (having('send').length ? 0.5 : 0);
     $('tray-bar').style.width = (100 * part / jobs.length) + '%';
     const line = stuck.length ? stuckLine(stuck[0]) : [
-      el('i', 'mark'), el('span', 'what', el('b', '', trayText(waiting)),
+      el('i', 'mark'), el('span', waiting.length && !offline ? 'what cut' : 'what', el('b', '', trayText(waiting)),
         ...(waiting.length && !offline ? [el('small', '', amountOf(waiting[0].entry))] : []))];
     if (rest.length) {
       const more = action('+' + rest.length, () => { showAll = !showAll; renderTray(); });
@@ -324,7 +330,7 @@ function renderTray() {
     } else showAll = false;
     $('tray-line').replaceChildren(...line);
     $('tray-list').replaceChildren(...(showAll ? rest : []).map((job) => el('li', '',
-      ...(stuck.includes(job) ? stuckLine(job) : [badgeOf(job), what(job), el('small', '', 'chờ')]))));
+      ...(stuck.includes(job) ? stuckLine(job) : [badgeOf(job), what(job, amountOf(job.entry)), el('small', '', 'chờ')]))));
     if (!left.length) {
       const plain = having('done').every((j) => j.result === 'written');
       clearTimer = setTimeout(() => { jobs = []; renderTray(); }, plain ? 2000 : 8000);
