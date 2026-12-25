@@ -93,7 +93,7 @@ export const HTML = `<!doctype html>
     <p id="compare"></p>
   </section>
   <section class="card"><h2>Theo nhóm</h2><ul id="spend" class="bars"></ul></section>
-  <section class="card"><h2>Tiền vào và để dành</h2><div id="others" class="rows"></div></section>
+  <section class="card wide"><h2>Tiền vào và để dành</h2><div id="others" class="rows"></div></section>
   <section class="card"><h2>Thẻ và ví chưa trả</h2><ul id="due" class="dues"></ul></section>
   <section class="foot"><button id="reload" type="button">Tải lại</button><button id="logout" type="button">Đăng xuất</button></section>
 </main>
@@ -197,7 +197,7 @@ section.card{margin:12px 14px 0;padding:14px 16px;border-radius:18px;background:
 .card li,.rows>div{display:flex;align-items:center;gap:12px;padding:8px 0}
 .grow{flex:1}
 .pair{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex:1}
-.pair b{white-space:nowrap;font-weight:600;font-variant-numeric:tabular-nums}
+.pair b{flex:none;white-space:nowrap;font-weight:600;font-variant-numeric:tabular-nums}
 .track{height:7px;margin-top:5px;border-radius:4px;background:var(--track)}
 .track i{display:block;height:100%;min-width:4px;border-radius:4px;background:color-mix(in srgb,var(--brand2),#fff calc(var(--lift)*.7))}
 .dues li+li{border-top:1px solid var(--rule)}
@@ -213,4 +213,33 @@ nav a[aria-current]{color:color-mix(in srgb,var(--brand2),#fff var(--lift));font
 @media(max-width:380px){.five span{font-size:12px;gap:3px}.dot{width:6px;height:6px}}
 @media(max-height:700px){.tiles span{flex-direction:row;justify-content:flex-start;text-align:left;gap:6px;min-height:42px;padding:3px 5px 3px 8px}.tiles svg{width:18px;height:18px}}
 @media(min-width:560px){nav{border-radius:18px 18px 0 0}#add .hero,#month .hero{margin-top:14px;border-radius:22px}}
+@media(hover:hover){button:not(:disabled):hover,.pick span:hover{filter:brightness(.96)}}
+@media(min-width:900px){
+body{padding:0}
+body:has(>#add:not([hidden])){display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:24px;align-items:start;max-width:1240px;margin:0 auto;padding:24px}
+#add,#month{width:100%;max-width:none;margin:0}
+#tabs{display:none}
+#add .hero,#month .hero{margin:0}
+.duo{padding:20px}
+#add section:not(.hero),fieldset{padding:0;margin-top:18px}
+#frequent-list{flex-wrap:wrap;margin:0;padding:0}
+.tiles span{min-height:64px;font-size:14px}
+.segment span{min-height:44px}
+.five span{font-size:clamp(12px,1.15vw,14px)}
+#choices{padding:18px 0 0}
+.main{width:100%;margin:20px 0 0}
+#save{position:static}
+#month{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+#month .hero,.wide{grid-column:1/-1}
+section.card{margin:0;padding:18px 20px}
+.rows{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.rows .pair{display:block}
+.rows .pair b{display:block}
+.wide{order:1}
+.foot{order:2;grid-column:1/-1;justify-content:flex-end;margin:0!important;padding:0!important}
+.foot button{flex:none}
+#login{max-width:460px;padding-top:12vh}
+#login .hero{min-height:0;border-radius:24px;padding:40px 36px}
+}
+@media(min-width:900px) and (max-width:1149px){#month{display:block}section.card,.foot{margin-top:16px!important}}
 `;
