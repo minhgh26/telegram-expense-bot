@@ -149,7 +149,7 @@ export function helpText(note: NoteConfig): string {
     ),
     '',
     '<b>Lệnh khác</b>',
-    '/undo /today /thang /bieudo /nam /saoluu /reauth /help',
+    '/undo /today /thang /han /bieudo /nam /saoluu /reauth /help',
     'Dưới mỗi tin ✅ có nút Hoàn tác, Đổi nhóm, Sửa tiền.',
     '<code>/saoluu</code> sao lưu file Excel và tìm dòng nghi trùng (tự chạy 8h sáng thứ Hai)',
     '',
@@ -158,6 +158,11 @@ export function helpText(note: NoteConfig): string {
     + '<code>/thang 12/2026</code> kèm năm',
     '<code>/thang 11 8</code> so tháng 11 với tháng 8 (bỏ trống = so với tháng liền trước)',
     '',
+    '<b>Nhắc trả thẻ và ví</b>',
+    '<code>/han</code> số chưa trả · <code>/han hsbc 7 22</code> chốt ngày 7, hạn trả ngày 22 · '
+    + '<code>/han hsbc 7 55 ngày</code> chốt ngày 7, miễn lãi 55 ngày · '
+    + '<code>/han hsbc tat</code> thôi nhắc',
+
     '<b>Biểu đồ</b>',
     '<code>/bieudo</code> tháng này theo nhóm · <code>/bieudo 11</code> tháng cũ',
     '<code>/bieudo nam</code> năm nay theo tháng · <code>/bieudo 2026</code> năm khác',

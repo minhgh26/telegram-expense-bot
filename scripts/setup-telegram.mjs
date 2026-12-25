@@ -73,6 +73,7 @@ const commands = [
   ['undo', 'Hoàn tác khoản vừa ghi'],
   ['today', 'Xem chi tiêu hôm nay'],
   ['thang', 'Xem một tháng, so với tháng trước (vd. /thang 11)'],
+  ['han', 'Số chưa trả của thẻ và ví, đặt ngày nhắc'],
   ['saoluu', 'Sao lưu file Excel và tìm dòng nghi trùng'],
   ['bieudo', 'Ảnh biểu đồ chi tiêu (vd. /bieudo 11, /bieudo nam)'],
   ['nam', 'Tổng kết năm (vd. /nam 2026)'],

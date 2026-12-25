@@ -13,7 +13,8 @@ nhiêu", và khoản quẹt cuối tháng 12 phải chép tay sang file năm sau
   tháng tiêu. Muốn đối chiếu số dư thật thì phải xem sao kê, không xem file.
 - **Không được ghi khoản trả nợ thẻ / trả sao kê.** Món tiêu đã được ghi lúc quẹt; ghi
   thêm lúc trả là tính hai lần.
-- Ngày chốt sao kê không còn ý nghĩa với bot. Khối `H`–`I` của sheet `Note` bot không
+- Ngày chốt sao kê không ảnh hưởng chỗ ghi khoản. Nó chỉ dùng để tính số cần trả khi nhắc
+  hạn (`/han`), và người dùng đặt trong Telegram. Khối `H`–`I` của sheet `Note` bot không
   đọc nữa.
 - Dữ liệu cũ đã được **dời một lần** về đúng tháng tiêu (mọi khoản lệch tháng, kể cả dòng
   gõ tay); dòng lệch tháng không tiền tố được gắn `[hsbc]` vì thời đó chỉ thẻ HSBC mới

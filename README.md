@@ -39,8 +39,8 @@ Vị trí của ngày và mô tả linh hoạt — bot quét token, không đọ
 ### Lệnh khác
 
 `/undo` hoàn tác khoản gần nhất · `/today` chi tiêu hôm nay · `/thang` xem một tháng
-· `/nam` tổng kết năm · `/saoluu` sao lưu và tìm dòng nghi trùng
-· `/reauth` cấp quyền lại OneDrive · `/help`
+· `/han` số chưa trả của thẻ và ví · `/nam` tổng kết năm
+· `/saoluu` sao lưu và tìm dòng nghi trùng · `/reauth` cấp quyền lại OneDrive · `/help`
 
 ### Nút dưới tin ✅
 
@@ -72,6 +72,28 @@ là **Trả ngay**), và phần chênh lệch so với tháng kia.
 Có tháng này trong phép so thì **cả hai tháng chỉ tính đến hết ngày hôm nay** (ngày 24 thì so
 1–24 với 1–24). Khoản thiếu ngày không tính vào phép so này, bot ghi rõ số tiền bị bỏ ra.
 Tháng 1 so với tháng 12 ở file năm trước; năm đó không có file thì bot nói rõ là chưa so được.
+
+### Nhắc trả thẻ và ví
+
+| Gõ | Bot làm gì |
+|---|---|
+| `/han spl 24 10` | SPayLater chốt sao kê ngày 24, hạn trả ngày 10 |
+| `/han hsbc 7 55 ngày` | HSBC chốt ngày 7, miễn lãi tối đa 55 ngày: hạn trả là 25 ngày sau ngày chốt |
+| `/han hsbc tat` | thôi nhắc thẻ HSBC |
+| `/han` | số chưa trả và hạn tới của mọi nguồn đã đặt |
+
+Đặt nhiều nguồn trong một tin: mỗi dòng một nguồn. Tin nhắc gửi về tài khoản đã đặt.
+
+- **Cuối tháng:** 9 giờ sáng mỗi ngày từ 28 tới hết tháng (tháng 2 từ 3 ngày trước ngày cuối), một tin gộp số chưa trả của từng nguồn và tổng, tính đến
+  hết hôm trước, kể cả phần chưa chốt sao kê. Bấm **Đã trả hết** thì bot thôi nhắc;
+  khoản tiêu sau đó dồn sang tháng sau.
+- **Trước hạn:** kỳ đã chốt mà chưa bấm Đã trả thì bot nhắc mỗi sáng, từ 3 ngày trước hạn
+  tới ngày hạn. Ngày nào còn tin gộp cuối tháng kịp trước hạn thì bot để tin đó nhắc.
+
+Nguồn mới đặt được coi như đã trả hết đến cuối tháng trước. Khoản ghi bù cho ngày đã bấm Đã trả sẽ
+không được tính vào số chưa trả. Số tiền cộng từ các khoản mang nhãn của nguồn đó (khoản tiêu đúng
+ngày chốt thuộc kỳ vừa chốt), không gồm phí, lãi hay khoản chưa ghi, nên cần đối chiếu với app. Ngày
+29–31 ở tháng ngắn hơn được hiểu là ngày cuối tháng.
 
 ### Biểu đồ
 

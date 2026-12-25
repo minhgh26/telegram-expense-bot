@@ -92,7 +92,8 @@ describe('helpText — mục Nguồn trả sau', () => {
 
   it('mục có tiêu đề "Nguồn trả sau"', () => expect(html).toContain('Nguồn trả sau'));
 
-  it('không còn chữ "chốt"', () => expect(html).not.toContain('chốt'));
+  it('mục Nguồn trả sau không nói tới ngày chốt', () =>
+    expect(/<b>Nguồn trả sau<\/b>[^]*?(?=<b>)/.exec(html)![0]).not.toContain('chốt'));
 
   it('vẫn in bảng mã viết tắt', () =>
     expect(helpText({ shortcodes: { WM: 'Winmart' } })).toContain('WM = Winmart'));
