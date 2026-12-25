@@ -22,7 +22,7 @@ const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const CODE = new RegExp(`^[${ALPHABET}]{12}$`);
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
-/** Cùng câu lệnh với migrations/0006_web.sql và 0007_web_device.sql. */
+/** Cùng câu lệnh với migrations/0006_web.sql, 0007_web_device.sql và 0008_web_order.sql. */
 const TABLES = [
   `CREATE TABLE IF NOT EXISTS web_code (
      chat_id INTEGER PRIMARY KEY, code_hash TEXT NOT NULL, expires_at INTEGER NOT NULL)`,
@@ -31,6 +31,7 @@ const TABLES = [
      expires_at INTEGER NOT NULL, last_seen INTEGER NOT NULL)`,
   'CREATE TABLE IF NOT EXISTS web_entry (id TEXT PRIMARY KEY, created_at INTEGER NOT NULL)',
   'CREATE TABLE IF NOT EXISTS web_device (token_hash TEXT PRIMARY KEY, device TEXT NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS web_order (chat_id INTEGER PRIMARY KEY, ids TEXT NOT NULL)',
 ];
 
 const ready = new WeakSet<D1Database>();

@@ -5,7 +5,7 @@ import { loadNote } from '../note';
 import { sendMessage } from '../telegram/api';
 import { loginAlert, logoutAllButton } from '../telegram/web';
 import { CLIENT_JS } from './client';
-import { frequentEntries, readEntry } from './entry';
+import { frequentEntries, readEntry, saveOrder } from './entry';
 import { ICON_192, ICON_512 } from './icons';
 import { NoWorkbookError, dueOverview, monthOverview } from './overview';
 import { HTML, MANIFEST, STYLE_CSS } from './page';
@@ -139,7 +139,10 @@ export async function handleWeb(req: Request, env: Env, ctx?: ExecutionContext):
       case 'POST logout':
         await closeSession(env.DB, req);
         return json({ ok: true }, 200, { 'set-cookie': EXPIRED_COOKIE });
-      case 'GET frequent': return json(await frequentEntries(env.DB));
+      case 'GET frequent': return json(await frequentEntries(env.DB, chatId));
+      case 'POST order':
+        return await saveOrder(env.DB, chatId, (await readBody(req))?.ids)
+          ? json({ ok: true }) : fail('Yêu cầu không hợp lệ.', 400);
       case 'GET month': return json(await monthOverview(env));
       case 'GET due': return json(await dueOverview(env));
       case 'POST entry': return await saveEntry(env, req, chatId, ctx);

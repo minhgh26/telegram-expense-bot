@@ -466,8 +466,47 @@ describe('số liệu', () => {
     add.run('food_2', 'quá cũ', 1000, NOW - 100 * DAY);
     const r = await (await call('/web/api/frequent', { cookie: await signIn() })).json() as unknown[];
     expect(r).toHaveLength(2);
-    expect(r).toContainEqual({ category: 'eat_out', description: 'cà phê', amount: 45000, source: 'hsbc' });
+    expect(r).toContainEqual({ id: expect.stringMatching(/^[\w-]{16}$/), category: 'eat_out', description: 'cà phê', amount: 45000, source: 'hsbc' });
     expect(r).toContainEqual(expect.objectContaining({ category: 'transport', amount: 5000, source: null }));
+  });
+
+  describe('vị trí các khoản hay ghi', () => {
+    const start = async (o = {}) => {
+      const s = setup(o);
+      const add = s.sqlite.prepare('INSERT INTO write_log (table_name, description, amount, created_at) VALUES (?, ?, ?, ?)');
+      const log = (text: string, times: number) => { for (let i = 0; i < times; i++) add.run('food_8', text, 40000, NOW); };
+      for (const [i, text] of ['a', 'b', 'c', 'd', 'e', 'f'].entries()) log(text, 9 - i);
+      log('Ăn trưa', 2);
+      const cookie = await s.signIn();
+      const list = async (as = cookie) => await (await s.call('/web/api/frequent', { cookie: as })).json() as { id: string; description: string }[];
+      const names = async (as = cookie) => (await list(as)).map((f) => f.description);
+      return { ...s, cookie, list, names, log };
+    };
+
+    it('chưa kéo gì: ăn trưa đứng đầu dù ghi ít nhất, còn lại theo số lần', async () => {
+      expect(await (await start()).names()).toEqual(['Ăn trưa', 'a', 'b', 'c', 'd', 'e']);
+    });
+
+    it.each([true, false])('kéo xong thì giữ đúng thứ tự đó (đã chạy migration: %s); khoản mới đứng cuối', async (migrated) => {
+      const { call, cookie, list, names, log, sqlite } = await start({ migrated });
+      const ids = (await list()).map((f) => f.id).reverse();
+      expect((await call('/web/api/order', { cookie, body: { ids } })).status).toBe(200);
+      expect(await names()).toEqual(['e', 'd', 'c', 'b', 'a', 'Ăn trưa']);
+      log('mới', 20);
+      expect(await names()).toEqual(['d', 'c', 'b', 'a', 'Ăn trưa', 'mới']);
+      expect(JSON.stringify(sqlite.prepare('SELECT * FROM web_order').all())).not.toContain('trưa');
+    });
+
+    it('chưa đăng nhập → 401; trang khác → 403; id bịa → 400; không lưu gì', async () => {
+      const { call, cookie, list, sqlite } = await start();
+      const ids = (await list()).map((f) => f.id);
+      expect((await call('/web/api/order', { body: { ids } })).status).toBe(401);
+      expect((await call('/web/api/order', { cookie, body: { ids }, headers: { origin: 'https://evil.example' } })).status).toBe(403);
+      for (const bad of [undefined, [], 'x', [1], ["'; DROP TABLE web_order"], [...ids, ...ids], [null]]) {
+        expect((await call('/web/api/order', { cookie, body: { ids: bad } })).status).toBe(400);
+      }
+      expect(sqlite.prepare('SELECT * FROM web_order').all()).toEqual([]);
+    });
   });
 });
 

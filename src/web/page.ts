@@ -4,7 +4,7 @@ import { DEFERRED_ALLOWED } from '../parse/message';
 const THEME = '#0b5d63';
 
 /** Nét vẽ 24×24 của từng nhóm và của thanh dưới cùng. */
-const ICONS: Record<CategoryKey | 'add' | 'chart', string> = {
+const ICONS: Record<CategoryKey | 'add' | 'chart' | 'pen', string> = {
   food: 'M3 11h18a9 9 0 0 1-18 0zM8 21h8M9 7.5c0-1.6 1-1.6 1-3.2M14 7.5c0-1.6 1-1.6 1-3.2',
   eat_out: 'M7 3v18M4 3v5a3 3 0 0 0 6 0V3M17 21V3c-2.4 1-4 4-4 7.5V14h4',
   transport: 'M4 17v-5l1.8-5.2A2 2 0 0 1 7.7 5.5h8.6a2 2 0 0 1 1.9 1.3L20 12v5zM4 12h16M6 17v2.5M18 17v2.5M7.5 14.5h.01M16.5 14.5h.01',
@@ -15,6 +15,7 @@ const ICONS: Record<CategoryKey | 'add' | 'chart', string> = {
   invest: 'M3 17l6-6 4 4 8-8M15.5 7H21v5.5',
   saving: 'M5 6c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6',
   add: 'M12 5v14M5 12h14',
+  pen: 'M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 3L8 18.5zM14.5 6l3 3',
   chart: 'M5 20v-9M12 20V4M19 20v-6',
 };
 const icon = (name: keyof typeof ICONS) =>
@@ -61,13 +62,10 @@ export const HTML = `<!doctype html>
 <main id="add" hidden>
   <form id="entry-form" autocomplete="off">
     <section class="hero duo">
-      <div><label for="amount">Số tiền (40 = 40k)</label>
-      <input id="amount" class="line" maxlength="20" autocapitalize="off" spellcheck="false" placeholder="vd. 40k" required></div>
-      <div><label for="description">Mô tả</label>
-      <input id="description" class="line" maxlength="120" autocapitalize="none" placeholder="vd. ăn trưa" required></div>
+      <div class="slip"><label class="cell"><i aria-hidden="true">₫</i><input id="amount" class="line" aria-label="Số tiền, 40 là 40k" maxlength="20" autocapitalize="off" spellcheck="false" placeholder="Số tiền" required></label>
+      <label class="cell">${icon('pen')}<input id="description" class="line" aria-label="Mô tả" maxlength="120" autocapitalize="none" placeholder="Mô tả" required></label></div>
     </section>
-    <section id="frequent" hidden>
-      <h2>Hay ghi <small>bấm là lưu luôn</small></h2>
+    <section id="frequent" aria-label="Khoản hay ghi, bấm để điền vào ô, ấn giữ để đổi vị trí" hidden>
       <div id="frequent-list" class="quick"></div>
     </section>
     <fieldset><legend>Nhóm</legend><div class="tiles">${
@@ -78,10 +76,9 @@ export const HTML = `<!doctype html>
   radios('source', [['', 'Trả ngay'], ...Object.entries(DEFERRED_SOURCES)
     .map(([k, s]): [string, string, string, string] => [k, shortSource(s.label), '', '<i class="dot"></i>'])])
 }</div></fieldset>
-    <fieldset><legend>Ngày</legend><div class="segment">${
+    <fieldset id="days"><legend>Ngày</legend><div class="segment">${
   radios('day', [['0', 'Hôm nay'], ['1', 'Hôm qua'], ['other', 'Ngày khác']])
-}</div><input type="date" id="date" aria-label="Chọn ngày" hidden></fieldset>
-    <div id="choices" hidden><p>Bạn muốn ghi bao nhiêu?</p><div id="choice-list" class="quick"></div></div>
+}<input type="date" id="date" aria-label="Chọn ngày khác"></div></fieldset>
     <button class="main" id="save">Lưu</button>
   </form>
 </main>
@@ -99,6 +96,8 @@ export const HTML = `<!doctype html>
 </main>
 
 <p id="toast" role="status" hidden></p>
+<div id="tray" hidden><div class="track"><i id="tray-bar"></i></div><div id="tray-line" role="status"></div><ul id="tray-list"></ul></div>
+<template id="bin"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="lid" d="M4.5 6.5h15M9.5 6.5V4h5v2.5"/><path d="M6.5 9.5 7.4 20h9.2l.9-10.5M10.4 12.5v4.5M13.6 12.5v4.5"/></svg></template>
 <nav id="tabs" hidden><a href="#ghi" id="tab-ghi">${icon('add')}Ghi khoản</a><a href="#thang" id="tab-thang">${icon('chart')}Tháng này</a></nav>
 </body>
 </html>
@@ -124,7 +123,7 @@ export const STYLE_CSS = `
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html,body{margin:0;min-height:100%}
-body{background:var(--bg);color:var(--ink);font:16px/1.45 Roboto,system-ui,sans-serif;padding-bottom:calc(66px + env(safe-area-inset-bottom));-webkit-tap-highlight-color:transparent}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 Roboto,system-ui,sans-serif;padding-bottom:calc(56px + max(45px,var(--tray,0px)) + env(safe-area-inset-bottom));-webkit-tap-highlight-color:transparent}
 main,nav{max-width:520px;margin:0 auto}
 h1,h2,p,ul,dl,dd,fieldset,em{margin:0;padding:0;border:0;font-style:normal;list-style:none}
 input,button{font:inherit;color:inherit}
@@ -139,13 +138,19 @@ body:has(>#login:not([hidden])){padding:0}
 #login img{border-radius:18px;box-shadow:0 6px 20px rgb(0 0 0/.25);display:block}
 #login h1{font-size:34px;line-height:1.15;margin:18px 0 8px}
 #login label{display:block;margin:26px 0 6px;font-size:14px}
-.duo{display:grid;grid-template-columns:2fr 3fr;gap:8px;padding:calc(12px + env(safe-area-inset-top)) 14px 14px}
-.duo div{background:rgb(255 255 255/.15);border-radius:12px;padding:6px 12px 5px}
-.duo div:focus-within{background:rgb(255 255 255/.24);box-shadow:0 0 0 2px var(--on)}
-.duo label{display:block;font-size:13px;white-space:nowrap;opacity:.9}
+.duo{padding:calc(12px + env(safe-area-inset-top)) 14px 14px}
+.slip{display:grid;grid-template-columns:9fr 13fr;border-radius:15px;background:var(--card);color:var(--ink);box-shadow:0 4px 14px rgb(4 40 44/.28)}
+.cell{position:relative;display:flex;align-items:center;gap:9px;height:50px;padding:0 12px;cursor:text}
+.cell+.cell::before{content:"";position:absolute;left:0;top:12px;bottom:12px;width:1px;background:color-mix(in srgb,var(--ink) 14%,transparent)}
+.cell::after{content:"";position:absolute;inset:auto 14px 0;height:3px;border-radius:3px 3px 0 0;background:color-mix(in srgb,var(--brand2),#fff var(--lift));transform:scaleX(0);transition:transform .22s}
+.cell:focus-within::after{transform:none}
+.cell i,.cell svg{flex:none;width:26px;height:26px;padding:5px;border-radius:8px;background:color-mix(in srgb,var(--brand2) 13%,var(--card));color:color-mix(in srgb,var(--brand2),#fff var(--lift))}
+.cell i{padding:0;font:700 15px/26px Roboto,system-ui,sans-serif;text-align:center}
+.cell .line{color:inherit;height:100%;font-size:18px}
+.cell .line::placeholder{color:var(--muted);opacity:.85}
 .line{width:100%;background:none;border:0;padding:0;font-size:20px;height:32px;color:var(--on);outline:0}
-.line::placeholder{color:var(--on);opacity:.5}
-#amount{font-size:23px;font-weight:700}
+.line::placeholder{color:var(--on);opacity:.6;font-weight:400}
+#amount{font-weight:700}
 #code{background:rgb(255 255 255/.15);border-radius:12px;height:54px;padding:0 14px;letter-spacing:.04em}
 #code:focus{box-shadow:0 0 0 2px var(--on)}
 
@@ -157,7 +162,8 @@ button:disabled{opacity:.55}
 .error{margin-top:14px;font-weight:600}
 
 .quick{display:flex;gap:8px}
-#frequent-list{overflow-x:auto;margin:0 -14px;padding:0 14px 4px;scrollbar-width:none}
+#frequent-list{position:relative;overflow-x:auto;margin:0 -14px;padding:4px 14px 6px;scrollbar-width:none;touch-action:pan-x pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#frequent-list .held{position:relative;z-index:1;scale:1.05;cursor:grabbing;box-shadow:0 0 0 2px var(--brand2),0 4px 10px rgb(10 40 40/.25)}
 #frequent-list button{display:flex;align-items:center;gap:8px;flex:none;min-height:42px;padding:4px 14px 4px 8px;text-align:left;font-size:14px;line-height:1.2}
 #frequent-list b{display:block}
 #frequent-list small{color:var(--muted);font-size:13px}
@@ -167,26 +173,35 @@ button:disabled{opacity:.55}
 .dot{width:7px;height:7px;flex:none;border-radius:50%;background:var(--c)}
 .badge .dot{width:11px;height:11px}
 
+.food,.eat_out{--go:rotate(-14deg) scale(1.15)}.transport{--go:translateX(7px)}.income{--go:translateY(5px)}.invest{--go:translate(4px,-5px)}.force,.saving{--go:translateY(-5px)}.other_expense{--go:rotate(12deg) scale(1.1)}
 .pick{position:relative}
 .pick input{position:absolute;opacity:0}
-.pick span{display:flex;align-items:center;justify-content:center;height:100%;cursor:pointer;text-align:center;line-height:1.15}
+.pick span{display:flex;align-items:center;justify-content:center;height:100%;cursor:pointer;text-align:center;line-height:1.15;transition:color .2s,box-shadow .25s,scale .15s}
+.tiles .pick:active span{scale:.95}
 .tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
-.tiles span{flex-direction:column;gap:2px;min-height:54px;padding:5px 2px;border-radius:13px;background:var(--card);box-shadow:var(--shade);font-size:13px}
-.tiles svg{color:color-mix(in srgb,var(--c),#fff var(--lift))}
-.tiles input:checked+span{background:var(--c);color:#fff;font-weight:600}
+.tiles span{position:relative;isolation:isolate;overflow:hidden;flex-direction:column;gap:2px;min-height:54px;padding:5px 2px;border-radius:13px;background:var(--card);box-shadow:var(--shade);font-size:13px}
+.tiles svg{color:color-mix(in srgb,var(--c),#fff var(--lift));transition:color .2s,background .2s}
+.tiles span::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;background:linear-gradient(140deg,color-mix(in srgb,var(--c),#fff 12%),var(--c));opacity:0;transform:scale(.5);transition:opacity .2s,transform .28s cubic-bezier(.3,1.25,.5,1)}
+.tiles input:checked+span::before{opacity:1;transform:none}
+.tiles input:checked+span{color:#fff;font-weight:600;box-shadow:0 4px 12px color-mix(in srgb,var(--c) 35%,transparent)}
 .tiles input:checked+span svg{color:#fff}
-.segment{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;padding:3px;border-radius:13px;background:var(--track)}
+.segment{isolation:isolate;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;padding:3px;border-radius:13px;background:var(--track)}
 .five{grid-template-columns:1.05fr .95fr 1.05fr 1.2fr 1.1fr}
-.segment span{gap:4px;min-height:38px;border-radius:10px;font-size:14px;color:var(--muted)}
+.segment span{position:relative;gap:4px;min-height:38px;border-radius:10px;font-size:14px;color:var(--muted)}
 .five span{font-size:13px;letter-spacing:-.01em}
-.segment input:checked+span{background:var(--pill);color:var(--ink);font-weight:600;box-shadow:var(--shade)}
+.segment input:checked+span{color:var(--ink);font-weight:600}
+.segment input:checked+span::before,nav a[aria-current]::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;background:var(--pill);box-shadow:var(--shade);transform-origin:0 0}
 .pick input:focus-visible+span,button:focus-visible,nav a:focus-visible{outline:3px solid var(--brand2);outline-offset:2px}
-#date{margin-top:7px;height:44px;width:100%;padding:0 14px;border:0;border-radius:12px;background:var(--card);box-shadow:var(--shade)}
-#choices{padding:12px 14px 0}
-#choices p{font-weight:600;margin:0 0 6px 2px}
-#choices button{flex:1;font-size:18px}
-#save{position:sticky;bottom:calc(64px + env(safe-area-inset-bottom))}
-#choices:not([hidden])+#save{position:static}
+/* legend chỉ thành phần tử flex khi có float. */
+#days{display:flex;align-items:center;gap:12px;margin-top:18px}
+#days legend{float:left;margin:0 0 0 2px}
+#days .segment{flex:1}
+#date{grid-area:1/3;z-index:1;width:100%;min-height:0;margin:0;padding:0 4px;border:0;border-radius:10px;font-size:13px;opacity:0;cursor:pointer}
+.pick:has(:checked)+#date.plain{opacity:1;background:var(--pill)}
+.pick:has(+#date){grid-area:1/3}
+.pick:has(+#date:focus-visible) span{outline:3px solid var(--brand2);outline-offset:2px}
+/* Luôn chừa sẵn chỗ cho thanh khoản chờ một dòng (45px): thanh hiện hay ẩn thì nút Lưu vẫn đứng yên. */
+#save{margin-top:24px;transition:bottom .2s;position:sticky;bottom:calc(58px + max(45px,var(--tray,0px)) + env(safe-area-inset-bottom))}
 
 #month h1{font-size:16px;font-weight:500;opacity:.9}
 .total{font-size:42px;font-weight:700;line-height:1.15;letter-spacing:-.02em}
@@ -207,28 +222,84 @@ section.card{margin:12px 14px 0;padding:14px 16px;border-radius:18px;background:
 .foot button{flex:1}
 
 nav{position:fixed;inset:auto 0 0;display:flex;background:var(--card);box-shadow:0 -1px 0 var(--rule);padding-bottom:env(safe-area-inset-bottom)}
-nav a{flex:1;height:54px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;color:var(--muted);text-decoration:none;font-size:13px}
+nav a{position:relative;transition:color .2s;flex:1;height:36px;margin:4px;border-radius:12px;display:flex;align-items:center;justify-content:center;gap:7px;color:var(--muted);text-decoration:none;font-size:14px}
+nav a svg{width:20px;height:20px}
+nav a[aria-current]::before{background:color-mix(in srgb,var(--brand2) 12%,var(--card));box-shadow:none}
 nav a[aria-current]{color:color-mix(in srgb,var(--brand2),#fff var(--lift));font-weight:600}
+#tray{position:fixed;inset:auto 8px calc(52px + env(safe-area-inset-bottom));max-width:504px;margin:0 auto;padding:0 10px;overflow:hidden;border-radius:14px;background:var(--card);box-shadow:0 0 0 1px var(--rule),0 6px 20px rgb(10 40 40/.16);--c:var(--brand2);font-size:14px;line-height:1.2}
+#tray.ok{--c:#15803d}#tray.warn{--c:#d9640d}
+#tray.warn{background:color-mix(in srgb,var(--c) 7%,var(--card));box-shadow:0 0 0 1px color-mix(in srgb,var(--c) 35%,var(--card)),0 6px 20px rgb(10 40 40/.16)}
+#tray .track{margin:0 -10px;border-radius:0;height:3px;background:color-mix(in srgb,var(--c) 18%,var(--card))}
+#tray .track i{border-radius:0 3px 3px 0;background:var(--c);transition:width .4s}
+/* Mọi dòng cao đúng 42px dù có nút hay không: khoản đổi trạng thái thì thanh không nhích. */
+#tray-line,#tray-list li{display:flex;align-items:center;gap:8px;min-height:42px;padding:2px 0}
+#tray-list{max-height:35vh;overflow-y:auto}
+#tray-list li{border-top:1px solid color-mix(in srgb,var(--ink) 9%,transparent)}
+#tray small{color:var(--muted);font-size:13px}
+#tray .badge{width:28px;height:28px;border-radius:9px}#tray .badge svg{width:17px;height:17px}
+#tray .what{flex:1;overflow-wrap:anywhere}
+#tray .what b{font-weight:600;margin-right:6px}
+#tray .cut:not(.full){display:flex;align-items:baseline}
+#tray .cut:not(.full)>*{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#tray .cut:not(.full)>small{flex:none}
+#tray .cut:not(.full)>.why{flex:1 1 0;min-width:40%}
+#tray .mark{display:grid;place-items:center;width:20px;height:20px;margin:0 4px;flex:none;border-radius:50%;background:var(--c);color:#fff;font:700 13px/1 system-ui}
+#tray.ok .mark::before{content:"✓"}#tray.warn .mark::before{content:"!"}
+#tray.busy .mark{background:none;border:2.5px solid color-mix(in srgb,var(--c) 25%,var(--card));border-top-color:var(--c);animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(1turn)}}
+#tray button{flex:none;min-height:36px;padding:0 11px;border-radius:18px;background:var(--card);color:color-mix(in srgb,var(--brand2),#fff var(--lift));box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--brand2) 45%,var(--card));font-weight:600;white-space:nowrap}
+#tray .cross{display:grid;place-items:center;width:34px;padding:0;margin-left:-2px;background:none;box-shadow:none;color:var(--muted)}
+#tray .cross svg,#tray .binned svg{width:20px;height:20px;overflow:visible}
+#tray .lid{transform-origin:19px 7px;transition:transform .15s}
+#tray .cross:active{color:var(--bad)}#tray .cross:active .lid{transform:rotate(28deg)}
+@media(hover:hover){#tray .cross:hover{color:var(--bad)}#tray .cross:hover .lid{transform:rotate(28deg)}}
+#tray .binned{display:grid;place-items:center;width:28px;height:28px;flex:none;color:var(--bad);animation:shake .3s calc(var(--delay) + .4s) both}
+#tray .binned .lid{animation:lid .5s var(--delay) both}
+#tray .gone b{display:inline-block;color:var(--muted);transform-origin:0 50%;background:linear-gradient(var(--bad),var(--bad)) 0 55%/0 2px no-repeat;animation:strike .35s var(--delay) forwards}
+#tray .back{position:relative;overflow:hidden}
+#tray .back::after{content:"";position:absolute;inset:auto 0 0;height:3px;background:var(--brand2);transform-origin:0 0;animation:drain 3.5s var(--delay) linear both}
+@keyframes lid{0%,60%{transform:rotate(38deg)}to{transform:none}}
+@keyframes shake{25%{transform:rotate(-9deg)}60%{transform:rotate(7deg)}to{transform:none}}
+@keyframes strike{to{background-size:100% 2px;opacity:.75}}
+@keyframes drain{to{transform:scaleX(0)}}
+/* Bề rộng cố định, và các dòng dưới chừa đúng chỗ của nút +n: tiền với thùng rác mới thẳng cột. */
+#tray .sum{min-width:52px;padding:0 5px}
+#tray-list li{padding-right:52px}
+#tray .more{display:flex;align-items:center;justify-content:center;gap:5px;width:44px;min-height:28px;padding:0;background:color-mix(in srgb,var(--c) 14%,var(--card));color:color-mix(in srgb,var(--c),var(--ink) 25%);box-shadow:none}
+#tray .more::after{content:"";width:6px;height:6px;margin-top:3px;border:solid currentColor;border-width:2px 0 0 2px;transform:rotate(45deg)}
+#tray .more.open::after{margin-top:-3px;transform:rotate(225deg)}
+@media(prefers-reduced-motion:reduce){#save,.cell::after,.pick span,.tiles svg,.tiles span::before,nav a{transition:none!important}#tray .mark{animation:none!important}#tray .track i{transition:none}#tray .binned,#tray .binned .lid{animation:none}}
 #toast{position:fixed;z-index:1;left:14px;right:14px;top:calc(12px + env(safe-area-inset-top));max-width:492px;margin:0 auto;padding:14px 16px;border-radius:14px;background:var(--ink);color:var(--bg);box-shadow:0 8px 28px rgb(0 0 0/.28)}
-@media(max-width:380px){.five span{font-size:12px;gap:3px}.dot{width:6px;height:6px}}
-@media(max-height:700px){.tiles span{flex-direction:row;justify-content:flex-start;text-align:left;gap:6px;min-height:42px;padding:3px 5px 3px 8px}.tiles svg{width:18px;height:18px}}
+@media(max-width:380px){#tray .badge{display:none}#tray button{padding:0 9px}.five span{font-size:12px;gap:3px}.dot{width:6px;height:6px}}
+@media(max-height:700px){#save{margin-top:24px}.tiles span{flex-direction:row;justify-content:flex-start;text-align:left;gap:6px;min-height:42px;padding:3px 5px 3px 8px}.tiles svg{width:18px;height:18px}}
+@media(max-height:639px){#days{margin-top:10px}#save{margin-top:14px}}
+@media(min-height:780px) and (max-width:899px){
+section:not(.hero),fieldset{margin-top:14px}
+.tiles span{min-height:68px;gap:4px}
+.tiles svg{width:32px;height:32px;padding:6px;border-radius:10px;background:color-mix(in srgb,var(--c) 12%,var(--card))}
+.tiles input:checked+span svg{background:rgb(255 255 255/.2)}
+.segment span{min-height:42px}
+#days{margin-top:24px}
+#save{margin-top:28px}
+}
 @media(min-width:560px){nav{border-radius:18px 18px 0 0}#add .hero,#month .hero{margin-top:14px;border-radius:22px}}
-@media(hover:hover){button:not(:disabled):hover,.pick span:hover{filter:brightness(.96)}}
+@media(hover:hover){button:not(:disabled):hover,.tiles span:hover{filter:brightness(.96)}}
 @media(min-width:900px){
-body{padding:0}
-body:has(>#add:not([hidden])){display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:24px;align-items:start;max-width:1240px;margin:0 auto;padding:24px}
+body{padding:0 0 max(45px,var(--tray,0px))}
+body:has(>#add:not([hidden])){display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:24px;align-items:start;max-width:1240px;margin:0 auto;padding:24px 24px calc(24px + max(45px,var(--tray,0px)))}
 #add,#month{width:100%;max-width:none;margin:0}
 #tabs{display:none}
 #add .hero,#month .hero{margin:0}
 .duo{padding:20px}
 #add section:not(.hero),fieldset{padding:0;margin-top:18px}
-#frequent-list{flex-wrap:wrap;margin:0;padding:0}
+#frequent-list{flex-wrap:wrap;overflow:visible;margin:0;padding:0}
 .tiles span{min-height:64px;font-size:14px}
 .segment span{min-height:44px}
 .five span{font-size:clamp(12px,1.15vw,14px)}
-#choices{padding:18px 0 0}
+#tray{inset:auto max(24px,calc(50vw - 596px)) 16px auto;width:460px;border-radius:14px;overflow:hidden;box-shadow:0 8px 28px rgb(0 0 0/.25)}
 .main{width:100%;margin:20px 0 0}
-#save{position:static}
+#days{margin-top:24px}
+#save{position:static;margin-top:24px}
 #month{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
 #month .hero,.wide{grid-column:1/-1}
 section.card{margin:0;padding:18px 20px}
