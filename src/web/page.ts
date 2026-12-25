@@ -41,10 +41,10 @@ export const HTML = `<!doctype html>
   <form id="entry-form" autocomplete="off">
     <section class="hero">
       <label for="amount">Số tiền</label>
-      <input id="amount" class="line big" maxlength="20" autocapitalize="off" spellcheck="false" placeholder="40k" required>
+      <input id="amount" class="line big" maxlength="20" autocapitalize="off" spellcheck="false" placeholder="vd. 40k" required>
       <p class="hint">40 là 40.000đ, 1tr5 là 1.500.000đ</p>
       <label for="description">Mô tả</label>
-      <input id="description" class="line" maxlength="120" placeholder="ăn trưa" required>
+      <input id="description" class="line" maxlength="120" placeholder="vd. ăn trưa" required>
     </section>
     <section id="frequent" hidden>
       <h2>Hay ghi, bấm là lưu luôn</h2>
