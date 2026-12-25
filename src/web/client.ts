@@ -284,7 +284,8 @@ function renderTray() {
       const more = action('+' + rest.length, () => { showAll = !showAll; renderTray(); });
       more.className = showAll ? 'more open' : 'more';
       more.setAttribute('aria-label', showAll ? 'Thu gọn' : 'Xem ' + rest.length + ' khoản còn lại');
-      line.push(more);
+      // Ngay sau tên, trước các nút: nút và thùng rác của mọi dòng mới thẳng cột.
+      line.splice(2, 0, more);
     } else showAll = false;
     $('tray-line').replaceChildren(...line);
     $('tray-list').replaceChildren(...(showAll ? rest : []).map((job) => el('li', '',
