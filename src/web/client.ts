@@ -268,6 +268,7 @@ function action(text, run) {
 }
 
 let showAll = false;
+let room = 0;
 
 /** Lời báo khi không có khoản nào phải xem. */
 function trayText(waiting) {
@@ -357,7 +358,10 @@ function renderTray() {
     }
   }
   // Chừa chỗ để thanh này không đè lên nút Lưu và cuối trang.
-  document.documentElement.style.setProperty('--tray', $('tray').offsetHeight + 'px');
+  // Đang mở danh sách thì giữ chỗ cao nhất: từng khoản ghi xong rút đi, nút Lưu vẫn đứng yên tới khi thu gọn.
+  const height = $('tray').offsetHeight;
+  room = showAll && height ? Math.max(room, height) : height;
+  document.documentElement.style.setProperty('--tray', room + 'px');
 }
 
 $('entry-form').addEventListener('submit', (e) => {

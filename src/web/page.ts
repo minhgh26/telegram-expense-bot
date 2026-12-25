@@ -231,7 +231,8 @@ nav a[aria-current]{color:color-mix(in srgb,var(--brand2),#fff var(--lift));font
 #tray.warn{background:color-mix(in srgb,var(--c) 7%,var(--card));box-shadow:0 0 0 1px color-mix(in srgb,var(--c) 35%,var(--card)),0 6px 20px rgb(10 40 40/.16)}
 #tray .track{margin:0 -10px;border-radius:0;height:3px;background:color-mix(in srgb,var(--c) 18%,var(--card))}
 #tray .track i{border-radius:0 3px 3px 0;background:var(--c);transition:width .4s}
-#tray-line,#tray-list li{display:flex;align-items:center;gap:8px;min-height:40px;padding:3px 0}
+/* Mọi dòng cao đúng 42px dù có nút hay không: khoản đổi trạng thái thì thanh không nhích. */
+#tray-line,#tray-list li{display:flex;align-items:center;gap:8px;min-height:42px;padding:2px 0}
 #tray-list{max-height:35vh;overflow-y:auto}
 #tray-list li{border-top:1px solid color-mix(in srgb,var(--ink) 9%,transparent)}
 #tray small{color:var(--muted);font-size:13px}
