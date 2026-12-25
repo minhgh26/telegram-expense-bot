@@ -1,6 +1,6 @@
 // node scripts/setup-telegram.mjs
-// Sinh TELEGRAM_SECRET, tim ALLOWED_CHAT_ID tu tin nhan ban vua gui cho bot,
-// va dat danh sach lenh. Ghi tat ca vao .dev.vars.
+// Sinh TELEGRAM_SECRET, tim ALLOWED_CHAT_ID tu tin nhan ban vua gui cho bot.
+// Ghi tat ca vao .dev.vars. Menu lenh do bot tu dang ky: src/telegram/menu.ts.
 import { createInterface } from 'node:readline/promises';
 import { randomUUID } from 'node:crypto';
 import { loadEnv, saveVar } from './lib/dev-vars.mjs';
@@ -58,34 +58,5 @@ if (!env.TELEGRAM_SECRET) {
 } else {
   console.log('TELEGRAM_SECRET: da co san, giu nguyen');
 }
-
-// --- Danh sach lenh ---
-const commands = [
-  ['food', 'Ăn uống sinh hoạt'],
-  ['eat_out', 'Ăn ngoài'],
-  ['transport', 'Phương tiện di chuyển'],
-  ['force', 'Chi tiêu bắt buộc'],
-  ['other', 'Linh tinh'],
-  ['other_expense', 'Chi tiêu khác'],
-  ['income', 'Thu nhập'],
-  ['invest', 'Đầu tư'],
-  ['saving', 'Tiết kiệm'],
-  ['undo', 'Hoàn tác khoản vừa ghi'],
-  ['today', 'Xem chi tiêu hôm nay'],
-  ['thang', 'Xem một tháng, so với tháng trước (vd. /thang 11)'],
-  ['han', 'Số chưa trả của thẻ và ví, đặt ngày nhắc'],
-  ['saoluu', 'Sao lưu file Excel và tìm dòng nghi trùng'],
-  ['bieudo', 'Ảnh biểu đồ chi tiêu (vd. /bieudo 11, /bieudo nam)'],
-  ['nam', 'Tổng kết năm (vd. /nam 2026)'],
-  ['reauth', 'Cấp quyền lại OneDrive'],
-  ['help', 'Hướng dẫn cú pháp'],
-].map(([command, description]) => ({ command, description }));
-
-const setCmd = await (await fetch(api('setMyCommands'), {
-  method: 'POST',
-  headers: { 'content-type': 'application/json' },
-  body: JSON.stringify({ commands }),
-})).json();
-console.log(`Danh sach lenh: ${setCmd.ok ? `da dat ${commands.length} lenh` : 'THAT BAI ' + JSON.stringify(setCmd)}`);
 
 console.log('\nXong. Buoc tiep: nap secrets va deploy.');

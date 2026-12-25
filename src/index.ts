@@ -5,6 +5,7 @@ import { remindDue } from './handlers/due';
 import { handleOAuthCallback } from './handlers/oauthCallback';
 import { drainOutbox } from './handlers/outbox';
 import { handleUpdate, type TelegramUpdate } from './router';
+import { registerMenu } from './telegram/menu';
 
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
@@ -58,5 +59,6 @@ export default {
       console.error('remindDue', err);
     }
     await weeklyBackup(env, ctrl.scheduledTime);
+    await registerMenu(env);
   },
 } satisfies ExportedHandler<Env>;

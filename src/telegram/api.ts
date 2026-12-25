@@ -30,7 +30,7 @@ export async function sendMessage(
 export async function editMessage(
   env: Env, chatId: number, messageId: number, html: string, replyMarkup?: unknown,
 ): Promise<void> {
-  await edit(env, 'editMessageText', {
+  await callTelegram(env, 'editMessageText', {
     chat_id: chatId, message_id: messageId, text: html, parse_mode: 'HTML',
     ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
   });
@@ -40,20 +40,21 @@ export async function editMessage(
 export async function editButtons(
   env: Env, chatId: number, messageId: number, replyMarkup?: unknown,
 ): Promise<void> {
-  await edit(env, 'editMessageReplyMarkup', {
+  await callTelegram(env, 'editMessageReplyMarkup', {
     chat_id: chatId, message_id: messageId,
     ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
   });
 }
 
-/** Không ném khi Telegram từ chối: lúc sửa tin thì Excel đã được sửa xong. */
-async function edit(env: Env, method: string, body: unknown): Promise<void> {
+/** Trả `false`, không ném, khi Telegram từ chối: lúc sửa tin thì Excel đã được sửa xong. */
+export async function callTelegram(env: Env, method: string, body: unknown): Promise<boolean> {
   const res = await fetch(api(env, method), {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
   });
   if (!res.ok) console.error(`${method} that bai:`, res.status, await res.text());
+  return res.ok;
 }
 
 /** Gửi ảnh kèm chú thích. Trả về false khi Telegram không nhận, để người gọi trả lời bằng chữ. */

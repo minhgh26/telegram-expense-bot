@@ -81,26 +81,10 @@ Ngày làm: `<điền>`
 
 ---
 
-## 3. Đăng ký danh sách lệnh với BotFather
+## 3. Danh sách lệnh (menu "/")
 
-Nhắn `/setcommands` → chọn bot → dán:
-
-```
-food - Ăn uống sinh hoạt
-eat_out - Ăn ngoài
-transport - Phương tiện di chuyển
-force - Chi tiêu bắt buộc
-other - Linh tinh
-other_expense - Chi tiêu khác
-income - Thu nhập
-invest - Đầu tư
-saving - Tiết kiệm
-undo - Hoàn tác khoản vừa ghi
-today - Xem chi tiêu hôm nay
-thang - Xem một tháng, so với tháng trước (vd. /thang 11)
-saoluu - Sao lưu file Excel và tìm dòng nghi trùng
-help - Hướng dẫn cú pháp
-```
+Không phải làm gì: bot tự đăng ký menu trong vòng 5 phút sau mỗi lần deploy. Danh sách nằm ở
+`src/telegram/menu.ts`.
 
 ---
 
