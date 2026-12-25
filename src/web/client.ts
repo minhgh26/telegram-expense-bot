@@ -233,9 +233,10 @@ function edit(job) {
   $('description').value = e.description;
   pick('category', e.category);
   pick('source', e.source);
-  pick('day', 'other');
+  const day = ['0', '1'].find((back) => vnDate(Number(back)) === e.date) || 'other';
+  pick('day', day);
   $('date').value = e.date;
-  $('date').hidden = false;
+  $('date').hidden = day !== 'other';
   syncSources();
   remove(job);
   location.hash = '#ghi';
@@ -353,8 +354,8 @@ $('entry-form').addEventListener('submit', (e) => {
   });
   $('amount').value = '';
   $('description').value = '';
-  pick('day', '0');
-  $('date').hidden = true;
+  // "Ngày khác" thì giữ cả ngày đã chọn, để ghi bù nhiều khoản của một ngày cũ.
+  if (day !== 'other') pick('day', '0');
   animatePicks();
   // Đang gõ phím thì về ô tiền để nhập tiếp; bấm nút trên điện thoại thì đừng bật bàn phím lên.
   if (typing || wide.matches) $('amount').focus();
