@@ -193,7 +193,7 @@ button:disabled{opacity:.55}
 #days .segment{flex:1}
 #date{height:44px;width:100%;padding:0 14px;border:0;border-radius:12px;background:var(--card);box-shadow:var(--shade)}
 /* Luôn chừa sẵn chỗ cho thanh khoản chờ một dòng (45px): thanh hiện hay ẩn thì nút Lưu vẫn đứng yên. */
-#save{margin-top:18px;transition:bottom .2s;position:sticky;bottom:calc(58px + max(45px,var(--tray,0px)) + env(safe-area-inset-bottom))}
+#save{margin-top:24px;transition:bottom .2s;position:sticky;bottom:calc(58px + max(45px,var(--tray,0px)) + env(safe-area-inset-bottom))}
 
 #month h1{font-size:16px;font-weight:500;opacity:.9}
 .total{font-size:42px;font-weight:700;line-height:1.15;letter-spacing:-.02em}
@@ -262,14 +262,14 @@ nav a[aria-current]{color:color-mix(in srgb,var(--brand2),#fff var(--lift));font
 @media(prefers-reduced-motion:reduce){#save,.pick span,.tiles svg,.tiles span::before,nav a{transition:none!important}#tray .mark{animation:none!important}#tray .track i{transition:none}#tray .binned,#tray .binned .lid{animation:none}}
 #toast{position:fixed;z-index:1;left:14px;right:14px;top:calc(12px + env(safe-area-inset-top));max-width:492px;margin:0 auto;padding:14px 16px;border-radius:14px;background:var(--ink);color:var(--bg);box-shadow:0 8px 28px rgb(0 0 0/.28)}
 @media(max-width:380px){#tray .badge{display:none}#tray button{padding:0 9px}.five span{font-size:12px;gap:3px}.dot{width:6px;height:6px}}
-@media(max-height:700px){#save{margin-top:12px}.tiles span{flex-direction:row;justify-content:flex-start;text-align:left;gap:6px;min-height:42px;padding:3px 5px 3px 8px}.tiles svg{width:18px;height:18px}}
+@media(max-height:700px){#save{margin-top:24px}.tiles span{flex-direction:row;justify-content:flex-start;text-align:left;gap:6px;min-height:42px;padding:3px 5px 3px 8px}.tiles svg{width:18px;height:18px}}
 @media(min-height:780px) and (max-width:899px){
 section:not(.hero),fieldset{margin-top:14px}
-.tiles span{min-height:74px;gap:4px}
+.tiles span{min-height:68px;gap:4px}
 .tiles svg{width:32px;height:32px;padding:6px;border-radius:10px;background:color-mix(in srgb,var(--c) 12%,var(--card))}
 .tiles input:checked+span svg{background:rgb(255 255 255/.2)}
 .segment span{min-height:42px}
-#save{margin-top:42px}
+#save{margin-top:48px}
 }
 @media(min-width:560px){nav{border-radius:18px 18px 0 0}#add .hero,#month .hero{margin-top:14px;border-radius:22px}}
 @media(hover:hover){button:not(:disabled):hover,.tiles span:hover{filter:brightness(.96)}}
@@ -287,7 +287,7 @@ body:has(>#add:not([hidden])){display:grid;grid-template-columns:minmax(0,5fr) m
 .five span{font-size:clamp(12px,1.15vw,14px)}
 #tray{inset:auto max(24px,calc(50vw - 596px)) 16px auto;width:460px;border-radius:14px;overflow:hidden;box-shadow:0 8px 28px rgb(0 0 0/.25)}
 .main{width:100%;margin:20px 0 0}
-#save{position:static;margin-top:20px}
+#save{position:static;margin-top:24px}
 #month{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
 #month .hero,.wide{grid-column:1/-1}
 section.card{margin:0;padding:18px 20px}

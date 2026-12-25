@@ -145,7 +145,12 @@ $('entry-form').addEventListener('change', () => {
   const opening = other && $('date').hidden;
   if (opening) $('date').value = vnDate(0);
   $('date').hidden = !other;
-  if (opening) appear($('date'));
+  if (opening) {
+    appear($('date'));
+    // Màn hình thấp thì nút Lưu nổi sát hoặc đè lên ô ngày: cuộn thêm cho hở ra.
+    const gap = $('save').getBoundingClientRect().top - $('days').getBoundingClientRect().bottom;
+    if (gap < 24) scrollBy({ top: 24 - gap, behavior: calm.matches ? 'auto' : 'smooth' });
+  }
 });
 
 // ── Hàng chờ gửi ───────────────────────────────────────────
