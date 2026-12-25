@@ -39,7 +39,7 @@ Vị trí của ngày và mô tả linh hoạt — bot quét token, không đọ
 ### Lệnh khác
 
 `/undo` hoàn tác khoản gần nhất · `/today` chi tiêu hôm nay · `/thang` xem một tháng
-· `/reauth` cấp quyền lại OneDrive · `/help`
+· `/saoluu` sao lưu và tìm dòng nghi trùng · `/reauth` cấp quyền lại OneDrive · `/help`
 
 ### Xem và so sánh tháng
 
@@ -56,6 +56,20 @@ là **Trả ngay**), và phần chênh lệch so với tháng kia.
 Có tháng này trong phép so thì **cả hai tháng chỉ tính đến hết ngày hôm nay** (ngày 24 thì so
 1–24 với 1–24). Khoản thiếu ngày không tính vào phép so này, bot ghi rõ số tiền bị bỏ ra.
 Tháng 1 so với tháng 12 ở file năm trước; năm đó không có file thì bot nói rõ là chưa so được.
+
+### Sao lưu và dòng nghi trùng
+
+8 giờ sáng thứ Hai, bot chép file Excel vào thư mục `Sao lưu` cạnh file gốc
+(`Theo dõi chi tiêu 2026 - 2026-12-28.xlsx`) rồi báo các dòng nghi trùng của tháng trước và
+tháng này. Trong tháng 1, bot sao lưu cả file năm cũ. `/saoluu` làm việc đó ngay.
+
+**Nghi trùng** = cùng ngày, cùng số tiền, cùng mô tả (không phân biệt hoa thường, dấu, thẻ/ví).
+Bot chỉ báo, **không tự xoá dòng nào**. Tin thứ Hai chỉ liệt kê nhóm mới so với bản sao lưu
+trước; `/saoluu` liệt kê tất cả. Bản sao lưu không bao giờ bị ghi đè hay xoá.
+
+Sao lưu lỗi thì bot thử lại mỗi 5 phút đến 8:55, vẫn lỗi mới nhắn. Khôi phục: mở bản sao lưu
+trên OneDrive, chép các dòng cần lấy lại vào file gốc. Đừng xoá file gốc rồi đổi tên bản sao
+lưu: bot tìm file theo id, không theo tên.
 
 ### Số tiền
 

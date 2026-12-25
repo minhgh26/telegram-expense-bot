@@ -8,9 +8,9 @@ import type { VNMonth } from '../parse/month';
 export const formatVND = (n: number): string =>
   `${Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.')}đ`;
 
-const dm = (d: VNDate) => `${String(d.d).padStart(2, '0')}/${String(d.m).padStart(2, '0')}`;
+export const dm = (d: VNDate) => `${String(d.d).padStart(2, '0')}/${String(d.m).padStart(2, '0')}`;
 
-const esc = (s: string) =>
+export const esc = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /** Căn phải cột số trong khối <pre> để dễ đọc trên điện thoại. */
@@ -142,7 +142,8 @@ export function helpText(note: NoteConfig): string {
     ),
     '',
     '<b>Lệnh khác</b>',
-    '/undo /today /thang /reauth /help',
+    '/undo /today /thang /saoluu /reauth /help',
+    '<code>/saoluu</code> sao lưu file Excel và tìm dòng nghi trùng (tự chạy 8h sáng thứ Hai)',
     '',
     '<b>Xem tháng</b>',
     '<code>/thang</code> tháng này · <code>/thang 11</code> tháng cũ · '

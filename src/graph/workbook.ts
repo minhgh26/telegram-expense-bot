@@ -4,11 +4,13 @@ import { DATE_COL, ROW_WIDTH, type RowValues, type SheetData } from './sheet';
 import { missingWorkbookText, workbookIdOf } from './workbook-year';
 
 /** Mọi hàm dưới đây nhận `year`: tên bảng và sheet trùng nhau giữa các file năm. */
-const item = (env: Env, year: number) => {
+const itemId = (env: Env, year: number): string => {
   const id = workbookIdOf(env, year);
   if (!id) throw new Error(missingWorkbookText(year));
-  return `/me/drive/items/${id}/workbook`;
+  return id;
 };
+const workbook = (id: string) => `/me/drive/items/${id}/workbook`;
+const item = (env: Env, year: number) => workbook(itemId(env, year));
 const tbl = (env: Env, year: number, table: string) =>
   `${item(env, year)}/tables/${encodeURIComponent(table)}`;
 
@@ -95,9 +97,14 @@ export async function readTableRows(env: Env, year: number, table: string): Prom
  * tháng nên biên dưới của sheet trôi liên tục.
  */
 export async function readSheet(env: Env, year: number, sheet: string): Promise<SheetData> {
+  return readSheetOf(env, itemId(env, year), sheet);
+}
+
+/** Như `readSheet` nhưng nhận thẳng id file — dùng cho bản sao lưu, vốn không thuộc năm nào. */
+export async function readSheetOf(env: Env, id: string, sheet: string): Promise<SheetData> {
   const r = (await graphFetch(
     env,
-    `${item(env, year)}/worksheets('${encodeURIComponent(sheet)}')` +
+    `${workbook(id)}/worksheets('${encodeURIComponent(sheet)}')` +
     `/usedRange(valuesOnly=true)?$select=address,values`,
   )) as { address: string; values: unknown[][] };
   return { address: r.address, values: r.values ?? [] };

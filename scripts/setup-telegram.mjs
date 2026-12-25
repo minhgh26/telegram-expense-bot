@@ -73,6 +73,7 @@ const commands = [
   ['undo', 'Hoàn tác khoản vừa ghi'],
   ['today', 'Xem chi tiêu hôm nay'],
   ['thang', 'Xem một tháng, so với tháng trước (vd. /thang 11)'],
+  ['saoluu', 'Sao lưu file Excel và tìm dòng nghi trùng'],
   ['reauth', 'Cấp quyền lại OneDrive'],
   ['help', 'Hướng dẫn cú pháp'],
 ].map(([command, description]) => ({ command, description }));
