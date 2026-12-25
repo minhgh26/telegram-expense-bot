@@ -33,7 +33,7 @@ async function api(path, body) {
   }
   const data = await res.json().catch(() => ({ error: 'Máy chủ đang lỗi. Bạn thử lại sau ít phút.' }));
   if (res.status === 401 && path !== 'login') { showLogin(); throw new Error(data.error); }
-  if (!res.ok && !data.choices) throw new Error(data.error);
+  if (!res.ok && !data.choices) throw Object.assign(new Error(data.error), { status: res.status });
   return data;
 }
 
@@ -151,7 +151,7 @@ async function pump() {
       offline = !!err.offline;
       // Mất mạng hoặc hết phiên: chưa rõ đã ghi chưa, giữ lại để gửi tiếp với đúng id này.
       if (offline || !$('login').hidden) { job.state = 'wait'; break; }
-      Object.assign(job, { state: 'fail', error: err.message });
+      Object.assign(job, { state: 'fail', error: err.message, invalid: err.status === 422 });
     }
   }
   pumping = false;
@@ -166,18 +166,6 @@ async function pump() {
 }
 addEventListener('online', pump);
 addEventListener('beforeunload', (e) => { if (having('wait', 'send', 'ask', 'fail').length) e.preventDefault(); });
-
-function trayText() {
-  const waiting = having('wait', 'send').length;
-  const stuck = having('ask', 'fail').length;
-  if (offline && waiting) return 'Mất mạng. Có mạng lại là tự gửi ' + waiting + ' khoản.';
-  if (waiting) return 'Đang ghi ' + waiting + ' khoản' + (stuck ? ', ' + stuck + ' khoản cần bạn xem' : '');
-  if (stuck) return stuck + ' khoản cần bạn xem';
-  const held = having('done').filter((j) => j.result === 'queued').length;
-  if (held) return 'OneDrive đang lỗi. Bot giữ ' + held + ' khoản và tự ghi lại mỗi 5 phút.';
-  if (having('done').some((j) => j.result === 'duplicate')) return 'Máy chủ đã nhận từ lần gửi trước. Xem tin ✅ trong Telegram.';
-  return 'Đã ghi xong';
-}
 
 const drop = (job) => { jobs = jobs.filter((j) => j !== job); renderTray(); };
 const resend = (job, amount) => {
@@ -212,49 +200,57 @@ function action(text, run) {
   return b;
 }
 
-const STATE_TEXT = { send: 'đang ghi…', wait: 'chờ', ask: 'chọn số tiền', fail: 'chưa ghi được' };
-const ROWS = 3;
 let showAll = false;
-let opened = null;
 
-/** Một dòng trên thanh. Khoản cần xem bấm vào thì mở ra các nút, mỗi lúc chỉ mở một khoản. */
-function trayRow(job) {
-  const line = pair('span', titleOf(job.entry), STATE_TEXT[job.state]);
-  if (job.state === 'wait' || job.state === 'send') return el('li', '', line);
-  const head = action('', () => { opened = job; renderTray(); });
-  head.className = 'row';
-  head.append(line);
-  if (job !== opened) return el('li', 'stuck', head);
-  return el('li', 'stuck', head, el('small', '', job.error || 'Bạn muốn ghi bao nhiêu?'), el('div', '',
-    ...(job.state === 'ask'
-      ? job.choices.map((n) => action(money(n), () => resend(job, n)))
-      : [action('Thử lại', () => resend(job, job.entry.amount)), action('Sửa', () => edit(job))]),
-    action('Bỏ', () => drop(job))));
+/** Lời báo khi không có khoản nào phải xem. */
+function trayText(waiting) {
+  if (offline && waiting.length) return 'Mất mạng, ' + waiting.length + ' khoản chờ gửi';
+  if (waiting.length) return 'Đang ghi ' + titleOf(waiting[0].entry);
+  const done = having('done');
+  const held = done.filter((j) => j.result === 'queued').length;
+  if (held) return 'OneDrive lỗi, bot giữ ' + held + ' khoản và tự ghi lại sau';
+  if (done.some((j) => j.result === 'duplicate')) return 'Máy chủ đã nhận từ trước. Xem tin ✅ trong Telegram.';
+  return 'Đã ghi xong';
 }
 
-/** Chỉ liệt kê khoản chưa xong; khoản ghi được rồi thì rời khỏi thanh. */
+/** Khoản cần xem gói trong một dòng: tên bên trái, nút bên phải. */
+function stuckLine(job) {
+  const cross = action('✕', () => drop(job));
+  cross.setAttribute('aria-label', 'Bỏ khoản ' + titleOf(job.entry));
+  const text = el('span', 'what', titleOf(job.entry));
+  if (job.error) text.append(el('small', '', job.error));
+  return [text,
+    ...(job.state === 'ask' ? job.choices.map((n) => action(money(n), () => resend(job, n)))
+      : job.invalid ? [action('Sửa', () => edit(job))]
+        : [action('Thử lại', () => resend(job, job.entry.amount))]),
+    cross];
+}
+
+/** Một dòng cho khoản đang chờ; khoản ghi được rồi thì rời khỏi thanh. "+n" mở các khoản còn lại. */
 function renderTray() {
   clearTimeout(clearTimer);
   const waiting = having('wait', 'send');
   const stuck = having('ask', 'fail');
   $('tray').hidden = !jobs.length || !$('login').hidden;
   if (jobs.length) {
-    if (!stuck.includes(opened)) opened = stuck[0];
     const left = [...stuck, ...waiting];
+    const rest = offline && !stuck.length ? left : left.slice(1);
     $('tray').className = offline && waiting.length ? 'warn' : waiting.length ? 'busy' : stuck.length ? 'warn' : 'ok';
-    $('tray-text').textContent = trayText();
     const part = jobs.length - left.length + (having('send').length ? 0.5 : 0);
     $('tray-bar').style.width = (100 * part / jobs.length) + '%';
-    const rows = (showAll ? left : left.slice(0, ROWS)).map(trayRow);
-    if (left.length > ROWS) {
-      const more = action(showAll ? 'Thu gọn' : 'Còn ' + (left.length - ROWS) + ' khoản nữa', () => { showAll = !showAll; renderTray(); });
+    const line = stuck.length ? stuckLine(stuck[0]) : [el('span', 'what', trayText(waiting))];
+    if (rest.length) {
+      const more = action(showAll ? '▾' : '+' + rest.length, () => { showAll = !showAll; renderTray(); });
       more.className = 'more';
-      rows.push(el('li', '', more));
+      more.setAttribute('aria-label', showAll ? 'Thu gọn' : 'Xem ' + rest.length + ' khoản còn lại');
+      line.push(more);
     } else showAll = false;
-    $('tray-list').replaceChildren(...rows);
+    $('tray-line').replaceChildren(...line);
+    $('tray-list').replaceChildren(...(showAll ? rest : []).map((job) => el('li', '',
+      ...(stuck.includes(job) ? stuckLine(job) : [el('span', 'what', titleOf(job.entry)), el('small', '', 'chờ')]))));
     if (!left.length) {
       const plain = having('done').every((j) => j.result === 'written');
-      clearTimer = setTimeout(() => { jobs = []; renderTray(); }, plain ? 2500 : 8000);
+      clearTimer = setTimeout(() => { jobs = []; renderTray(); }, plain ? 2000 : 8000);
     }
   }
   // Chừa chỗ để thanh này không đè lên nút Lưu và cuối trang.

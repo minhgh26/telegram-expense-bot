@@ -98,7 +98,7 @@ export const HTML = `<!doctype html>
 </main>
 
 <p id="toast" role="status" hidden></p>
-<div id="tray" hidden><div class="track"><i id="tray-bar"></i></div><p id="tray-text" role="status"></p><ul id="tray-list"></ul></div>
+<div id="tray" hidden><div class="track"><i id="tray-bar"></i></div><div id="tray-line" role="status"></div><ul id="tray-list"></ul></div>
 <nav id="tabs" hidden><a href="#ghi" id="tab-ghi">${icon('add')}Ghi khoản</a><a href="#thang" id="tab-thang">${icon('chart')}Tháng này</a></nav>
 </body>
 </html>
@@ -124,7 +124,7 @@ export const STYLE_CSS = `
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html,body{margin:0;min-height:100%}
-body{background:var(--bg);color:var(--ink);font:16px/1.45 Roboto,system-ui,sans-serif;padding-bottom:calc(66px + var(--tray,0px) + env(safe-area-inset-bottom));-webkit-tap-highlight-color:transparent}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 Roboto,system-ui,sans-serif;padding-bottom:calc(54px + var(--tray,0px) + env(safe-area-inset-bottom));-webkit-tap-highlight-color:transparent}
 main,nav{max-width:520px;margin:0 auto}
 h1,h2,p,ul,dl,dd,fieldset,em{margin:0;padding:0;border:0;font-style:normal;list-style:none}
 input,button{font:inherit;color:inherit}
@@ -182,7 +182,7 @@ button:disabled{opacity:.55}
 .segment input:checked+span{background:var(--pill);color:var(--ink);font-weight:600;box-shadow:var(--shade)}
 .pick input:focus-visible+span,button:focus-visible,nav a:focus-visible{outline:3px solid var(--brand2);outline-offset:2px}
 #date{margin-top:7px;height:44px;width:100%;padding:0 14px;border:0;border-radius:12px;background:var(--card);box-shadow:var(--shade)}
-#save{position:sticky;bottom:calc(64px + var(--tray,0px) + env(safe-area-inset-bottom))}
+#save{position:sticky;bottom:calc(52px + var(--tray,0px) + env(safe-area-inset-bottom))}
 
 #month h1{font-size:16px;font-weight:500;opacity:.9}
 .total{font-size:42px;font-weight:700;line-height:1.15;letter-spacing:-.02em}
@@ -203,28 +203,24 @@ section.card{margin:12px 14px 0;padding:14px 16px;border-radius:18px;background:
 .foot button{flex:1}
 
 nav{position:fixed;inset:auto 0 0;display:flex;background:var(--card);box-shadow:0 -1px 0 var(--rule);padding-bottom:env(safe-area-inset-bottom)}
-nav a{flex:1;height:54px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;color:var(--muted);text-decoration:none;font-size:13px}
+nav a{flex:1;height:44px;display:flex;align-items:center;justify-content:center;gap:7px;color:var(--muted);text-decoration:none;font-size:13px}
 nav a[aria-current]{color:color-mix(in srgb,var(--brand2),#fff var(--lift));font-weight:600}
-#tray{position:fixed;inset:auto 0 calc(54px + env(safe-area-inset-bottom));max-width:520px;margin:0 auto;padding:0 14px 8px;background:var(--card);box-shadow:0 -4px 16px rgb(0 0 0/.12);--c:var(--brand2)}
+#tray{position:fixed;inset:auto 0 calc(44px + env(safe-area-inset-bottom));max-width:520px;margin:0 auto;padding:0 14px;background:var(--card);box-shadow:0 -2px 10px rgb(0 0 0/.1);--c:var(--brand2);font-size:14px;line-height:1.25}
 #tray.ok{--c:#15803d}#tray.warn{--c:#c2570c}
-#tray .track{margin:0 -14px 8px;border-radius:0;height:5px;overflow:hidden}
+#tray .track{margin:0 -14px;border-radius:0;height:3px;overflow:hidden}
 #tray .track i{border-radius:0;background:var(--c);transition:width .4s}
 #tray.busy .track i{animation:pulse 1s ease-in-out infinite alternate}
 @keyframes pulse{to{opacity:.45}}
 @media(prefers-reduced-motion:reduce){#tray .track i{animation:none!important;transition:none}}
-#tray-text{font-size:14px;font-weight:600;overflow-wrap:anywhere}
-#tray-list{max-height:40vh;overflow-y:auto}
-#tray-list li{font-size:14px;border-top:1px solid var(--rule)}
-#tray-list li:first-child{margin-top:8px}
-#tray-list .pair{padding:7px 0}
-#tray-list .pair span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#tray-list .pair b{font-weight:400;color:var(--muted)}
-#tray-list .stuck .pair b{color:var(--bad);font-weight:600}
-#tray-list small{display:block;color:var(--muted);font-size:14px;overflow-wrap:anywhere}
-#tray-list div{display:flex;gap:8px;margin:6px 0 4px}
-#tray-list button{flex:1;padding:6px 8px;background:var(--track);box-shadow:none;white-space:nowrap}
-#tray-list .row,#tray-list .more{display:flex;width:100%;min-height:36px;padding:0;background:none;text-align:left}
-#tray-list .more{align-items:center;color:color-mix(in srgb,var(--brand2),#fff var(--lift));font-weight:600}
+#tray-line,#tray-list li{display:flex;align-items:center;gap:6px;min-height:32px;padding:2px 0}
+#tray-list{max-height:35vh;overflow-y:auto}
+#tray-list li{border-top:1px solid var(--rule)}
+#tray .what{flex:1;overflow-wrap:anywhere;font-weight:600}
+#tray-list .what{font-weight:400}
+#tray small{color:var(--muted);font-size:13px;font-weight:400}
+#tray .what small{display:block}
+#tray button{flex:none;min-height:40px;padding:0 10px;border-radius:10px;background:var(--track);box-shadow:none;white-space:nowrap}
+#tray .more{min-height:32px;min-width:44px;background:none;color:color-mix(in srgb,var(--brand2),#fff var(--lift));font-weight:700}
 #toast{position:fixed;z-index:1;left:14px;right:14px;top:calc(12px + env(safe-area-inset-top));max-width:492px;margin:0 auto;padding:14px 16px;border-radius:14px;background:var(--ink);color:var(--bg);box-shadow:0 8px 28px rgb(0 0 0/.28)}
 @media(max-width:380px){.five span{font-size:12px;gap:3px}.dot{width:6px;height:6px}}
 @media(max-height:700px){.tiles span{flex-direction:row;justify-content:flex-start;text-align:left;gap:6px;min-height:42px;padding:3px 5px 3px 8px}.tiles svg{width:18px;height:18px}}
