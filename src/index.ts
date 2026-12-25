@@ -1,5 +1,6 @@
 import { allowedChatIds, type Env } from './env';
 import { OAUTH_CALLBACK_PATH } from './graph/pkce';
+import { weeklyBackup } from './handlers/backup';
 import { handleOAuthCallback } from './handlers/oauthCallback';
 import { drainOutbox } from './handlers/outbox';
 import { handleUpdate, type TelegramUpdate } from './router';
@@ -42,7 +43,13 @@ export default {
     return new Response('ok');
   },
 
-  async scheduled(_ctrl: ScheduledController, env: Env): Promise<void> {
-    await drainOutbox(env);
+  async scheduled(ctrl: ScheduledController, env: Env): Promise<void> {
+    // Hàng đợi trước, để bản sao lưu chứa cả khoản vừa ghi lại được.
+    try {
+      await drainOutbox(env);
+    } catch (err) {
+      console.error('drainOutbox', err);
+    }
+    await weeklyBackup(env, ctrl.scheduledTime);
   },
 } satisfies ExportedHandler<Env>;

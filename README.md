@@ -39,7 +39,8 @@ Vị trí của ngày và mô tả linh hoạt — bot quét token, không đọ
 ### Lệnh khác
 
 `/undo` hoàn tác khoản gần nhất · `/today` chi tiêu hôm nay · `/thang` xem một tháng
-· `/nam` tổng kết năm · `/reauth` cấp quyền lại OneDrive · `/help`
+· `/nam` tổng kết năm · `/saoluu` sao lưu và tìm dòng nghi trùng
+· `/reauth` cấp quyền lại OneDrive · `/help`
 
 ### Nút dưới tin ✅
 
@@ -95,6 +96,23 @@ nhúng sẵn bằng `scripts/build-font.py`.
 - **5 khoản lớn nhất.** Các khoản trùng cả mô tả lẫn số tiền gộp thành một dòng, ví dụ `(12 lần)`.
 
 Không đọc được tháng nào thì bot nói rõ các tổng chưa gồm tháng đó.
+
+### Sao lưu và dòng nghi trùng
+
+8 giờ sáng thứ Hai, bot chép file Excel vào thư mục `Sao lưu` cạnh file gốc
+(`Theo dõi chi tiêu 2026 - 2026-12-28.xlsx`) rồi báo các dòng nghi trùng của tháng trước và
+tháng này. Trong tháng 1, bot sao lưu cả file năm cũ. `/saoluu` làm việc đó ngay.
+
+**Nghi trùng** = cùng ngày, cùng số tiền, cùng mô tả (không phân biệt hoa thường, dấu, thẻ/ví).
+Hai dòng cùng ngày, cùng số tiền nhưng khác mô tả thì bot hỏi AI của Cloudflare xem có phải cùng
+một khoản không. Mỗi lần hỏi tốn dưới 100 trong 10.000 neuron miễn phí mỗi ngày; hết lượt hoặc AI
+lỗi thì bot bỏ bước này và nói rõ trong tin, sao lưu vẫn chạy.
+Bot chỉ báo, **không tự xoá dòng nào**. Tin thứ Hai chỉ liệt kê nhóm mới so với bản sao lưu
+trước; `/saoluu` liệt kê tất cả. Bản sao lưu không bao giờ bị ghi đè hay xoá.
+
+Sao lưu lỗi thì bot thử lại mỗi 5 phút đến 8:55, vẫn lỗi mới nhắn. Khôi phục: mở bản sao lưu
+trên OneDrive, chép các dòng cần lấy lại vào file gốc. Đừng xoá file gốc rồi đổi tên bản sao
+lưu: bot tìm file theo id, không theo tên.
 
 ### Số tiền
 

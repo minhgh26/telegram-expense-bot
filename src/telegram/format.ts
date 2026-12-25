@@ -149,8 +149,9 @@ export function helpText(note: NoteConfig): string {
     ),
     '',
     '<b>Lệnh khác</b>',
-    '/undo /today /thang /bieudo /nam /reauth /help',
+    '/undo /today /thang /bieudo /nam /saoluu /reauth /help',
     'Dưới mỗi tin ✅ có nút Hoàn tác, Đổi nhóm, Sửa tiền.',
+    '<code>/saoluu</code> sao lưu file Excel và tìm dòng nghi trùng (tự chạy 8h sáng thứ Hai)',
     '',
     '<b>Xem tháng</b>',
     '<code>/thang</code> tháng này · <code>/thang 11</code> tháng cũ · '

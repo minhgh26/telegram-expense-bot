@@ -98,6 +98,17 @@ có ít nhất một **dòng trống**. Dọn bảng chỉ thêm, không bao gi�
 chỉ gửi một tin cảnh báo, không làm khoản vào hàng đợi ghi lại. `/undo` không dọn.
 _Tránh_: "sắp xếp" trống không — dọn gồm cả việc thêm dòng trống.
 
+**Sao lưu**:
+Chép nguyên file Excel thành một file mới trong thư mục `Sao lưu` cạnh file gốc. Chạy 8 giờ
+sáng thứ Hai và khi người dùng gửi `/saoluu`. Bot không ghi đè và không xoá bản sao lưu nào.
+
+**Dòng nghi trùng**:
+Có hai loại. Nghi trùng y hệt: các dòng cùng ngày, cùng số tiền, cùng mô tả (không phân biệt hoa thường, dấu, nguồn trả sau),
+kể cả khi nằm ở hai nhóm khác nhau. AI đoán trùng: hai dòng cùng ngày, cùng số tiền, mô tả khác
+chữ nhưng AI cho là cùng một khoản ("cà phê", "cafe sữa"). Chỉ là nghi ngờ: gửi xe hai lần một ngày cũng trông y hệt,
+nên bot chỉ báo, không bao giờ tự xoá.
+_Tránh_: "dòng trùng" trống không — chỉ người dùng mới biết có trùng thật hay không.
+
 **Dòng trống**:
 Dòng của bảng chi tiêu có cả ba ô (mô tả, ngày, số tiền) rỗng. Dòng thiếu một phần — ví dụ
 có mô tả mà chưa có số tiền — không phải dòng trống và không bao giờ bị xoá.

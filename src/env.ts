@@ -1,5 +1,7 @@
 export interface Env {
   DB: D1Database;
+  /** Workers AI, chỉ để so nghĩa hai mô tả. Thiếu thì bot vẫn chạy, chỉ bỏ bước đó. */
+  AI?: Ai;
   MS_CLIENT_ID: string;
   /** File của năm `WORKBOOK_YEAR`. */
   DRIVE_ITEM_ID: string;
