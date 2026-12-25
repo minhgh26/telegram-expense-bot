@@ -10,7 +10,7 @@ export const formatVND = (n: number): string =>
 
 const dm = (d: VNDate) => `${String(d.d).padStart(2, '0')}/${String(d.m).padStart(2, '0')}`;
 
-const esc = (s: string) =>
+export const esc = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /** Căn phải cột số trong khối <pre> để dễ đọc trên điện thoại. */
@@ -143,6 +143,7 @@ export function helpText(note: NoteConfig): string {
     '',
     '<b>Lệnh khác</b>',
     '/undo /today /thang /reauth /help',
+    'Dưới mỗi tin ✅ có nút Hoàn tác, Đổi nhóm, Sửa tiền.',
     '',
     '<b>Xem tháng</b>',
     '<code>/thang</code> tháng này · <code>/thang 11</code> tháng cũ · '

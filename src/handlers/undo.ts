@@ -1,11 +1,11 @@
-import { takeLastWrite } from '../db';
+import { claimEntryByContent, takeLastWrite } from '../db';
 import type { Env } from '../env';
 import { findRowIndex } from '../graph/find-row';
 import type { RowValues } from '../graph/sheet';
 import { deleteRow, readTableRows } from '../graph/workbook';
 import { serialYear } from '../parse/date';
-import { sendMessage } from '../telegram/api';
-import { formatVND } from '../telegram/format';
+import { editButtons, sendMessage } from '../telegram/api';
+import { esc, formatVND } from '../telegram/format';
 
 export async function handleUndo(env: Env, chatId: number): Promise<void> {
   const last = await takeLastWrite(env.DB, chatId);
@@ -36,12 +36,16 @@ export async function handleUndo(env: Env, chatId: number): Promise<void> {
   if (index === null) {
     await sendMessage(
       env, chatId,
-      `⚠️ Không thấy dòng nào khớp khoản vừa ghi (${label}) ` +
+      `⚠️ Không thấy dòng nào khớp khoản vừa ghi (${esc(label)}) ` +
       'trong bảng. Không hoàn tác để tránh xoá nhầm — bạn sửa tay trong Excel giúp.',
     );
     return;
   }
 
   await deleteRow(env, year, last.tableName, index);
-  await sendMessage(env, chatId, `↩️ Đã hoàn tác: ${label}`);
+  await sendMessage(env, chatId, `↩️ Đã hoàn tác: ${esc(label)}`);
+
+  // Gỡ nút dưới tin ✅ của khoản vừa xoá: còn nút thì bấm tiếp sẽ sửa nhầm khoản giống hệt.
+  const entry = await claimEntryByContent(env.DB, chatId, last.tableName, last.valuesJson);
+  if (entry) await editButtons(env, chatId, entry.messageId);
 }
