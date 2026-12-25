@@ -64,7 +64,7 @@ export const HTML = `<!doctype html>
       <div><label for="amount">Số tiền (40 = 40k)</label>
       <input id="amount" class="line" maxlength="20" autocapitalize="off" spellcheck="false" placeholder="vd. 40k" required></div>
       <div><label for="description">Mô tả</label>
-      <input id="description" class="line" maxlength="120" placeholder="vd. ăn trưa" required></div>
+      <input id="description" class="line" maxlength="120" autocapitalize="none" placeholder="vd. ăn trưa" required></div>
     </section>
     <section id="frequent" hidden>
       <h2>Hay ghi <small>bấm là lưu luôn</small></h2>
