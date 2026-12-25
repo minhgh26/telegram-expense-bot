@@ -139,17 +139,29 @@ function syncSources() {
   if (!ok) pick('source', '');
   animatePicks();
 }
-$('entry-form').addEventListener('change', () => {
-  syncSources();
+
+/** Nút "Ngày khác" kiêm luôn ô chọn ngày: đang chọn thì hiện chính ngày đó, vd. "CN 20/12". */
+function showDay() {
   const other = picked('day').value === 'other';
-  const opening = other && $('date').hidden;
-  if (opening) $('date').value = vnDate(0);
-  $('date').hidden = !other;
-  if (opening) {
-    appear($('date'));
-    // Màn hình thấp thì nút Lưu nổi sát hoặc đè lên ô ngày: cuộn thêm cho hở ra.
-    const gap = $('save').getBoundingClientRect().top - $('days').getBoundingClientRect().bottom;
-    if (gap < 24) scrollBy({ top: 24 - gap, behavior: calm.matches ? 'auto' : 'smooth' });
+  if (other && !$('date').value) $('date').value = vnDate(0);
+  const [y, m, d] = $('date').value.split('-').map(Number);
+  document.querySelector('#day-other+span em').textContent = other
+    ? ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][new Date(Date.UTC(y, m - 1, d)).getUTCDay()] + ' ' + d + '/' + m
+    : 'Ngày khác';
+}
+$('entry-form').addEventListener('change', () => { syncSources(); showDay(); });
+
+// Ô ngày trong suốt nằm đè lên nút "Ngày khác": chạm một lần là vừa chọn mục này vừa mở lịch của máy.
+$('date').addEventListener('click', () => {
+  if (picked('day').value !== 'other') {
+    $('date').value = vnDate(0);
+    pick('day', 'other');
+    animatePicks();
+    showDay();
+  }
+  // Điện thoại tự mở lịch khi chạm; trên máy tính phải gọi. Không gọi được thì hiện ô ngày ra để gõ.
+  if (matchMedia('(hover:hover)').matches) {
+    try { $('date').showPicker(); } catch { $('date').classList.add('plain'); }
   }
 });
 
@@ -241,7 +253,7 @@ function edit(job) {
   const day = ['0', '1'].find((back) => vnDate(Number(back)) === e.date) || 'other';
   pick('day', day);
   $('date').value = e.date;
-  $('date').hidden = day !== 'other';
+  showDay();
   syncSources();
   remove(job);
   location.hash = '#ghi';
@@ -363,6 +375,7 @@ $('entry-form').addEventListener('submit', (e) => {
   $('description').value = '';
   // "Ngày khác" thì giữ cả ngày đã chọn, để ghi bù nhiều khoản của một ngày cũ.
   if (day !== 'other') pick('day', '0');
+  showDay();
   animatePicks();
   // Đang gõ phím thì về ô tiền để nhập tiếp; bấm nút trên điện thoại thì đừng bật bàn phím lên.
   if (typing || wide.matches) $('amount').focus();
@@ -377,7 +390,7 @@ function fill(f) {
   syncSources();
   pick('source', f.source);
   animatePicks();
-  for (const id of ['amount', 'description']) motion($(id).parentElement, [{}, { scale: 1.04, offset: .4 }, {}], 300);
+  for (const id of ['amount', 'description']) motion($(id), [{}, { scale: 1.04, offset: .4 }, {}], 300);
 }
 
 async function loadFrequent() {

@@ -61,10 +61,8 @@ export const HTML = `<!doctype html>
 <main id="add" hidden>
   <form id="entry-form" autocomplete="off">
     <section class="hero duo">
-      <div><label for="amount">Số tiền (40 = 40k)</label>
-      <input id="amount" class="line" maxlength="20" autocapitalize="off" spellcheck="false" placeholder="vd. 40k" required></div>
-      <div><label for="description">Mô tả</label>
-      <input id="description" class="line" maxlength="120" autocapitalize="none" placeholder="vd. ăn trưa" required></div>
+      <input id="amount" class="line" aria-label="Số tiền, 40 là 40k" maxlength="20" autocapitalize="off" spellcheck="false" placeholder="Số tiền" required>
+      <input id="description" class="line" aria-label="Mô tả" maxlength="120" autocapitalize="none" placeholder="Mô tả" required>
     </section>
     <section id="frequent" aria-label="Khoản hay ghi, bấm để điền vào ô, ấn giữ để đổi vị trí" hidden>
       <div id="frequent-list" class="quick"></div>
@@ -79,7 +77,7 @@ export const HTML = `<!doctype html>
 }</div></fieldset>
     <fieldset id="days"><legend>Ngày</legend><div class="segment">${
   radios('day', [['0', 'Hôm nay'], ['1', 'Hôm qua'], ['other', 'Ngày khác']])
-}</div><input type="date" id="date" aria-label="Chọn ngày" hidden></fieldset>
+}<input type="date" id="date" aria-label="Chọn ngày khác"></div></fieldset>
     <button class="main" id="save">Lưu</button>
   </form>
 </main>
@@ -139,12 +137,11 @@ body:has(>#login:not([hidden])){padding:0}
 #login img{border-radius:18px;box-shadow:0 6px 20px rgb(0 0 0/.25);display:block}
 #login h1{font-size:34px;line-height:1.15;margin:18px 0 8px}
 #login label{display:block;margin:26px 0 6px;font-size:14px}
-.duo{display:grid;grid-template-columns:2fr 3fr;gap:8px;padding:calc(12px + env(safe-area-inset-top)) 14px 14px}
-.duo div{background:rgb(255 255 255/.15);border-radius:12px;padding:6px 12px 5px}
-.duo div:focus-within{background:rgb(255 255 255/.24);box-shadow:0 0 0 2px var(--on)}
-.duo label{display:block;font-size:13px;white-space:nowrap;opacity:.9}
+.duo{display:grid;grid-template-columns:2fr 3fr;gap:8px;padding:calc(10px + env(safe-area-inset-top)) 14px 12px}
 .line{width:100%;background:none;border:0;padding:0;font-size:20px;height:32px;color:var(--on);outline:0}
-.line::placeholder{color:var(--on);opacity:.5}
+.line::placeholder{color:var(--on);opacity:.6;font-weight:400}
+.duo .line{height:44px;padding:0 12px;border-radius:12px;background:rgb(255 255 255/.15)}
+.duo .line:focus{background:rgb(255 255 255/.24);box-shadow:0 0 0 2px var(--on)}
 #amount{font-size:23px;font-weight:700}
 #code{background:rgb(255 255 255/.15);border-radius:12px;height:54px;padding:0 14px;letter-spacing:.04em}
 #code:focus{box-shadow:0 0 0 2px var(--on)}
@@ -188,10 +185,13 @@ button:disabled{opacity:.55}
 .segment input:checked+span::before,nav a[aria-current]::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;background:var(--pill);box-shadow:var(--shade);transform-origin:0 0}
 .pick input:focus-visible+span,button:focus-visible,nav a:focus-visible{outline:3px solid var(--brand2);outline-offset:2px}
 /* legend chỉ thành phần tử flex khi có float. */
-#days{display:flex;flex-wrap:wrap;align-items:center;gap:7px 12px}
+#days{display:flex;align-items:center;gap:12px}
 #days legend{float:left;margin:0 0 0 2px}
 #days .segment{flex:1}
-#date{height:44px;width:100%;padding:0 14px;border:0;border-radius:12px;background:var(--card);box-shadow:var(--shade)}
+#date{grid-area:1/3;z-index:1;width:100%;min-height:0;margin:0;padding:0 4px;border:0;border-radius:10px;font-size:13px;opacity:0;cursor:pointer}
+.pick:has(:checked)+#date.plain{opacity:1;background:var(--pill)}
+.pick:has(+#date){grid-area:1/3}
+.pick:has(+#date:focus-visible) span{outline:3px solid var(--brand2);outline-offset:2px}
 /* Luôn chừa sẵn chỗ cho thanh khoản chờ một dòng (45px): thanh hiện hay ẩn thì nút Lưu vẫn đứng yên. */
 #save{margin-top:24px;transition:bottom .2s;position:sticky;bottom:calc(58px + max(45px,var(--tray,0px)) + env(safe-area-inset-bottom))}
 
