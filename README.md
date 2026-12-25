@@ -68,10 +68,11 @@ Tháng 1 so với tháng 12 ở file năm trước; năm đó không có file th
 
 Đặt nhiều nguồn trong một tin: mỗi dòng một nguồn. Tin nhắc gửi về tài khoản đã đặt.
 
-- **Cuối tháng:** 9 giờ sáng ngày cuối tháng, một tin gộp số chưa trả của từng nguồn và tổng, tính đến
-  hết hôm trước, kể cả phần chưa chốt sao kê. Trả xong thì bấm **Đã trả hết**.
-- **Trước hạn:** kỳ đã chốt mà chưa bấm Đã trả thì bot nhắc một lần, trước hạn 3 ngày. Tin gộp cuối
-  tháng còn đến kịp trước hạn thì bot để tin đó nhắc.
+- **Cuối tháng:** 9 giờ sáng mỗi ngày từ 28 tới hết tháng (tháng 2 từ 3 ngày trước ngày cuối), một tin gộp số chưa trả của từng nguồn và tổng, tính đến
+  hết hôm trước, kể cả phần chưa chốt sao kê. Bấm **Đã trả hết** thì bot thôi nhắc;
+  khoản tiêu sau đó dồn sang tháng sau.
+- **Trước hạn:** kỳ đã chốt mà chưa bấm Đã trả thì bot nhắc mỗi sáng, từ 3 ngày trước hạn
+  tới ngày hạn. Ngày nào còn tin gộp cuối tháng kịp trước hạn thì bot để tin đó nhắc.
 
 Nguồn mới đặt được coi như đã trả hết đến cuối tháng trước. Khoản ghi bù cho ngày đã bấm Đã trả sẽ
 không được tính vào số chưa trả. Số tiền cộng từ các khoản mang nhãn của nguồn đó (khoản tiêu đúng

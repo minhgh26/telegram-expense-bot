@@ -154,11 +154,16 @@ describe('/han', () => {
 });
 
 describe('tin gộp cuối tháng', () => {
-  it('đúng một tin lúc 9 giờ ngày cuối tháng, gồm phần chưa chốt, về tài khoản đã đặt', async () => {
+  it('mỗi ngày một tin lúc 9 giờ từ 28, gồm phần chưa chốt, về tài khoản đã đặt', async () => {
     const bot = setup();
     await bot.say(ALL, 2);
-    // HSBC hạn 1/1 đã trong khoảng 3 ngày, nhưng để tin gộp nhắc.
-    at(2026, 12, 29); expect(await bot.cron()).toEqual([]);
+    at(2026, 12, 27); expect(await bot.cron()).toEqual([]);
+    // HSBC hạn 1/1 đã trong khoảng 3 ngày, nhưng chỉ có tin gộp, không có tin riêng.
+    for (const d of [28, 29, 30]) {
+      at(2026, 12, d);
+      expect(await bot.cron()).toEqual([expect.stringContaining('Cuối tháng')]);
+      expect(await bot.cron()).toEqual([]);
+    }
     at(2026, 12, 31, 8); expect(await bot.cron()).toEqual([]);
     at(2026, 12, 31, 9);
     expect(await bot.cron()).toEqual([[
@@ -186,6 +191,24 @@ describe('tin gộp cuối tháng', () => {
     expect((await bot.cron())[0]).toMatch(/Tổng +108\.000đ/);
   });
 
+  it('bấm ngày 28 → thôi nhắc tới hết tháng dù có tiêu thêm', async () => {
+    const bot = setup();
+    await bot.say(ALL);
+    at(2026, 12, 28); await bot.cron();
+    await bot.press();
+    for (const d of [28, 29, 30, 31]) { at(2026, 12, d, 10); expect(await bot.cron()).toEqual([]); }
+    at(2027, 1, 28);
+    expect((await bot.cron())[0]).toMatch(/Tổng +108\.000đ/);
+  });
+
+  it('tháng 2 bắt đầu từ ngày 25', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const bot = setup();
+    await bot.say(ALL);
+    at(2027, 2, 24); expect(await bot.cron()).toEqual([]);
+    at(2027, 2, 25); expect(await bot.cron()).toHaveLength(1);
+  });
+
   it('không bấm gì → vẫn nhắc trước hạn của từng nguồn còn nợ', async () => {
     const bot = setup();
     await bot.say(ALL);
@@ -195,8 +218,12 @@ describe('tin gộp cuối tháng', () => {
     expect(text).toContain('Hạn trả: <b>01/01</b> (hôm nay)');
     expect(text).toContain('Cần trả: <b>30.000đ</b>');
     expect(await bot.press()).toContain('Thẻ HSBC: đã trả hết các khoản đến 07/12');
-    at(2027, 1, 7);
-    expect(await bot.cron()).toEqual([expect.stringContaining('Cần trả: <b>70.000đ</b>')]);
+    for (const d of [7, 8, 9, 10]) {
+      at(2027, 1, d);
+      expect(await bot.cron()).toEqual([expect.stringContaining('Cần trả: <b>70.000đ</b>')]);
+      expect(await bot.cron()).toEqual([]);
+    }
+    at(2027, 1, 11); expect(await bot.cron()).toEqual([]);
   });
 
   it('bấm nhầm thì hoàn lại được; bấm lại nút cũ không kéo lùi mốc', async () => {
@@ -246,7 +273,7 @@ describe('tin gộp cuối tháng', () => {
 });
 
 describe('nhắc trước hạn khi hạn nằm giữa tháng', () => {
-  it('đúng một tin trước hạn 3 ngày', async () => {
+  it('bắt đầu trước hạn 3 ngày, một tin mỗi ngày', async () => {
     const bot = setup();
     at(2026, 12, 10); await bot.say('/han hsbc 7 22');
     at(2026, 12, 18, 23); expect(await bot.cron()).toEqual([]);

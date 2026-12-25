@@ -223,15 +223,15 @@ export async function setPaidThrough(
 }
 
 /**
- * Giành quyền nhắc hạn `dueSerial`. `false` = đã nhắc rồi. Đánh dấu TRƯỚC khi gửi: đánh dấu
+ * Giành quyền nhắc ngày `serial`. `false` = hôm đó đã nhắc rồi. Đánh dấu TRƯỚC khi gửi: đánh dấu
  * sau mà ghi D1 lỗi thì cron gửi lại tin đó mỗi 5 phút.
  */
 export async function claimReminder(
-  db: D1Database, source: DeferredSource, dueSerial: number,
+  db: D1Database, source: DeferredSource, serial: number,
 ): Promise<boolean> {
   const r = await db.prepare(
     'UPDATE pay_due SET reminded_for = ? WHERE source = ? AND reminded_for IS NOT ?',
-  ).bind(dueSerial, source, dueSerial).run();
+  ).bind(serial, source, serial).run();
   return r.meta.changes > 0;
 }
 

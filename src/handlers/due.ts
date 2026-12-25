@@ -8,7 +8,9 @@ import { type DeferredSpending, deferredSpending } from '../graph/month';
 import type { SheetData } from '../graph/sheet';
 import { readSheet } from '../graph/workbook';
 import { type VNDate, fromExcelSerial, toExcelSerial, vnToday } from '../parse/date';
-import { monthEnd, nextStatement, parseDueCommand, previousMonthEnd } from '../parse/due';
+import {
+  monthEnd, monthReminderStart, nextStatement, parseDueCommand, previousMonthEnd,
+} from '../parse/due';
 import { answerCallback, sendMessage } from '../telegram/api';
 import {
   type DueItem, dueListText, monthReminderText, paidButton, paidText, reminderText, unpaidButton,
@@ -128,13 +130,20 @@ export async function handlePaidButton(
   );
 }
 
-/** Tin gộp 9 giờ sáng ngày cuối tháng: số chưa trả của mọi nguồn, kể cả phần chưa chốt sao kê. */
+/**
+ * Tin gộp mỗi sáng từ ngày 28 tới cuối tháng: số chưa trả của mọi nguồn, kể cả phần chưa chốt
+ * sao kê. Bấm Đã trả hết trong đợt này thì nguồn đó thôi được nhắc tới hết tháng.
+ */
 async function remindMonth(
-  env: Env, read: Reader, configs: Awaited<ReturnType<typeof listPayDue>>,
+  env: Env, read: Reader, all: Awaited<ReturnType<typeof listPayDue>>,
   today: VNDate, hour: number,
 ): Promise<void> {
   const serial = toExcelSerial(today);
-  if (serial !== monthEnd(today) || configs.every((p) => p.monthRemindedFor === serial)) return;
+  const start = monthReminderStart(today);
+  if (serial < start || all.every((p) => p.monthRemindedFor === serial)) return;
+  // Nút chốt đến hết hôm trước, nên bấm ngay ngày đầu của đợt cho mốc start - 1.
+  const configs = all.filter((p) => p.paidThrough < start - 1);
+  if (!configs.length) return;
   const through = serial - 1;
   const items = await dueItems(read, configs, today, through);
   if (items.some((i) => !i.amounts) && hour < GIVE_UP_HOUR) return;
@@ -149,7 +158,7 @@ async function remindMonth(
   if (!sent) await releaseMonthReminder(env.DB);
 }
 
-/** Lưới an toàn: kỳ đã chốt mà chưa trả thì nhắc một lần trước hạn. */
+/** Lưới an toàn: kỳ đã chốt mà chưa trả thì nhắc mỗi sáng từ 3 ngày trước hạn tới ngày hạn. */
 async function remindStatements(
   env: Env, read: Reader, configs: Awaited<ReturnType<typeof listPayDue>>,
   today: VNDate, hour: number,
@@ -157,10 +166,10 @@ async function remindStatements(
   const serial = toExcelSerial(today);
   for (const p of configs) {
     const s = nextStatement(p.cutoffDay, p.rule, today);
-    if (p.remindedFor === s.due || serial < s.due - LEAD_DAYS) continue;
+    if (p.remindedFor === serial || serial < s.due - LEAD_DAYS) continue;
     // Chưa qua ngày chốt thì số tiền còn đổi: đợi.
     if (serial <= s.last && serial < s.due) continue;
-    // Tin gộp cuối tháng vẫn đến kịp trước hạn: để tin đó nhắc.
+    // Tin gộp cuối tháng đang nhắc và vẫn kịp trước hạn: để tin đó nhắc.
     if (monthEnd(today) < s.due) continue;
 
     let spending: DeferredSpending | null = null;
@@ -170,7 +179,7 @@ async function remindStatements(
       console.error('tinh so can tra that bai:', err);
       if (hour < GIVE_UP_HOUR) continue;
     }
-    if (!await claimReminder(env.DB, p.source, s.due)) continue;
+    if (!await claimReminder(env.DB, p.source, serial)) continue;
     if (spending && spending.count === 0) continue;
     const sent = await sendMessage(
       env, p.chatId, reminderText(p.source, s, serial, spending), paidButton(s.last, p.source),
@@ -179,7 +188,7 @@ async function remindStatements(
   }
 }
 
-/** Chạy theo cron: một tin gộp cuối tháng, và mỗi hạn trả còn nợ nhắc đúng một lần. */
+/** Chạy theo cron: mỗi loại nhắc tối đa một tin một ngày, tới khi bấm Đã trả. */
 export async function remindDue(env: Env): Promise<void> {
   const now = Date.now();
   const hour = new Date(now + VN_OFFSET_MS).getUTCHours();

@@ -62,6 +62,14 @@ function dayIn(y: number, m: number, day: number): number {
 
 /** Ngày cuối của tháng chứa `today`. */
 export const monthEnd = ({ y, m }: VNDate): number => dayIn(y, m, 31);
+/**
+ * Ngày đầu tiên nhắc gộp cuối tháng: ngày 28, tức 3 ngày trước khi hết tháng 31 ngày.
+ * Tháng 2 thì 28 đã là cuối tháng nên lùi về 3 ngày trước ngày cuối.
+ */
+export function monthReminderStart(today: VNDate): number {
+  const end = monthEnd(today);
+  return today.m === 2 ? end - 3 : dayIn(today.y, today.m, 28);
+}
 /** Ngày cuối của tháng liền trước. */
 export const previousMonthEnd = ({ y, m }: VNDate): number => dayIn(y, m - 1, 31);
 
