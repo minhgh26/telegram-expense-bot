@@ -150,6 +150,7 @@ export function helpText(note: NoteConfig): string {
     '',
     '<b>Lệnh khác</b>',
     '/undo /today /thang /nam /reauth /help',
+    'Dưới mỗi tin ✅ có nút Hoàn tác, Đổi nhóm, Sửa tiền.',
     '',
     '<b>Xem tháng</b>',
     '<code>/thang</code> tháng này · <code>/thang 11</code> tháng cũ · '

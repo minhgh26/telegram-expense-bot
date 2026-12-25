@@ -41,6 +41,21 @@ Vị trí của ngày và mô tả linh hoạt — bot quét token, không đọ
 `/undo` hoàn tác khoản gần nhất · `/today` chi tiêu hôm nay · `/thang` xem một tháng
 · `/nam` tổng kết năm · `/reauth` cấp quyền lại OneDrive · `/help`
 
+### Nút dưới tin ✅
+
+Ghi xong, bot dọn bảng rồi hiện ba nút dưới tin xác nhận (chậm hơn tin một hai giây). Nút dùng
+được cho cả khoản cũ, không chỉ khoản gần nhất.
+
+| Nút | Việc |
+|---|---|
+| ↩️ Hoàn tác | xoá dòng khỏi Excel, tin ✅ đổi thành "Đã hoàn tác" |
+| 🏷 Đổi nhóm | chọn nhóm mới, dòng chuyển sang bảng của nhóm đó, giữ ngày và số tiền |
+| ✏️ Sửa tiền | nhắn số mới, ví dụ `45k`, không cần lệnh |
+
+Sửa xong thì tin ✅ cập nhật luôn cả ba dòng tổng. Khoản trả bằng thẻ hoặc ví trả sau chỉ đổi
+được giữa các nhóm chi. Bot tìm dòng theo nội dung: dòng đã bị sửa tay trong Excel thì bot
+báo không thấy và không đụng gì. Tin ✅ gửi trước khi có tính năng này không có nút.
+
 ### Xem và so sánh tháng
 
 | Gõ | Bot trả lời |

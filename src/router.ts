@@ -1,6 +1,7 @@
 import type { Env } from './env';
 import { hasWorkbook } from './graph/workbook-year';
 import { askAmount, resolveAmount } from './handlers/ambiguous';
+import { handleEntryButton, handleNewAmount } from './handlers/edit';
 import { handleMonth, handleToday } from './handlers/query';
 import { handleReauth } from './handlers/reauth';
 import { handleUndo } from './handlers/undo';
@@ -15,7 +16,7 @@ export interface TelegramUpdate {
   message?: { chat: { id: number }; from?: { id: number }; text?: string; date: number };
   callback_query?: {
     id: string; from: { id: number }; data?: string;
-    message?: { chat: { id: number } };
+    message?: { chat: { id: number }; message_id?: number };
   };
 }
 
@@ -25,6 +26,11 @@ export async function handleUpdate(
   const cb = update.callback_query;
   if (cb?.data?.startsWith('a:') && cb.message) {
     await resolveAmount(env, cb.id, cb.message.chat.id, cb.data);
+    return;
+  }
+
+  if (cb?.data?.startsWith('e:') && cb.message) {
+    await handleEntryButton(env, cb.id, cb.message.chat.id, cb.data, cb.message.message_id);
     return;
   }
 
@@ -46,6 +52,9 @@ export async function handleUpdate(
   if (nam) { await handleYear(env, chatId, nam[1] ?? ''); return; }
   // Đặt trên loadNote: /reauth phải chạy được đúng lúc bot không còn quyền đọc.
   if (/^\/reauth\b/i.test(text)) { await handleReauth(env, chatId, origin); return; }
+
+  // Chữ không có lệnh chỉ có nghĩa khi vừa bấm "Sửa tiền": nó là số tiền mới.
+  if (!text.startsWith('/') && await handleNewAmount(env, chatId, text)) return;
 
   const note = await loadNote(env);
   const parsed = parseMessage(

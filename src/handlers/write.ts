@@ -1,14 +1,15 @@
 import { CATEGORIES, type CategoryKey, sheetName, tableName } from '../config';
-import { clearLastWrite, enqueue, logWrite, setLastWrite } from '../db';
+import { clearLastWrite, enqueue, logWrite, newEntryId, setLastWrite } from '../db';
 import type { Env } from '../env';
 import { AuthExpiredError } from '../graph/auth';
 import type { RowValues } from '../graph/sheet';
-import { computeTotals } from '../graph/totals';
+import { computeTotals, type Totals } from '../graph/totals';
 import { appendRow, fixDateFormat, readSheet } from '../graph/workbook';
 import { toExcelSerial, vnToday } from '../parse/date';
 import type { ParsedEntry } from '../parse/message';
 import { sendMessage } from '../telegram/api';
 import { confirmation, entryLine } from '../telegram/format';
+import { attachEntryButtons } from './entry-buttons';
 import { tidyTable } from './tidy';
 
 export type ExactEntry = Omit<ParsedEntry, 'amount'> & {
@@ -34,6 +35,13 @@ export function destinationOf(e: { category: CategoryKey; date: { m: number } })
 export function buildRow(e: ExactEntry): RowValues {
   const description = e.source ? `[${e.source}] ${e.description}` : e.description;
   return [description, toExcelSerial(e.date), e.amount];
+}
+
+/** Tin ✅ của một khoản: dùng cả lúc vừa ghi lẫn lúc sửa bằng nút. */
+export function confirmationOf(e: ExactEntry, totals: Totals): string {
+  const today = vnToday(Date.now());
+  const isToday = today.y === e.date.y && today.m === e.date.m && today.d === e.date.d;
+  return confirmation({ ...e, label: CATEGORIES[e.category].label }, totals, isToday, today.y);
 }
 
 /** Khoản trên một dòng, để tin nhắn nói rõ đang nhắc tới khoản nào. */
@@ -76,6 +84,7 @@ export async function performWrite(
     }).catch(logLate('ghi nhật ký')),
   ]);
 
+  let messageId: number | null = null;
   try {
     const label = CATEGORIES[e.category].label;
     // Tổng theo ngày CỦA KHOẢN VỪA GHI, không phải hôm nay — để con số hiện ra
@@ -84,10 +93,7 @@ export async function performWrite(
       amount: e.amount, spend: CATEGORIES[e.category].spend,
     });
 
-    const today = vnToday(Date.now());
-    const isToday = today.y === e.date.y && today.m === e.date.m && today.d === e.date.d;
-
-    await sendMessage(env, chatId, confirmation({ ...e, label }, totals, isToday, today.y));
+    messageId = await sendMessage(env, chatId, confirmationOf(e, totals));
   } catch (err) {
     logLate('gửi tin xác nhận')(err);
   }
@@ -95,6 +101,15 @@ export async function performWrite(
   // Dọn SAU tin xác nhận và không bao giờ ném ra ngoài: ném ra là khoản bị đẩy vào hàng
   // đợi ghi lại và ghi trùng dù nó đã nằm trong Excel.
   await tidyTable(env, chatId, e.date.y, table);
+
+  // Nút chỉ hiện SAU khi dọn xong: bấm lúc bảng đang được sắp thì chỉ số dòng vừa tìm
+  // có thể trỏ sang khoản khác.
+  if (messageId !== null) {
+    await attachEntryButtons(env, {
+      id: newEntryId(), chatId, messageId,
+      tableName: table, valuesJson: JSON.stringify(values), entryJson: JSON.stringify(e),
+    }).catch(logLate('gắn nút dưới tin xác nhận'));
+  }
 }
 
 /**
