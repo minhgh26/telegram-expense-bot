@@ -78,7 +78,7 @@ export const HTML = `<!doctype html>
   radios('source', [['', 'Trả ngay'], ...Object.entries(DEFERRED_SOURCES)
     .map(([k, s]): [string, string, string, string] => [k, shortSource(s.label), '', '<i class="dot"></i>'])])
 }</div></fieldset>
-    <fieldset><legend>Ngày</legend><div class="segment">${
+    <fieldset id="days"><legend>Ngày</legend><div class="segment">${
   radios('day', [['0', 'Hôm nay'], ['1', 'Hôm qua'], ['other', 'Ngày khác']])
 }</div><input type="date" id="date" aria-label="Chọn ngày" hidden></fieldset>
     <button class="main" id="save">Lưu</button>
@@ -168,21 +168,30 @@ button:disabled{opacity:.55}
 .dot{width:7px;height:7px;flex:none;border-radius:50%;background:var(--c)}
 .badge .dot{width:11px;height:11px}
 
+.food,.eat_out{--go:rotate(-14deg) scale(1.15)}.transport{--go:translateX(7px)}.income{--go:translateY(5px)}.invest{--go:translate(4px,-5px)}.force,.saving{--go:translateY(-5px)}.other_expense{--go:rotate(12deg) scale(1.1)}
 .pick{position:relative}
 .pick input{position:absolute;opacity:0}
-.pick span{display:flex;align-items:center;justify-content:center;height:100%;cursor:pointer;text-align:center;line-height:1.15}
+.pick span{display:flex;align-items:center;justify-content:center;height:100%;cursor:pointer;text-align:center;line-height:1.15;transition:color .2s,box-shadow .25s,scale .15s}
+.tiles .pick:active span{scale:.95}
 .tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
-.tiles span{flex-direction:column;gap:2px;min-height:54px;padding:5px 2px;border-radius:13px;background:var(--card);box-shadow:var(--shade);font-size:13px}
-.tiles svg{color:color-mix(in srgb,var(--c),#fff var(--lift))}
-.tiles input:checked+span{background:linear-gradient(140deg,color-mix(in srgb,var(--c),#fff 12%),var(--c));color:#fff;font-weight:600;box-shadow:0 4px 12px color-mix(in srgb,var(--c) 35%,transparent)}
+.tiles span{position:relative;isolation:isolate;overflow:hidden;flex-direction:column;gap:2px;min-height:54px;padding:5px 2px;border-radius:13px;background:var(--card);box-shadow:var(--shade);font-size:13px}
+.tiles svg{color:color-mix(in srgb,var(--c),#fff var(--lift));transition:color .2s,background .2s}
+.tiles span::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;background:linear-gradient(140deg,color-mix(in srgb,var(--c),#fff 12%),var(--c));opacity:0;transform:scale(.5);transition:opacity .2s,transform .28s cubic-bezier(.3,1.25,.5,1)}
+.tiles input:checked+span::before{opacity:1;transform:none}
+.tiles input:checked+span{color:#fff;font-weight:600;box-shadow:0 4px 12px color-mix(in srgb,var(--c) 35%,transparent)}
 .tiles input:checked+span svg{color:#fff}
-.segment{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;padding:3px;border-radius:13px;background:var(--track)}
+.segment{isolation:isolate;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;padding:3px;border-radius:13px;background:var(--track)}
 .five{grid-template-columns:1.05fr .95fr 1.05fr 1.2fr 1.1fr}
-.segment span{gap:4px;min-height:38px;border-radius:10px;font-size:14px;color:var(--muted)}
+.segment span{position:relative;gap:4px;min-height:38px;border-radius:10px;font-size:14px;color:var(--muted)}
 .five span{font-size:13px;letter-spacing:-.01em}
-.segment input:checked+span{background:var(--pill);color:var(--ink);font-weight:600;box-shadow:var(--shade)}
+.segment input:checked+span{color:var(--ink);font-weight:600}
+.segment input:checked+span::before,nav a[aria-current]::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;background:var(--pill);box-shadow:var(--shade);transform-origin:0 0}
 .pick input:focus-visible+span,button:focus-visible,nav a:focus-visible{outline:3px solid var(--brand2);outline-offset:2px}
-#date{margin-top:7px;height:44px;width:100%;padding:0 14px;border:0;border-radius:12px;background:var(--card);box-shadow:var(--shade)}
+/* legend chỉ thành phần tử flex khi có float. */
+#days{display:flex;flex-wrap:wrap;align-items:center;gap:7px 12px}
+#days legend{float:left;margin:0 0 0 2px}
+#days .segment{flex:1}
+#date{height:44px;width:100%;padding:0 14px;border:0;border-radius:12px;background:var(--card);box-shadow:var(--shade)}
 #save{position:sticky;bottom:calc(58px + var(--tray,0px) + env(safe-area-inset-bottom))}
 
 #month h1{font-size:16px;font-weight:500;opacity:.9}
@@ -204,9 +213,10 @@ section.card{margin:12px 14px 0;padding:14px 16px;border-radius:18px;background:
 .foot button{flex:1}
 
 nav{position:fixed;inset:auto 0 0;display:flex;background:var(--card);box-shadow:0 -1px 0 var(--rule);padding-bottom:env(safe-area-inset-bottom)}
-nav a{flex:1;height:36px;margin:4px;border-radius:12px;display:flex;align-items:center;justify-content:center;gap:7px;color:var(--muted);text-decoration:none;font-size:14px}
+nav a{position:relative;transition:color .2s;flex:1;height:36px;margin:4px;border-radius:12px;display:flex;align-items:center;justify-content:center;gap:7px;color:var(--muted);text-decoration:none;font-size:14px}
 nav a svg{width:20px;height:20px}
-nav a[aria-current]{background:color-mix(in srgb,var(--brand2) 12%,var(--card));color:color-mix(in srgb,var(--brand2),#fff var(--lift));font-weight:600}
+nav a[aria-current]::before{background:color-mix(in srgb,var(--brand2) 12%,var(--card));box-shadow:none}
+nav a[aria-current]{color:color-mix(in srgb,var(--brand2),#fff var(--lift));font-weight:600}
 #tray{position:fixed;inset:auto 8px calc(52px + env(safe-area-inset-bottom));max-width:504px;margin:0 auto;padding:0 10px;overflow:hidden;border-radius:14px;background:var(--card);box-shadow:0 0 0 1px var(--rule),0 6px 20px rgb(10 40 40/.16);--c:var(--brand2);font-size:14px;line-height:1.2}
 #tray.ok{--c:#15803d}#tray.warn{--c:#d9640d}
 #tray.warn{background:color-mix(in srgb,var(--c) 7%,var(--card));box-shadow:0 0 0 1px color-mix(in srgb,var(--c) 35%,var(--card)),0 6px 20px rgb(10 40 40/.16)}
@@ -241,7 +251,7 @@ nav a[aria-current]{background:color-mix(in srgb,var(--brand2) 12%,var(--card));
 #tray .more{display:flex;align-items:center;gap:5px;min-height:28px;padding:0 10px;background:color-mix(in srgb,var(--c) 14%,var(--card));color:color-mix(in srgb,var(--c),var(--ink) 25%);box-shadow:none}
 #tray .more::after{content:"";width:6px;height:6px;margin-top:3px;border:solid currentColor;border-width:2px 0 0 2px;transform:rotate(45deg)}
 #tray .more.open::after{margin-top:-3px;transform:rotate(225deg)}
-@media(prefers-reduced-motion:reduce){#tray .mark{animation:none!important}#tray .track i{transition:none}#tray .binned,#tray .binned .lid{animation:none}}
+@media(prefers-reduced-motion:reduce){.pick span,.tiles svg,.tiles span::before,nav a{transition:none!important}#tray .mark{animation:none!important}#tray .track i{transition:none}#tray .binned,#tray .binned .lid{animation:none}}
 #toast{position:fixed;z-index:1;left:14px;right:14px;top:calc(12px + env(safe-area-inset-top));max-width:492px;margin:0 auto;padding:14px 16px;border-radius:14px;background:var(--ink);color:var(--bg);box-shadow:0 8px 28px rgb(0 0 0/.28)}
 @media(max-width:380px){#tray .badge{display:none}#tray button{padding:0 9px}.five span{font-size:12px;gap:3px}.dot{width:6px;height:6px}}
 @media(max-height:700px){.tiles span{flex-direction:row;justify-content:flex-start;text-align:left;gap:6px;min-height:42px;padding:3px 5px 3px 8px}.tiles svg{width:18px;height:18px}}
@@ -253,7 +263,7 @@ section:not(.hero),fieldset{margin-top:14px}
 .segment span{min-height:42px}
 }
 @media(min-width:560px){nav{border-radius:18px 18px 0 0}#add .hero,#month .hero{margin-top:14px;border-radius:22px}}
-@media(hover:hover){button:not(:disabled):hover,.pick span:hover{filter:brightness(.96)}}
+@media(hover:hover){button:not(:disabled):hover,.tiles span:hover{filter:brightness(.96)}}
 @media(min-width:900px){
 body{padding:0 0 var(--tray,0px)}
 body:has(>#add:not([hidden])){display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:24px;align-items:start;max-width:1240px;margin:0 auto;padding:24px 24px calc(24px + var(--tray,0px))}

@@ -97,19 +97,55 @@ $('logout').addEventListener('click', async () => {
 const picked = (name) => document.querySelector('input[name=' + name + ']:checked');
 const pick = (name, value) => { $(name + '-' + (value || 'none')).checked = true; };
 
+// ── Chuyển động ────────────────────────────────────────────
+// Chỉ chạy khi lựa chọn vừa đổi. Lúc đứng yên, trang trông đúng như style.css quy định, không cần đo lại.
+const calm = matchMedia('(prefers-reduced-motion:reduce)');
+const motion = (node, frames, ms, more) => {
+  if (!calm.matches) node.animate(frames, { duration: ms, easing: 'cubic-bezier(.3,1.25,.5,1)', ...more });
+};
+const appear = (node) => motion(node, [{ opacity: 0, translate: '0 -6px' }, {}], 220, { easing: 'ease-out' });
+
+/** Nền của nút đang chọn trượt từ nút cũ sang nút mới. */
+function slide(from, to) {
+  const a = from.getBoundingClientRect();
+  const b = to.getBoundingClientRect();
+  if (!a.width || !b.width) return;
+  motion(to, [{ transform: 'translateX(' + (a.left - b.left) + 'px) scaleX(' + a.width / b.width + ')' }, {}], 320,
+    { pseudoElement: '::before' });
+}
+/** Biểu tượng nhún theo hướng riêng của nó (--go trong style.css). */
+const hop = (svg) => motion(svg, [{}, { transform: 'var(--go,scale(1.25))', offset: .4 }, {}], 450, { easing: 'ease-in-out' });
+
+const shown = {};
+/** Gọi sau mỗi lần đổi lựa chọn, dù do người dùng bấm hay do trang tự đặt lại. */
+function animatePicks() {
+  for (const name of ['category', 'source', 'day']) {
+    const now = picked(name);
+    const before = shown[name];
+    shown[name] = now;
+    if (!before || before === now) continue;
+    const face = now.nextElementSibling;
+    if (name === 'category') hop(face.querySelector('svg')); else slide(before.nextElementSibling, face);
+  }
+}
+
 /** Ngày ở Việt Nam, lùi "back" ngày, dạng 2026-12-25. */
 const vnDate = (back) => new Date(Date.now() + 7 * 3600e3 - back * 86400e3).toISOString().slice(0, 10);
 
 function syncSources() {
   const ok = 'deferred' in picked('category').dataset;
+  if (ok && $('sources').hidden) { $('sources').hidden = false; appear($('sources')); }
   $('sources').hidden = !ok;
   if (!ok) pick('source', '');
+  animatePicks();
 }
 $('entry-form').addEventListener('change', () => {
   syncSources();
   const other = picked('day').value === 'other';
-  if (other && $('date').hidden) $('date').value = vnDate(0);
+  const opening = other && $('date').hidden;
+  if (opening) $('date').value = vnDate(0);
   $('date').hidden = !other;
+  if (opening) appear($('date'));
 });
 
 // ── Hàng chờ gửi ───────────────────────────────────────────
@@ -314,6 +350,7 @@ $('entry-form').addEventListener('submit', (e) => {
   $('description').value = '';
   pick('day', '0');
   $('date').hidden = true;
+  animatePicks();
   // Đang gõ phím thì về ô tiền để nhập tiếp; bấm nút trên điện thoại thì đừng bật bàn phím lên.
   if (typing || wide.matches) $('amount').focus();
 });
@@ -416,10 +453,18 @@ const wide = matchMedia('(min-width:900px)');
 function route() {
   if (!$('login').hidden || location.hash.startsWith('#ma-')) { showLogin(); return; }
   const month = location.hash === '#thang';
+  const old = document.querySelector('#tabs [aria-current]');
   $('add').hidden = month && !wide.matches;
   $('month').hidden = !month && !wide.matches;
   for (const [id, on] of [['tab-ghi', !month], ['tab-thang', month]]) {
     if (on) $(id).setAttribute('aria-current', 'page'); else $(id).removeAttribute('aria-current');
+  }
+  const tab = $(month ? 'tab-thang' : 'tab-ghi');
+  if (old && old !== tab && !wide.matches) {
+    // Trang mới trồi lên chứ không lướt ngang: lướt ngang làm trình duyệt điện thoại nới khung, đẩy lệch thanh dưới.
+    slide(old, tab);
+    hop(tab.querySelector('svg'));
+    motion($(month ? 'month' : 'add'), [{ opacity: 0, translate: '0 14px' }, {}], 260, { easing: 'ease-out' });
   }
   $('toast').hidden = true;
   scrollTo(0, 0);
