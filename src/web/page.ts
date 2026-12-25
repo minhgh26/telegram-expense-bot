@@ -66,7 +66,7 @@ export const HTML = `<!doctype html>
       <div><label for="description">Mô tả</label>
       <input id="description" class="line" maxlength="120" autocapitalize="none" placeholder="vd. ăn trưa" required></div>
     </section>
-    <section id="frequent" aria-label="Khoản hay ghi, bấm là lưu luôn, ấn giữ để đổi vị trí" hidden>
+    <section id="frequent" aria-label="Khoản hay ghi, bấm để điền vào ô, ấn giữ để đổi vị trí" hidden>
       <div id="frequent-list" class="quick"></div>
     </section>
     <fieldset><legend>Nhóm</legend><div class="tiles">${

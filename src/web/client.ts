@@ -360,6 +360,18 @@ $('entry-form').addEventListener('submit', (e) => {
   if (typing || wide.matches) $('amount').focus();
 });
 
+/** Điền sẵn khoản hay ghi, chưa lưu: người dùng còn chọn ngày rồi mới bấm Lưu. Ngày đang chọn giữ nguyên. */
+function fill(f) {
+  // Dưới 1.000đ phải kèm "k", vì số trần nhỏ được hiểu là nghìn.
+  $('amount').value = f.amount < 1000 ? f.amount / 1000 + 'k' : brief(f.amount);
+  $('description').value = f.description;
+  pick('category', f.category);
+  syncSources();
+  pick('source', f.source);
+  animatePicks();
+  for (const id of ['amount', 'description']) motion($(id).parentElement, [{}, { scale: 1.04, offset: .4 }, {}], 300);
+}
+
 async function loadFrequent() {
   let list;
   const version = orderVersion;
@@ -375,15 +387,7 @@ async function loadFrequent() {
     b.title = label + ', giữ để đổi vị trí';
     b.type = 'button';
     b.dataset.id = f.id;
-    b.addEventListener('click', () => {
-      // Khoá một nhịp: chạm đúp không được thành hai khoản.
-      b.disabled = true;
-      setTimeout(() => { b.disabled = false; }, 1000);
-      enqueue({
-        amount: f.amount, description: f.description, category: f.category,
-        source: f.source, date: vnDate(0),
-      });
-    });
+    b.addEventListener('click', () => fill(f));
     return b;
   }));
 }
@@ -404,7 +408,7 @@ const orderNow = () => [...quick.children].map((b) => b.dataset.id);
 function lift() {
   const { b, x, y } = press;
   press = null;
-  if (!b.isConnected || b.disabled) return;
+  if (!b.isConnected) return;
   const box = quick.getBoundingClientRect();
   held = {
     b, x, y, before: orderNow().join(),
