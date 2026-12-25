@@ -66,8 +66,7 @@ export const HTML = `<!doctype html>
       <div><label for="description">Mô tả</label>
       <input id="description" class="line" maxlength="120" autocapitalize="none" placeholder="vd. ăn trưa" required></div>
     </section>
-    <section id="frequent" hidden>
-      <h2>Hay ghi <small>bấm là lưu</small></h2>
+    <section id="frequent" aria-label="Khoản hay ghi, bấm là lưu luôn, ấn giữ để đổi vị trí" hidden>
       <div id="frequent-list" class="quick"></div>
     </section>
     <fieldset><legend>Nhóm</legend><div class="tiles">${
@@ -158,10 +157,8 @@ button:disabled{opacity:.55}
 .error{margin-top:14px;font-weight:600}
 
 .quick{display:flex;gap:8px}
-#frequent{display:flex;align-items:center;gap:10px}
-#frequent h2{flex:none;margin:0 0 0 2px;line-height:1.25}
-#frequent small{display:block;margin:0}
-#frequent-list{flex:1;overflow-x:auto;margin:0 -14px 0 0;padding:2px 14px 4px 2px;scrollbar-width:none}
+#frequent-list{position:relative;overflow-x:auto;margin:0 -14px;padding:4px 14px 6px;scrollbar-width:none;touch-action:pan-x pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#frequent-list .held{position:relative;z-index:1;scale:1.05;cursor:grabbing;box-shadow:0 0 0 2px var(--brand2),0 4px 10px rgb(10 40 40/.25)}
 #frequent-list button{display:flex;align-items:center;gap:8px;flex:none;min-height:42px;padding:4px 14px 4px 8px;text-align:left;font-size:14px;line-height:1.2}
 #frequent-list b{display:block}
 #frequent-list small{color:var(--muted);font-size:13px}
@@ -283,7 +280,7 @@ body:has(>#add:not([hidden])){display:grid;grid-template-columns:minmax(0,5fr) m
 #add .hero,#month .hero{margin:0}
 .duo{padding:20px}
 #add section:not(.hero),fieldset{padding:0;margin-top:18px}
-#frequent-list{flex-wrap:wrap;margin:0;padding:0}
+#frequent-list{flex-wrap:wrap;overflow:visible;margin:0;padding:0}
 .tiles span{min-height:64px;font-size:14px}
 .segment span{min-height:44px}
 .five span{font-size:clamp(12px,1.15vw,14px)}

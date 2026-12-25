@@ -362,15 +362,19 @@ $('entry-form').addEventListener('submit', (e) => {
 
 async function loadFrequent() {
   let list;
+  const version = orderVersion;
   try { list = await api('frequent'); } catch (err) { if (!err.offline) console.error(err); return; }
+  // Đang kéo, hoặc vừa kéo xong mà câu trả lời còn theo thứ tự cũ: bỏ, dropHeld sẽ tải lại.
+  if (held || version !== orderVersion) return;
   $('frequent').hidden = !list.length;
   $('frequent-list').replaceChildren(...list.map((f) => {
     const label = nameOf('category-' + f.category);
     const source = f.source ? ' · ' + nameOf('source-' + f.source) : '';
     const b = el('button', '', categoryBadge(label),
       el('span', '', el('b', '', f.description), el('small', '', money(f.amount) + source)));
-    b.title = label;
+    b.title = label + ', giữ để đổi vị trí';
     b.type = 'button';
+    b.dataset.id = f.id;
     b.addEventListener('click', () => {
       // Khoá một nhịp: chạm đúp không được thành hai khoản.
       b.disabled = true;
@@ -383,6 +387,120 @@ async function loadFrequent() {
     return b;
   }));
 }
+
+// ── Ấn giữ để đổi vị trí ───────────────────────────────────
+// Nút đang giữ đi theo ngón tay, các nút khác dạt ra. Nút đang giữ không bao giờ bị gỡ khỏi trang giữa
+// chừng (chỉ dời các nút quanh nó), vì gỡ ra là trình duyệt ngắt luôn cú chạm.
+const HOLD_MS = 400;
+const SLOP = 8;
+const quick = $('frequent-list');
+let press = null;
+let held = null;
+let swallowClick = false;
+let orderVersion = 0;
+
+const orderNow = () => [...quick.children].map((b) => b.dataset.id);
+
+function lift() {
+  const { b, x, y } = press;
+  press = null;
+  if (!b.isConnected || b.disabled) return;
+  const box = quick.getBoundingClientRect();
+  held = {
+    b, x, y, before: orderNow().join(),
+    // Ngón tay nằm ở đâu trên nút thì giữ nguyên chỗ đó.
+    gripX: x - (box.left + b.offsetLeft - quick.scrollLeft), gripY: y - (box.top + b.offsetTop),
+  };
+  // Thả tay ra trình duyệt vẫn bắn "click": không được để nó thành một khoản.
+  swallowClick = true;
+  b.classList.add('held');
+  if (navigator.vibrate) navigator.vibrate(15);
+  requestAnimationFrame(edgeScroll);
+}
+
+/** Dời các nút giữa nút đang giữ và nút dưới ngón tay sang phía bên kia. */
+function makeRoom(x, y) {
+  const all = [...quick.children];
+  const from = all.indexOf(held.b);
+  const last = all[all.length - 1];
+  const row = Math.max(0, Math.min(y, last.offsetTop + last.offsetHeight - 1));
+  const to = all.findIndex((n) => {
+    if (n === held.b || row < n.offsetTop - 8 || row >= n.offsetTop + n.offsetHeight) return false;
+    const middle = n.offsetLeft + n.offsetWidth / 2;
+    return all.indexOf(n) > from ? x > middle && x < n.offsetLeft + n.offsetWidth + 8 : x < middle && x > n.offsetLeft - 8;
+  });
+  if (to < 0) return;
+  const moving = to > from ? all.slice(from + 1, to + 1) : all.slice(to, from);
+  const was = all.map((n) => [n.offsetLeft, n.offsetTop]);
+  if (to > from) held.b.before(...moving); else held.b.after(...moving);
+  all.forEach((n, i) => {
+    const dx = was[i][0] - n.offsetLeft;
+    const dy = was[i][1] - n.offsetTop;
+    if (n !== held.b && (dx || dy)) motion(n, [{ translate: dx + 'px ' + dy + 'px' }, {}], 220);
+  });
+}
+
+function follow() {
+  const box = quick.getBoundingClientRect();
+  const x = held.x - box.left + quick.scrollLeft;
+  const y = held.y - box.top;
+  makeRoom(x, y);
+  const dy = wide.matches ? y - held.gripY - held.b.offsetTop : 0;
+  held.b.style.translate = (x - held.gripX - held.b.offsetLeft) + 'px ' + dy + 'px';
+}
+
+/** Giữ ở mép trái hoặc phải thì hàng nút tự cuộn. */
+function edgeScroll() {
+  if (!held) return;
+  const box = quick.getBoundingClientRect();
+  const push = held.x > box.right - 44 ? 7 : held.x < box.left + 44 ? -7 : 0;
+  const was = quick.scrollLeft;
+  // Nút đang kéo ló ra ngoài làm hàng dài thêm: chặn ở mép thật của nút cuối.
+  const last = quick.lastElementChild;
+  const most = Math.max(0, last.offsetLeft + last.offsetWidth + 14 - quick.clientWidth);
+  if (push) quick.scrollLeft = Math.max(0, Math.min(most, was + push));
+  if (quick.scrollLeft !== was) follow();
+  requestAnimationFrame(edgeScroll);
+}
+
+async function dropHeld() {
+  clearTimeout(press && press.timer);
+  press = null;
+  if (!held) return;
+  const { b, before } = held;
+  held = null;
+  motion(b, [{ translate: b.style.translate || '0 0' }, { translate: '0 0' }], 200);
+  b.style.translate = '';
+  b.classList.remove('held');
+  const ids = orderNow();
+  if (b.isConnected && ids.join() !== before) {
+    const mine = ++orderVersion;
+    try { await api('order', { ids }); } catch (err) {
+      if ($('login').hidden) toast(err.offline ? 'Mất mạng, chưa lưu được vị trí mới.' : 'Chưa lưu được vị trí mới.');
+    }
+    // Đã kéo tiếp trong lúc chờ thì để lượt sau tải lại.
+    if (mine !== orderVersion) return;
+  }
+  if ($('login').hidden) loadFrequent();
+}
+
+quick.addEventListener('pointerdown', (e) => {
+  swallowClick = false;
+  const b = e.target.closest('button');
+  if (!b || held || !e.isPrimary || e.button) return;
+  if (press) clearTimeout(press.timer);
+  press = { b, x: e.clientX, y: e.clientY, timer: setTimeout(lift, HOLD_MS) };
+});
+addEventListener('pointermove', (e) => {
+  if (!e.isPrimary) return;
+  if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > SLOP) { clearTimeout(press.timer); press = null; }
+  if (held) { held.x = e.clientX; held.y = e.clientY; follow(); }
+});
+for (const type of ['pointerup', 'pointercancel']) addEventListener(type, (e) => { if (e.isPrimary) dropHeld(); });
+quick.addEventListener('touchmove', (e) => { if (held) e.preventDefault(); }, { passive: false });
+quick.addEventListener('contextmenu', (e) => { if (press || held) e.preventDefault(); });
+// detail = 0 là bấm bằng bàn phím, không dính gì tới cú giữ trước đó.
+quick.addEventListener('click', (e) => { if (swallowClick && e.detail) { e.stopPropagation(); e.preventDefault(); } }, true);
 
 // ── Tháng này ──────────────────────────────────────────────
 const pair = (tag, label, value) => el(tag, 'pair', el('span', '', label), el('b', '', value));
