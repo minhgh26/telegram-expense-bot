@@ -23,7 +23,7 @@ const REMIND_HOUR = 9;
 const GIVE_UP_HOUR = 12;
 
 /** Đọc sheet tháng, mỗi sheet một lần. Dùng LẦN LƯỢT, không song song — xem `handleMonth`. */
-function sheetReader(env: Env) {
+export function sheetReader(env: Env) {
   const seen = new Map<string, SheetData>();
   return async (y: number, m: number): Promise<SheetData> => {
     const key = `${y}-${m}`;
@@ -53,7 +53,7 @@ async function amountOf(
 }
 
 /** Số chưa trả của từng nguồn, tính các khoản đến hết ngày `through`. `amounts` null = chưa đọc được file. */
-async function dueItems(
+export async function dueItems(
   read: Reader, configs: PayDue[], today: VNDate, through: number,
 ): Promise<DueItem[]> {
   const items: DueItem[] = [];

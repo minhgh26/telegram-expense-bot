@@ -114,11 +114,15 @@ export async function performWrite(
 
 /**
  * Mọi đường nhận khoản (gõ đủ số tiền, chọn nút số tiền mơ hồ) đi qua đây: lỗi Graph
- * hay hết quyền thì khoản vào hàng đợi ghi lại, không bao giờ mất.
+ * hay hết quyền thì khoản vào hàng đợi ghi lại, không bao giờ mất. `lost` = không giữ lại được,
+ * đã báo người dùng gõ lại.
  */
-export async function writeOrQueue(env: Env, chatId: number, e: ExactEntry): Promise<void> {
+export async function writeOrQueue(
+  env: Env, chatId: number, e: ExactEntry,
+): Promise<'written' | 'queued' | 'lost'> {
   try {
     await performWrite(env, chatId, e);
+    return 'written';
   } catch (err) {
     console.error('chua ghi duoc khoan:', err);
     const line = describeEntry(e);
@@ -129,7 +133,7 @@ export async function writeOrQueue(env: Env, chatId: number, e: ExactEntry): Pro
       await sendMessage(
         env, chatId, `❌ Chưa ghi được và cũng chưa giữ lại được khoản này, bạn gõ lại giúp:\n${line}`,
       );
-      return;
+      return 'lost';
     }
     await sendMessage(
       env, chatId,
@@ -139,5 +143,6 @@ export async function writeOrQueue(env: Env, chatId: number, e: ExactEntry): Pro
         : `⏳ OneDrive đang lỗi nên chưa ghi được, bot đã giữ khoản này lại:\n${line}\n\n`
           + 'Bot tự thử lại mỗi 5 phút và báo khi xong, bạn không phải gõ lại.',
     );
+    return 'queued';
   }
 }

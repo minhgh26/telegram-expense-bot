@@ -122,6 +122,19 @@ chữ nhưng AI cho là cùng một khoản ("cà phê", "cafe sữa"). Chỉ l�
 nên bot chỉ báo, không bao giờ tự xoá.
 _Tránh_: "dòng trùng" trống không — chỉ người dùng mới biết có trùng thật hay không.
 
+**Mã đăng nhập**:
+Mã 12 ký tự bot gửi khi người dùng gõ `/web`, đổi được đúng một **phiên** trên trang web. Dùng một
+lần, hết hạn sau 5 phút; lấy mã mới thì mã cũ mất hiệu lực.
+_Tránh_: "mật khẩu" — không có mật khẩu nào cả.
+
+**Phiên**:
+Một thiết bị đang đăng nhập trang web. Hết khi người dùng đăng xuất, sau 7 ngày không dùng, hoặc
+sau 30 ngày. `/web thoat` kết thúc mọi phiên của mọi tài khoản được phép.
+
+**Khoản hay ghi**:
+Khoản có cùng nhóm, mô tả, số tiền và nguồn đã ghi từ 2 lần trong 90 ngày; trang web hiện thành nút
+bấm một lần là ghi.
+
 **Dòng trống**:
 Dòng của bảng chi tiêu có cả ba ô (mô tả, ngày, số tiền) rỗng. Dòng thiếu một phần — ví dụ
 có mô tả mà chưa có số tiền — không phải dòng trống và không bao giờ bị xoá.

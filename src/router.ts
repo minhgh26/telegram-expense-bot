@@ -7,6 +7,7 @@ import { handleChart } from './handlers/chart';
 import { handleEntryButton, handleNewAmount } from './handlers/edit';
 import { handleMonth, handleToday } from './handlers/query';
 import { handleReauth } from './handlers/reauth';
+import { handleLogoutButton, handleWebCommand } from './handlers/web';
 import { handleUndo } from './handlers/undo';
 import { type ExactEntry, writeOrQueue } from './handlers/write';
 import { handleYear } from './handlers/year';
@@ -42,6 +43,11 @@ export async function handleUpdate(
     return;
   }
 
+  if (cb?.data === 'web:out' && cb.message) {
+    await handleLogoutButton(env, cb.id, cb.message.chat.id);
+    return;
+  }
+
   const msg = update.message;
   if (!msg?.text) return;
 
@@ -63,6 +69,8 @@ export async function handleUpdate(
   const nam = /^\/nam(?:@\w+)?(?:\s+(.*))?$/is.exec(text);
   if (nam) { await handleYear(env, chatId, nam[1] ?? ''); return; }
   if (/^\/saoluu\b/i.test(text)) { await handleBackup(env, chatId, Date.now()); return; }
+  const web = /^\/web(?:@\w+)?(?:\s+(.*))?$/is.exec(text);
+  if (web) { await handleWebCommand(env, chatId, msg.from?.id, web[1] ?? '', origin); return; }
   // Đặt trên loadNote: /reauth phải chạy được đúng lúc bot không còn quyền đọc.
   if (/^\/reauth\b/i.test(text)) { await handleReauth(env, chatId, origin); return; }
 
