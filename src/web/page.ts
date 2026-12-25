@@ -65,8 +65,9 @@ export const HTML = `<!doctype html>
       <div class="slip"><label class="cell"><i aria-hidden="true">₫</i><input id="amount" class="line" aria-label="Số tiền, 40 là 40k" maxlength="20" autocapitalize="off" spellcheck="false" placeholder="Số tiền" required></label>
       <label class="cell">${icon('pen')}<input id="description" class="line" aria-label="Mô tả" maxlength="120" autocapitalize="none" placeholder="Mô tả" required></label></div>
     </section>
-    <section id="frequent" aria-label="Khoản hay ghi, bấm để điền vào ô, ấn giữ để đổi vị trí" hidden>
+    <section id="frequent" aria-label="Khoản hay ghi, bấm để điền vào ô, ấn giữ để đổi vị trí hoặc xoá" hidden>
       <div id="frequent-list" class="quick"></div>
+      <button type="button" id="quick-add" aria-label="Thêm khoản đang nhập vào hàng này" title="Thêm khoản đang nhập vào hàng này">${icon('add')}</button>
     </section>
     <fieldset><legend>Nhóm</legend><div class="tiles">${
   radios('category', Object.entries(CATEGORIES).map(([k, c]) =>
@@ -97,6 +98,7 @@ export const HTML = `<!doctype html>
 
 <p id="toast" role="status" hidden></p>
 <div id="tray" hidden><div class="track"><i id="tray-bar"></i></div><div id="tray-line" role="status"></div><ul id="tray-list"></ul></div>
+<div id="trash" aria-hidden="true" hidden><span></span></div>
 <template id="bin"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="lid" d="M4.5 6.5h15M9.5 6.5V4h5v2.5"/><path d="M6.5 9.5 7.4 20h9.2l.9-10.5M10.4 12.5v4.5M13.6 12.5v4.5"/></svg></template>
 <nav id="tabs" hidden><a href="#ghi" id="tab-ghi">${icon('add')}Ghi khoản</a><a href="#thang" id="tab-thang">${icon('chart')}Tháng này</a></nav>
 </body>
@@ -162,11 +164,22 @@ button:disabled{opacity:.55}
 .error{margin-top:14px;font-weight:600}
 
 .quick{display:flex;gap:8px}
-#frequent-list{position:relative;overflow-x:auto;margin:0 -14px;padding:4px 14px 6px;scrollbar-width:none;touch-action:pan-x pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-#frequent-list .held{position:relative;z-index:1;scale:1.05;cursor:grabbing;box-shadow:0 0 0 2px var(--brand2),0 4px 10px rgb(10 40 40/.25)}
-#frequent-list button{display:flex;align-items:center;gap:8px;flex:none;min-height:42px;padding:4px 14px 4px 8px;text-align:left;font-size:14px;line-height:1.2}
-#frequent-list b{display:block}
-#frequent-list small{color:var(--muted);font-size:13px}
+#frequent{display:flex;align-items:center;gap:8px}
+#frequent-list{position:relative;flex:1;overflow-x:auto;margin:0 0 0 -14px;padding:4px 2px 6px 14px;scrollbar-width:none;touch-action:pan-x pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#frequent-list:empty::before{content:"Chưa có khoản hay dùng";color:var(--muted);font-size:14px;line-height:42px}
+#frequent-list .held{opacity:.3;box-shadow:none}
+#quick-add{display:grid;place-items:center;flex:none;width:42px;min-height:42px;padding:0;background:none;box-shadow:none;border:1.5px dashed color-mix(in srgb,var(--brand2) 55%,var(--bg));color:color-mix(in srgb,var(--brand2),#fff var(--lift))}
+#quick-add svg{width:20px;height:20px}
+.ghost{position:fixed;z-index:3;scale:1.05;pointer-events:none;box-shadow:0 0 0 2px var(--brand2),0 8px 20px rgb(10 40 40/.3)!important;transition:scale .15s,transform .15s}
+.ghost.hot{scale:.8;transform:translateY(-52px);box-shadow:0 0 0 2px var(--bad),0 8px 20px rgb(10 40 40/.3)!important}
+#trash{position:fixed;z-index:2;inset:auto 8px calc(8px + env(safe-area-inset-bottom));max-width:504px;height:88px;margin:0 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border:2px dashed color-mix(in srgb,var(--bad) 50%,var(--card));border-radius:20px;background:color-mix(in srgb,var(--bad) 8%,var(--card));color:var(--bad);font-size:14px;font-weight:600;box-shadow:0 6px 24px rgb(10 40 40/.2);transition:background .15s,color .15s}
+#trash svg{width:30px;height:30px;overflow:visible;transition:scale .15s}
+#trash .lid{transform-origin:19px 7px;transition:transform .15s}
+#trash.hot{border-style:solid;border-color:var(--bad);background:var(--bad);color:var(--card)}
+#trash.hot svg{scale:1.2}#trash.hot .lid{transform:rotate(28deg)}
+#frequent-list button,.ghost{display:flex;align-items:center;gap:8px;flex:none;min-height:42px;padding:4px 14px 4px 8px;text-align:left;font-size:14px;line-height:1.2}
+#frequent-list b,.ghost b{display:block}
+#frequent-list small,.ghost small{color:var(--muted);font-size:13px}
 
 .badge{display:grid;place-items:center;width:32px;height:32px;flex:none;border-radius:10px;background:color-mix(in srgb,var(--c) 14%,var(--card));color:color-mix(in srgb,var(--c),#fff var(--lift))}
 .badge svg{width:19px;height:19px}
@@ -270,6 +283,8 @@ nav a[aria-current]{color:color-mix(in srgb,var(--brand2),#fff var(--lift));font
 #tray .more.open::after{margin-top:-3px;transform:rotate(225deg)}
 @media(prefers-reduced-motion:reduce){#save,.cell::after,.pick span,.tiles svg,.tiles span::before,nav a{transition:none!important}#tray .mark{animation:none!important}#tray .track i{transition:none}#tray .binned,#tray .binned .lid{animation:none}}
 #toast{position:fixed;z-index:1;left:14px;right:14px;top:calc(12px + env(safe-area-inset-top));max-width:492px;margin:0 auto;padding:14px 16px;border-radius:14px;background:var(--ink);color:var(--bg);box-shadow:0 8px 28px rgb(0 0 0/.28)}
+#toast:has(button){display:flex;align-items:center;gap:12px}
+#toast button{flex:none;margin-left:auto;min-height:36px;padding:0 14px;background:color-mix(in srgb,var(--bg) 18%,var(--ink));color:inherit;box-shadow:none;font-weight:600}
 @media(max-width:380px){#tray .badge{display:none}#tray button{padding:0 9px}.five span{font-size:12px;gap:3px}.dot{width:6px;height:6px}}
 @media(max-height:700px){#save{margin-top:24px}.tiles span{flex-direction:row;justify-content:flex-start;text-align:left;gap:6px;min-height:42px;padding:3px 5px 3px 8px}.tiles svg{width:18px;height:18px}}
 @media(max-height:639px){#days{margin-top:10px}#save{margin-top:14px}}
@@ -292,7 +307,9 @@ body:has(>#add:not([hidden])){display:grid;grid-template-columns:minmax(0,5fr) m
 #add .hero,#month .hero{margin:0}
 .duo{padding:20px}
 #add section:not(.hero),fieldset{padding:0;margin-top:18px}
+#frequent{align-items:flex-start}
 #frequent-list{flex-wrap:wrap;overflow:visible;margin:0;padding:0}
+#trash{max-width:360px;bottom:16px}
 .tiles span{min-height:64px;font-size:14px}
 .segment span{min-height:44px}
 .five span{font-size:clamp(12px,1.15vw,14px)}

@@ -38,8 +38,8 @@ async function api(path, body) {
 }
 
 let toastTimer;
-function toast(text) {
-  $('toast').textContent = text;
+function toast(text, ...more) {
+  $('toast').replaceChildren(text, ...more);
   $('toast').hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { $('toast').hidden = true; }, 7000);
@@ -364,17 +364,20 @@ function renderTray() {
   document.documentElement.style.setProperty('--tray', room + 'px');
 }
 
+/** Khoản đang nằm trong các ô nhập. */
+const typed = () => ({
+  amount: $('amount').value.trim(),
+  description: $('description').value.trim(),
+  category: picked('category').value,
+  source: picked('source').value || null,
+  date: picked('day').value === 'other' ? $('date').value : vnDate(Number(picked('day').value)),
+});
+
 $('entry-form').addEventListener('submit', (e) => {
   e.preventDefault();
   const day = picked('day').value;
   const typing = document.activeElement.classList.contains('line');
-  enqueue({
-    amount: $('amount').value.trim(),
-    description: $('description').value.trim(),
-    category: picked('category').value,
-    source: picked('source').value || null,
-    date: day === 'other' ? $('date').value : vnDate(Number(day)),
-  });
+  enqueue(typed());
   $('amount').value = '';
   $('description').value = '';
   // "Ngày khác" thì giữ cả ngày đã chọn, để ghi bù nhiều khoản của một ngày cũ.
@@ -403,13 +406,13 @@ async function loadFrequent() {
   try { list = await api('frequent'); } catch (err) { if (!err.offline) console.error(err); return; }
   // Đang kéo, hoặc vừa kéo xong mà câu trả lời còn theo thứ tự cũ: bỏ, dropHeld sẽ tải lại.
   if (held || version !== orderVersion) return;
-  $('frequent').hidden = !list.length;
+  $('frequent').hidden = false;
   $('frequent-list').replaceChildren(...list.map((f) => {
     const label = nameOf('category-' + f.category);
     const source = f.source ? ' · ' + nameOf('source-' + f.source) : '';
     const b = el('button', '', categoryBadge(label),
       el('span', '', el('b', '', f.description), el('small', '', money(f.amount) + source)));
-    b.title = label + ', giữ để đổi vị trí';
+    b.title = label + ', giữ để đổi vị trí hoặc xoá';
     b.type = 'button';
     b.dataset.id = f.id;
     b.addEventListener('click', () => fill(f));
@@ -417,12 +420,44 @@ async function loadFrequent() {
   }));
 }
 
-// ── Ấn giữ để đổi vị trí ───────────────────────────────────
-// Nút đang giữ đi theo ngón tay, các nút khác dạt ra. Nút đang giữ không bao giờ bị gỡ khỏi trang giữa
-// chừng (chỉ dời các nút quanh nó), vì gỡ ra là trình duyệt ngắt luôn cú chạm.
+/** Nút "+": đưa khoản đang nhập vào hàng ghi nhanh. Chỉ thêm nút, chưa ghi khoản. */
+$('quick-add').addEventListener('click', async () => {
+  const entry = typed();
+  if (!entry.amount || !entry.description) {
+    toast('Nhập số tiền, mô tả và chọn nhóm, rồi bấm + để thêm vào hàng này.');
+    return;
+  }
+  $('quick-add').disabled = true;
+  try {
+    // Nút không gắn với ngày nào: gửi hôm nay chỉ để qua được bước kiểm khoản.
+    const r = await api('quick', { ...entry, date: vnDate(0), id: crypto.randomUUID() });
+    if (r.choices) toast('Số tiền là ' + r.choices.map(money).join(' hay ') + '? Gõ ' + r.choices.map(brief).join(' hoặc ') + ' rồi bấm + lại.');
+    else {
+      orderVersion++;
+      await loadFrequent();
+      const b = [...quick.children].find((n) => n.dataset.id === r.id);
+      if (b) {
+        b.scrollIntoView({ inline: 'end', block: 'nearest' });
+        motion(b, [{ scale: .6, opacity: 0 }, {}], 320);
+      }
+      toast(r.status === 'exists' ? 'Khoản này có sẵn trong hàng rồi.' : 'Đã thêm nút, chưa ghi khoản này.');
+    }
+  } catch (err) {
+    if ($('login').hidden) toast(err.offline ? 'Mất mạng, chưa thêm được.' : err.message);
+  }
+  $('quick-add').disabled = false;
+});
+
+// ── Ấn giữ để đổi vị trí hoặc xoá ──────────────────────────
+// Bản sao của nút đi theo ngón tay; nút thật nằm mờ tại chỗ sẽ thả, các nút khác dạt ra. Nút thật không bao
+// giờ bị gỡ khỏi trang giữa chừng (chỉ dời các nút quanh nó), vì gỡ ra là trình duyệt ngắt luôn cú chạm.
 const HOLD_MS = 400;
 const SLOP = 8;
+/** Ngón tay rời hàng nút quá chừng này (đang đi tới thùng rác) thì thôi đổi chỗ. */
+const NEAR = 60;
 const quick = $('frequent-list');
+const trash = $('trash');
+trash.prepend(bin());
 let press = null;
 let held = null;
 let swallowClick = false;
@@ -434,15 +469,20 @@ function lift() {
   const { b, x, y } = press;
   press = null;
   if (!b.isConnected) return;
-  const box = quick.getBoundingClientRect();
-  held = {
-    b, x, y, before: orderNow().join(),
-    // Ngón tay nằm ở đâu trên nút thì giữ nguyên chỗ đó.
-    gripX: x - (box.left + b.offsetLeft - quick.scrollLeft), gripY: y - (box.top + b.offsetTop),
-  };
-  // Thả tay ra trình duyệt vẫn bắn "click": không được để nó thành một khoản.
+  const at = b.getBoundingClientRect();
+  const ghost = b.cloneNode(true);
+  ghost.className = 'ghost';
+  ghost.setAttribute('aria-hidden', 'true');
+  for (const side of ['left', 'top', 'width']) ghost.style[side] = at[side] + 'px';
+  document.body.append(ghost);
+  held = { b, ghost, x, y, fromX: x, fromY: y, hot: false, before: orderNow().join() };
+  // Thả tay ra trình duyệt vẫn bắn "click": không được để nó thành một cú bấm.
   swallowClick = true;
   b.classList.add('held');
+  trash.className = '';
+  trash.lastElementChild.textContent = 'Kéo vào đây để xoá';
+  trash.hidden = false;
+  motion(trash, [{ opacity: 0, translate: '0 24px' }, {}], 220);
   if (navigator.vibrate) navigator.vibrate(15);
   requestAnimationFrame(edgeScroll);
 }
@@ -465,42 +505,82 @@ function makeRoom(x, y) {
   all.forEach((n, i) => {
     const dx = was[i][0] - n.offsetLeft;
     const dy = was[i][1] - n.offsetTop;
-    if (n !== held.b && (dx || dy)) motion(n, [{ translate: dx + 'px ' + dy + 'px' }, {}], 220);
+    if (dx || dy) motion(n, [{ translate: dx + 'px ' + dy + 'px' }, {}], 220);
   });
 }
 
+const nearRow = (box) => held.y > box.top - NEAR && held.y < box.bottom + NEAR;
+
 function follow() {
+  const { ghost, x, y } = held;
+  ghost.style.translate = (x - held.fromX) + 'px ' + (y - held.fromY) + 'px';
   const box = quick.getBoundingClientRect();
-  const x = held.x - box.left + quick.scrollLeft;
-  const y = held.y - box.top;
-  makeRoom(x, y);
-  const dy = wide.matches ? y - held.gripY - held.b.offsetTop : 0;
-  held.b.style.translate = (x - held.gripX - held.b.offsetLeft) + 'px ' + dy + 'px';
+  if (nearRow(box)) makeRoom(x - box.left + quick.scrollLeft, y - box.top);
+  const goal = trash.getBoundingClientRect();
+  const hot = y > goal.top - 16 && x > goal.left - 16 && x < goal.right + 16;
+  if (hot === held.hot) return;
+  held.hot = hot;
+  trash.className = ghost.className = hot ? 'hot' : '';
+  ghost.classList.add('ghost');
+  trash.lastElementChild.textContent = hot ? 'Thả ra để xoá' : 'Kéo vào đây để xoá';
+  if (hot && navigator.vibrate) navigator.vibrate(10);
 }
 
 /** Giữ ở mép trái hoặc phải thì hàng nút tự cuộn. */
 function edgeScroll() {
   if (!held) return;
   const box = quick.getBoundingClientRect();
-  const push = held.x > box.right - 44 ? 7 : held.x < box.left + 44 ? -7 : 0;
+  const push = !nearRow(box) ? 0 : held.x > box.right - 44 ? 7 : held.x < box.left + 44 ? -7 : 0;
   const was = quick.scrollLeft;
-  // Nút đang kéo ló ra ngoài làm hàng dài thêm: chặn ở mép thật của nút cuối.
-  const last = quick.lastElementChild;
-  const most = Math.max(0, last.offsetLeft + last.offsetWidth + 14 - quick.clientWidth);
-  if (push) quick.scrollLeft = Math.max(0, Math.min(most, was + push));
+  if (push) quick.scrollLeft += push;
   if (quick.scrollLeft !== was) follow();
   requestAnimationFrame(edgeScroll);
 }
 
-async function dropHeld() {
+/** Bản sao bay về chỗ của nút, hoặc chui vào thùng rác, rồi biến mất. */
+function land(ghost, goal, end) {
+  const from = ghost.getBoundingClientRect();
+  const [x, y] = ghost.style.translate ? ghost.style.translate.split(' ').map(parseFloat) : [0, 0];
+  const dx = goal.left + goal.width / 2 - from.left - from.width / 2;
+  const dy = goal.top + goal.height / 2 - from.top - from.height / 2;
+  if (calm.matches) { ghost.remove(); return; }
+  ghost.animate([{}, { translate: (x + dx) + 'px ' + ((y || 0) + dy) + 'px', ...end }], { duration: 200, easing: 'ease-in-out', fill: 'forwards' })
+    .finished.finally(() => ghost.remove());
+}
+
+async function removeQuick(b) {
+  const id = b.dataset.id;
+  const name = b.querySelector('b').textContent;
+  orderVersion++;
+  b.remove();
+  try {
+    await api('quick-hide', { id });
+    const back = action('Lấy lại', async () => {
+      $('toast').hidden = true;
+      orderVersion++;
+      try { await api('quick-hide', { id, undo: true }); } catch (err) {
+        if ($('login').hidden) toast(err.offline ? 'Mất mạng, chưa lấy lại được.' : err.message);
+      }
+      if ($('login').hidden) loadFrequent();
+    });
+    toast('Đã xoá nút ' + name + '.', back);
+  } catch (err) {
+    if ($('login').hidden) toast(err.offline ? 'Mất mạng, chưa xoá được.' : 'Chưa xoá được.');
+  }
+  if ($('login').hidden) loadFrequent();
+}
+
+async function dropHeld(kept) {
   clearTimeout(press && press.timer);
   press = null;
   if (!held) return;
-  const { b, before } = held;
+  const { b, ghost, before, hot } = held;
   held = null;
-  motion(b, [{ translate: b.style.translate || '0 0' }, { translate: '0 0' }], 200);
-  b.style.translate = '';
   b.classList.remove('held');
+  const gone = hot && kept && b.isConnected;
+  land(ghost, (gone ? trash.firstElementChild : b).getBoundingClientRect(), gone ? { scale: .2, opacity: 0 } : { scale: 1 });
+  setTimeout(() => { if (!held) trash.hidden = true; }, gone ? 260 : 0);
+  if (gone) { removeQuick(b); return; }
   const ids = orderNow();
   if (b.isConnected && ids.join() !== before) {
     const mine = ++orderVersion;
@@ -525,7 +605,10 @@ addEventListener('pointermove', (e) => {
   if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > SLOP) { clearTimeout(press.timer); press = null; }
   if (held) { held.x = e.clientX; held.y = e.clientY; follow(); }
 });
-for (const type of ['pointerup', 'pointercancel']) addEventListener(type, (e) => { if (e.isPrimary) dropHeld(); });
+// Trình duyệt tự ngắt cú chạm (pointercancel) thì không xoá gì.
+for (const type of ['pointerup', 'pointercancel']) addEventListener(type, (e) => { if (e.isPrimary) dropHeld(type === 'pointerup'); });
+// Không kéo được bằng bàn phím thì dùng phím Delete.
+quick.addEventListener('keydown', (e) => { if (e.key === 'Delete' && !held) removeQuick(e.target.closest('button')); });
 quick.addEventListener('touchmove', (e) => { if (held) e.preventDefault(); }, { passive: false });
 quick.addEventListener('contextmenu', (e) => { if (press || held) e.preventDefault(); });
 // detail = 0 là bấm bằng bàn phím, không dính gì tới cú giữ trước đó.

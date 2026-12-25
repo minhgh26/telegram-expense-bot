@@ -133,7 +133,8 @@ sau 30 ngày. `/web thoat all` kết thúc mọi phiên của mọi tài khoản
 
 **Khoản hay ghi**:
 Khoản có cùng nhóm, mô tả, số tiền và nguồn đã ghi từ 2 lần trong 90 ngày; trang web hiện thành nút
-bấm để điền sẵn vào ô nhập, chưa ghi. Người dùng ấn giữ để đổi vị trí; chưa đổi thì "ăn trưa" đứng đầu, còn lại theo số lần.
+bấm để điền sẵn vào ô nhập, chưa ghi. Người dùng tự thêm được khoản chưa
+từng ghi, và xoá được khoản bot rút ra; xoá nút không đụng tới khoản trong Excel. Ấn giữ để đổi vị trí; chưa đổi thì "ăn trưa" đứng đầu, còn lại theo số lần.
 
 **Dòng trống**:
 Dòng của bảng chi tiêu có cả ba ô (mô tả, ngày, số tiền) rỗng. Dòng thiếu một phần — ví dụ
