@@ -46,6 +46,7 @@ export async function dueOverview(env: Env) {
   const serial = toExcelSerial(today);
   const items = await dueItems(sheetReader(env), await listPayDue(env.DB), today, serial);
   return items.map(({ config, statement, amounts }) => ({
+    source: config.source,
     label: DEFERRED_SOURCES[config.source].label,
     unpaid: amounts?.unpaid.amount ?? null,
     undated: amounts?.unpaid.undated ?? 0,
