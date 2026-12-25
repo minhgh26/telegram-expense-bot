@@ -65,8 +65,10 @@ export async function redeemCode(env: Env, raw: string): Promise<number | null> 
   return r && allowedChatIds(env).includes(String(r.chat_id)) ? r.chat_id : null;
 }
 
-/** Mở phiên mới, trả về header Set-Cookie. */
-export async function openSession(db: D1Database, chatId: number): Promise<string> {
+/** Mở phiên mới. `cookie` là header Set-Cookie, `cancel` xoá phiên khi chưa kịp dùng. */
+export async function openSession(
+  db: D1Database, chatId: number,
+): Promise<{ cookie: string; cancel: () => Promise<unknown> }> {
   const now = Date.now();
   await db.prepare('DELETE FROM web_session WHERE expires_at <= ? OR last_seen <= ?')
     .bind(now, now - SESSION_IDLE_MS).run();
@@ -75,10 +77,14 @@ export async function openSession(db: D1Database, chatId: number): Promise<strin
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   const token = btoa(String.fromCharCode(...bytes))
     .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const hash = await sha256Base64Url(token);
   await db.prepare(
     'INSERT INTO web_session (token_hash, chat_id, expires_at, last_seen) VALUES (?, ?, ?, ?)',
-  ).bind(await sha256Base64Url(token), chatId, now + SESSION_MAX_MS, now).run();
-  return `${COOKIE}=${token}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${SESSION_MAX_MS / 1000}`;
+  ).bind(hash, chatId, now + SESSION_MAX_MS, now).run();
+  return {
+    cookie: `${COOKIE}=${token}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${SESSION_MAX_MS / 1000}`,
+    cancel: () => db.prepare('DELETE FROM web_session WHERE token_hash = ?').bind(hash).run(),
+  };
 }
 
 export const EXPIRED_COOKIE = `${COOKIE}=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0`;

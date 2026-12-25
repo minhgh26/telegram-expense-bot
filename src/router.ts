@@ -72,7 +72,12 @@ export async function handleUpdate(
   const web = /^\/web(?:@\w+)?(?:\s+(.*))?$/is.exec(text);
   if (web) { await handleWebCommand(env, chatId, msg.from?.id, web[1] ?? '', origin); return; }
   // Đặt trên loadNote: /reauth phải chạy được đúng lúc bot không còn quyền đọc.
-  if (/^\/reauth\b/i.test(text)) { await handleReauth(env, chatId, origin); return; }
+  if (/^\/reauth\b/i.test(text)) {
+    // Cấp quyền xong, bot in refresh token vào chính chat này: trong nhóm thì ai cũng lấy được cả OneDrive.
+    if (msg.from?.id !== chatId) await sendMessage(env, chatId, '⚠️ Lệnh /reauth chỉ dùng trong chat riêng với bot.');
+    else await handleReauth(env, chatId, origin);
+    return;
+  }
 
   // Chữ không có lệnh chỉ có nghĩa khi vừa bấm "Sửa tiền": nó là số tiền mới.
   if (!text.startsWith('/') && await handleNewAmount(env, chatId, text)) return;

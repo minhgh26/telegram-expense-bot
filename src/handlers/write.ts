@@ -126,17 +126,19 @@ export async function writeOrQueue(
   } catch (err) {
     console.error('chua ghi duoc khoan:', err);
     const line = describeEntry(e);
+    // Báo hỏng không được đổi kết quả: người gọi cần biết khoản đã được giữ lại hay đã mất.
+    const tell = (html: string) => sendMessage(env, chatId, html)
+      .catch((sendErr) => console.error('khong bao duoc cho nguoi dung:', sendErr));
     try {
       await enqueue(env.DB, chatId, JSON.stringify(e));
     } catch (queueErr) {
       console.error('khong dua duoc khoan vao hang doi:', queueErr);
-      await sendMessage(
-        env, chatId, `❌ Chưa ghi được và cũng chưa giữ lại được khoản này, bạn gõ lại giúp:\n${line}`,
+      await tell(
+        `❌ Chưa ghi được và cũng chưa giữ lại được khoản này, bạn gõ lại giúp:\n${line}`,
       );
       return 'lost';
     }
-    await sendMessage(
-      env, chatId,
+    await tell(
       err instanceof AuthExpiredError
         ? `🔑 Hết quyền OneDrive nên chưa ghi được, bot đã giữ khoản này lại:\n${line}\n\n`
           + 'Gửi /reauth để cấp quyền. Sau đó bot tự ghi trong khoảng 5 phút, bạn không phải gõ lại.'

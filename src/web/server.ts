@@ -84,10 +84,15 @@ async function login(env: Env, req: Request): Promise<Response> {
   const body = await readBody(req);
   const chatId = body && typeof body.code === 'string' ? await redeemCode(env, body.code) : null;
   if (chatId === null) return fail('Mã sai hoặc đã hết hạn. Gửi /web cho bot để lấy mã mới.', 401);
-  // Báo TRƯỚC khi mở phiên: không báo được thì không cho vào, để không có lần đăng nhập nào âm thầm.
+  // Lưu phiên TRƯỚC khi báo, để nút "đăng xuất tất cả" dưới tin báo luôn xoá được chính phiên này.
+  // Không báo được thì huỷ phiên: không có lần đăng nhập nào âm thầm.
+  const session = await openSession(env.DB, chatId);
   const told = await sendMessage(env, chatId, loginAlert(req), logoutAllButton()).catch(() => null);
-  if (told === null) return fail('Chưa báo được qua Telegram nên chưa cho đăng nhập. Thử lại với mã mới.', 503);
-  return json({ ok: true }, 200, { 'set-cookie': await openSession(env.DB, chatId) });
+  if (told === null) {
+    await session.cancel();
+    return fail('Chưa báo được qua Telegram nên chưa cho đăng nhập. Thử lại với mã mới.', 503);
+  }
+  return json({ ok: true }, 200, { 'set-cookie': session.cookie });
 }
 
 async function saveEntry(

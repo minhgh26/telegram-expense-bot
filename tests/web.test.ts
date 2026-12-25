@@ -209,6 +209,30 @@ describe('mã đăng nhập', () => {
     expect(sqlite.prepare('SELECT * FROM web_code').all()).toEqual([]);
   });
 
+  it('đăng xuất tất cả ngay khi tin báo vừa tới → phiên đó chết', async () => {
+    const { call, newCode, press, cookieOf } = setup();
+    const code = await newCode();
+    const real = globalThis.fetch;
+    let pressed = false;
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const r = await real(url, init);
+      if (!pressed && String(init?.body).includes('vừa đăng nhập')) { pressed = true; await press('web:out'); }
+      return r;
+    });
+    const cookie = cookieOf(await call('/web/api/login', { body: { code } }));
+    expect(pressed).toBe(true);
+    expect((await call('/web/api/frequent', { cookie })).status).toBe(401);
+  });
+
+  it('/reauth trong nhóm bị từ chối: bot in token OneDrive vào chat đã gõ lệnh', async () => {
+    const { telegram, state, sqlite } = setup();
+    await telegram('/reauth', CHAT, -100);
+    expect(state.replies.at(-1)!.text).toContain('chat riêng');
+    expect(sqlite.prepare('SELECT * FROM pending_auth').all()).toEqual([]);
+    await telegram('/reauth');
+    expect(sqlite.prepare('SELECT * FROM pending_auth').all()).toHaveLength(1);
+  });
+
   it('User-Agent chứa HTML không lọt vào tin báo', async () => {
     const { call, newCode, state } = setup();
     await call('/web/api/login', { body: { code: await newCode() }, headers: { 'user-agent': '<a href="x">Android</a>' } });
@@ -325,6 +349,24 @@ describe('ghi khoản từ trang web', () => {
     expect(await (await call('/web/api/entry', { cookie, body: entry() })).json()).toEqual({ status: 'queued' });
     expect(sqlite.prepare('SELECT * FROM outbox').all()).toHaveLength(1);
     expect(await (await call('/web/api/month', { cookie })).text()).not.toContain('FILE-ID-BI-MAT');
+  });
+
+  it('không ghi được, không giữ được, Telegram cũng hỏng → báo lỗi, bấm Lưu lại vẫn ghi được', async () => {
+    const { call, signIn, state, env } = setup();
+    const cookie = await signIn();
+    const body = entry();
+    const prepare = env.DB.prepare;
+    const fetchOk = globalThis.fetch;
+    env.DB.prepare = (sql: string) => {
+      if (sql.includes('INTO outbox')) throw new Error('D1 lỗi');
+      return prepare(sql);
+    };
+    vi.stubGlobal('fetch', async () => { throw new Error('mạng'); });
+    expect((await call('/web/api/entry', { cookie, body })).status).toBe(503);
+    env.DB.prepare = prepare;
+    vi.stubGlobal('fetch', fetchOk);
+    expect(await (await call('/web/api/entry', { cookie, body })).json()).toEqual({ status: 'written' });
+    expect(state.rows.filter((x) => x[0])).toHaveLength(1);
   });
 
   it.each([

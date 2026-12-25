@@ -26,6 +26,8 @@ này: gõ `/web`, bot gửi **mã đăng nhập** vào chat riêng, mã đổi l
 
 - Ai chiếm được tài khoản Telegram, hoặc `ALLOWED_CHAT_ID` / `TELEGRAM_BOT_TOKEN` trên Cloudflare, thì
   vào được trang. Telegram nên bật xác minh hai bước.
+  `/reauth` còn in refresh token OneDrive vào chat riêng: ai đọc được tin đó lúc token còn sống thì vào
+  được cả OneDrive, không chỉ trang web. Lệnh này vì thế bị từ chối trong nhóm.
 - Ai cầm điện thoại đang mở khoá thì mở được app trong thời hạn của phiên.
 - Mã độc hoặc tiện ích trình duyệt trên máy đã đăng nhập đọc được những gì trang hiện ra.
 - Người lạ gửi thật nhiều yêu cầu có thể làm hết hạn mức miễn phí của Cloudflare trong ngày. Lúc đó bot
