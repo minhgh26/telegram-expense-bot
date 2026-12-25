@@ -81,7 +81,6 @@ export const HTML = `<!doctype html>
     <fieldset><legend>Ngày</legend><div class="segment">${
   radios('day', [['0', 'Hôm nay'], ['1', 'Hôm qua'], ['other', 'Ngày khác']])
 }</div><input type="date" id="date" aria-label="Chọn ngày" hidden></fieldset>
-    <div id="choices" hidden><p>Bạn muốn ghi bao nhiêu?</p><div id="choice-list" class="quick"></div></div>
     <button class="main" id="save">Lưu</button>
   </form>
 </main>
@@ -99,6 +98,7 @@ export const HTML = `<!doctype html>
 </main>
 
 <p id="toast" role="status" hidden></p>
+<div id="tray" hidden><div class="track"><i id="tray-bar"></i></div><p id="tray-text" role="status"></p><ul id="tray-list"></ul></div>
 <nav id="tabs" hidden><a href="#ghi" id="tab-ghi">${icon('add')}Ghi khoản</a><a href="#thang" id="tab-thang">${icon('chart')}Tháng này</a></nav>
 </body>
 </html>
@@ -124,7 +124,7 @@ export const STYLE_CSS = `
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html,body{margin:0;min-height:100%}
-body{background:var(--bg);color:var(--ink);font:16px/1.45 Roboto,system-ui,sans-serif;padding-bottom:calc(66px + env(safe-area-inset-bottom));-webkit-tap-highlight-color:transparent}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 Roboto,system-ui,sans-serif;padding-bottom:calc(66px + var(--tray,0px) + env(safe-area-inset-bottom));-webkit-tap-highlight-color:transparent}
 main,nav{max-width:520px;margin:0 auto}
 h1,h2,p,ul,dl,dd,fieldset,em{margin:0;padding:0;border:0;font-style:normal;list-style:none}
 input,button{font:inherit;color:inherit}
@@ -182,11 +182,7 @@ button:disabled{opacity:.55}
 .segment input:checked+span{background:var(--pill);color:var(--ink);font-weight:600;box-shadow:var(--shade)}
 .pick input:focus-visible+span,button:focus-visible,nav a:focus-visible{outline:3px solid var(--brand2);outline-offset:2px}
 #date{margin-top:7px;height:44px;width:100%;padding:0 14px;border:0;border-radius:12px;background:var(--card);box-shadow:var(--shade)}
-#choices{padding:12px 14px 0}
-#choices p{font-weight:600;margin:0 0 6px 2px}
-#choices button{flex:1;font-size:18px}
-#save{position:sticky;bottom:calc(64px + env(safe-area-inset-bottom))}
-#choices:not([hidden])+#save{position:static}
+#save{position:sticky;bottom:calc(64px + var(--tray,0px) + env(safe-area-inset-bottom))}
 
 #month h1{font-size:16px;font-weight:500;opacity:.9}
 .total{font-size:42px;font-weight:700;line-height:1.15;letter-spacing:-.02em}
@@ -209,14 +205,28 @@ section.card{margin:12px 14px 0;padding:14px 16px;border-radius:18px;background:
 nav{position:fixed;inset:auto 0 0;display:flex;background:var(--card);box-shadow:0 -1px 0 var(--rule);padding-bottom:env(safe-area-inset-bottom)}
 nav a{flex:1;height:54px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;color:var(--muted);text-decoration:none;font-size:13px}
 nav a[aria-current]{color:color-mix(in srgb,var(--brand2),#fff var(--lift));font-weight:600}
+#tray{position:fixed;inset:auto 0 calc(54px + env(safe-area-inset-bottom));max-width:520px;margin:0 auto;padding:0 14px 8px;background:var(--card);box-shadow:0 -4px 16px rgb(0 0 0/.12);--c:var(--brand2)}
+#tray.ok{--c:#15803d}#tray.warn{--c:#c2570c}
+#tray .track{margin:0 -14px 8px;border-radius:0;height:5px;overflow:hidden}
+#tray .track i{border-radius:0;background:var(--c);transition:width .4s}
+#tray.busy .track i{animation:pulse 1s ease-in-out infinite alternate}
+@keyframes pulse{to{opacity:.45}}
+@media(prefers-reduced-motion:reduce){#tray .track i{animation:none!important;transition:none}}
+#tray-text{font-size:14px;font-weight:600;overflow-wrap:anywhere}
+#tray-list{max-height:40vh;overflow-y:auto}
+#tray-list li{padding-top:8px;margin-top:8px;border-top:1px solid var(--rule)}
+#tray-list b,#tray-list small{display:block;overflow-wrap:anywhere}
+#tray-list small{color:var(--muted);font-size:14px}
+#tray-list div{display:flex;gap:8px;margin-top:6px}
+#tray-list button{flex:1;padding:6px 8px;background:var(--track);box-shadow:none;white-space:nowrap}
 #toast{position:fixed;z-index:1;left:14px;right:14px;top:calc(12px + env(safe-area-inset-top));max-width:492px;margin:0 auto;padding:14px 16px;border-radius:14px;background:var(--ink);color:var(--bg);box-shadow:0 8px 28px rgb(0 0 0/.28)}
 @media(max-width:380px){.five span{font-size:12px;gap:3px}.dot{width:6px;height:6px}}
 @media(max-height:700px){.tiles span{flex-direction:row;justify-content:flex-start;text-align:left;gap:6px;min-height:42px;padding:3px 5px 3px 8px}.tiles svg{width:18px;height:18px}}
 @media(min-width:560px){nav{border-radius:18px 18px 0 0}#add .hero,#month .hero{margin-top:14px;border-radius:22px}}
 @media(hover:hover){button:not(:disabled):hover,.pick span:hover{filter:brightness(.96)}}
 @media(min-width:900px){
-body{padding:0}
-body:has(>#add:not([hidden])){display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:24px;align-items:start;max-width:1240px;margin:0 auto;padding:24px}
+body{padding:0 0 var(--tray,0px)}
+body:has(>#add:not([hidden])){display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:24px;align-items:start;max-width:1240px;margin:0 auto;padding:24px 24px calc(24px + var(--tray,0px))}
 #add,#month{width:100%;max-width:none;margin:0}
 #tabs{display:none}
 #add .hero,#month .hero{margin:0}
@@ -226,7 +236,7 @@ body:has(>#add:not([hidden])){display:grid;grid-template-columns:minmax(0,5fr) m
 .tiles span{min-height:64px;font-size:14px}
 .segment span{min-height:44px}
 .five span{font-size:clamp(12px,1.15vw,14px)}
-#choices{padding:18px 0 0}
+#tray{inset:auto max(24px,calc(50vw - 596px)) 16px auto;width:460px;border-radius:14px;overflow:hidden;box-shadow:0 8px 28px rgb(0 0 0/.25)}
 .main{width:100%;margin:20px 0 0}
 #save{position:static}
 #month{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}

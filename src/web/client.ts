@@ -21,9 +21,12 @@ const el = (tag, cls, ...kids) => {
 
 async function api(path, body) {
   let res;
+  // Mạng chập chờn có thể treo mãi không báo lỗi, làm kẹt các khoản đang chờ phía sau.
+  const signal = AbortSignal.timeout(60000);
   try {
-    res = await fetch('/web/api/' + path, body === undefined ? {} : {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    res = await fetch('/web/api/' + path, body === undefined ? { signal } : {
+      // keepalive: đóng trang ngay sau khi bấm thì yêu cầu vẫn đi tới nơi.
+      signal, keepalive: true, method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
     });
   } catch {
     throw Object.assign(new Error(OFFLINE), { offline: true });
@@ -63,6 +66,7 @@ function showLogin() {
   clearNumbers();
   for (const id of ['add', 'month', 'tabs']) $(id).hidden = true;
   $('login').hidden = false;
+  renderTray();
   const m = /^#ma-([0-9A-Z-]+)$/.exec(location.hash);
   if (m) $('code').value = m[1];
 }
@@ -84,7 +88,9 @@ $('login-form').addEventListener('submit', async (e) => {
 });
 
 $('logout').addEventListener('click', async () => {
-  try { await api('logout', {}); showLogin(); } catch (err) { toast(err.message); }
+  const left = having('wait', 'send', 'ask', 'fail').length;
+  if (left && !confirm('Còn ' + left + ' khoản chưa ghi xong. Đăng xuất sẽ bỏ các khoản đó. Vẫn đăng xuất?')) return;
+  try { await api('logout', {}); jobs = []; showLogin(); } catch (err) { toast(err.message); }
 });
 
 // ── Ghi khoản ──────────────────────────────────────────────
@@ -106,73 +112,152 @@ $('entry-form').addEventListener('change', () => {
   $('date').hidden = !other;
 });
 
-// Rớt mạng sau khi bấm Lưu thì không biết máy chủ đã nhận chưa. Gửi lại đúng khoản đó với đúng id
-// cũ: máy chủ nhận ra và không ghi thành hai dòng.
-let unsure = null;
-let busy = false;
+// ── Hàng chờ gửi ───────────────────────────────────────────
+// Bấm Lưu là xong phần người dùng; khoản được gửi ở nền, lần lượt từng khoản để hai lượt ghi không
+// tranh nhau file Excel. Mỗi khoản giữ một id: gửi lại sau khi rớt mạng không ra hai dòng.
+// state: wait (chờ gửi), send (đang gửi), done, ask (phải chọn số tiền), fail.
+let jobs = [];
+let pumping = false;
+let offline = false;
+let retryTimer;
+let clearTimer;
 
-async function save(entry, done) {
-  if (busy) return;
-  busy = true;
-  const buttons = document.querySelectorAll('#entry-form button');
-  for (const b of buttons) b.disabled = true;
-  $('save').textContent = 'Đang ghi…';
-  $('choices').hidden = true;
-  const key = JSON.stringify(entry);
-  const id = unsure && unsure.key === key ? unsure.id : crypto.randomUUID();
-  unsure = { key, id };
-  try {
-    const r = await api('entry', { ...entry, id });
-    if (r.choices) {
-      unsure = null;
-      askAmount(entry, r.choices, done);
-    } else {
-      unsure = null;
-      done();
-      toast({
-        written: 'Đã ghi ' + entry.description + '. Muốn hoàn tác thì bấm nút dưới tin ✅ trong Telegram.',
-        queued: 'OneDrive chưa ghi được. Bot đã giữ khoản này và tự thử lại mỗi 5 phút.',
-        duplicate: 'Khoản này đã được nhận từ lần bấm trước, không ghi thêm.',
-      }[r.status]);
-      loadFrequent();
-      if (wide.matches) loadMonth();
-    }
-  } catch (err) {
-    toast(err.offline
-      ? 'Mất mạng nên chưa rõ đã ghi chưa. Có mạng lại thì bấm Lưu lần nữa, không bị ghi hai lần.'
-      : err.message);
-  }
-  busy = false;
-  for (const b of buttons) b.disabled = false;
-  $('save').textContent = 'Lưu';
+const titleOf = (e) => e.description + ' ' + (typeof e.amount === 'number' ? money(e.amount) : e.amount);
+const having = (...states) => jobs.filter((j) => states.includes(j.state));
+
+function enqueue(entry) {
+  // Đợt trước đã xong hết thì thanh tiến trình đếm lại từ đầu.
+  if (!having('wait', 'send').length) jobs = jobs.filter((j) => j.state !== 'done');
+  jobs.push({ entry, id: crypto.randomUUID(), state: 'wait' });
+  renderTray();
+  pump();
 }
 
-function askAmount(entry, choices, done) {
-  $('choice-list').replaceChildren(...choices.map((n) => {
-    const b = el('button', '', el('b', '', money(n)));
-    b.type = 'button';
-    b.addEventListener('click', () => save({ ...entry, amount: n }, done));
-    return b;
-  }));
-  $('choices').hidden = false;
-  $('choices').scrollIntoView({ block: 'center' });
+async function pump() {
+  if (pumping) return;
+  pumping = true;
+  clearTimeout(retryTimer);
+  let wrote = false;
+  let job;
+  while ($('login').hidden && (job = having('wait')[0])) {
+    job.state = 'send';
+    renderTray();
+    try {
+      const r = await api('entry', { ...job.entry, id: job.id });
+      offline = false;
+      if (r.choices) Object.assign(job, { state: 'ask', choices: r.choices });
+      else { Object.assign(job, { state: 'done', result: r.status }); wrote = true; }
+    } catch (err) {
+      offline = !!err.offline;
+      // Mất mạng hoặc hết phiên: chưa rõ đã ghi chưa, giữ lại để gửi tiếp với đúng id này.
+      if (offline || !$('login').hidden) { job.state = 'wait'; break; }
+      Object.assign(job, { state: 'fail', error: err.message });
+    }
+  }
+  pumping = false;
+  const left = having('wait').length;
+  if (left && !$('login').hidden) $('login-error').textContent = 'Còn ' + left + ' khoản chờ ghi. Đăng nhập lại là gửi tiếp, đừng đóng trang.';
+  if (offline) retryTimer = setTimeout(pump, 15000);
+  renderTray();
+  if (wrote && $('login').hidden) {
+    loadFrequent();
+    if (wide.matches) loadMonth();
+  }
+}
+addEventListener('online', pump);
+addEventListener('beforeunload', (e) => { if (having('wait', 'send', 'ask', 'fail').length) e.preventDefault(); });
+
+function trayText() {
+  const waiting = having('wait', 'send');
+  const done = having('done');
+  if (offline && waiting.length) return 'Mất mạng. Còn ' + waiting.length + ' khoản chờ, có mạng là tự gửi.';
+  if (waiting.length) {
+    const nth = jobs.length > 1 ? ' (' + (jobs.length - waiting.length + 1) + '/' + jobs.length + ')' : '';
+    return 'Đang ghi ' + titleOf(waiting[0].entry) + nth;
+  }
+  const stuck = having('ask', 'fail').length;
+  if (stuck) return (done.length ? 'Đã ghi ' + done.length + ' khoản, ' : '') + stuck + ' khoản cần bạn xem';
+  const held = done.filter((j) => j.result === 'queued').length;
+  if (held) return 'OneDrive đang lỗi. Bot giữ ' + held + ' khoản và tự ghi lại mỗi 5 phút.';
+  if (done.some((j) => j.result === 'duplicate')) return 'Máy chủ đã nhận từ lần gửi trước, không ghi thêm. Xem tin ✅ trong Telegram.';
+  return 'Đã ghi ' + (done.length > 1 ? done.length + ' khoản' : titleOf(done[0].entry));
+}
+
+const drop = (job) => { jobs = jobs.filter((j) => j !== job); renderTray(); };
+const resend = (job, amount) => {
+  job.entry = { ...job.entry, amount };
+  job.error = undefined;
+  job.state = 'wait';
+  renderTray();
+  pump();
+};
+
+/** Đưa khoản lỗi về ô nhập để sửa. */
+function edit(job) {
+  if ($('amount').value || $('description').value) { toast('Lưu hoặc xoá khoản đang nhập trước đã.'); return; }
+  const e = job.entry;
+  $('amount').value = e.amount;
+  $('description').value = e.description;
+  pick('category', e.category);
+  pick('source', e.source);
+  pick('day', 'other');
+  $('date').value = e.date;
+  $('date').hidden = false;
+  syncSources();
+  drop(job);
+  location.hash = '#ghi';
+  $('amount').focus();
+}
+
+function action(text, run) {
+  const b = el('button', '', text);
+  b.type = 'button';
+  b.addEventListener('click', run);
+  return b;
+}
+
+function renderTray() {
+  clearTimeout(clearTimer);
+  const waiting = having('wait', 'send').length;
+  const stuck = having('ask', 'fail');
+  $('tray').hidden = !jobs.length || !$('login').hidden;
+  if (jobs.length) {
+    $('tray').className = offline && waiting ? 'warn' : waiting ? 'busy' : stuck.length ? 'warn' : 'ok';
+    $('tray-text').textContent = trayText();
+    const part = jobs.length - waiting + (having('send').length ? 0.5 : 0);
+    $('tray-bar').style.width = (100 * part / jobs.length) + '%';
+    $('tray-list').replaceChildren(...stuck.map((job) => el('li', '',
+      el('span', '', el('b', '', titleOf(job.entry)), el('small', '', job.error || 'Bạn muốn ghi bao nhiêu?')),
+      el('div', '',
+        ...(job.choices && job.state === 'ask'
+          ? job.choices.map((n) => action(money(n), () => resend(job, n)))
+          : [action('Thử lại', () => resend(job, job.entry.amount)), action('Sửa', () => edit(job))]),
+        action('Bỏ', () => drop(job))))));
+    if (!waiting && having('done').length) {
+      clearTimer = setTimeout(() => { jobs = having('ask', 'fail', 'wait', 'send'); renderTray(); }, 5000);
+    }
+  }
+  // Chừa chỗ để thanh này không đè lên nút Lưu và cuối trang.
+  document.documentElement.style.setProperty('--tray', $('tray').offsetHeight + 'px');
 }
 
 $('entry-form').addEventListener('submit', (e) => {
   e.preventDefault();
   const day = picked('day').value;
-  save({
+  const typing = document.activeElement.classList.contains('line');
+  enqueue({
     amount: $('amount').value.trim(),
     description: $('description').value.trim(),
     category: picked('category').value,
     source: picked('source').value || null,
     date: day === 'other' ? $('date').value : vnDate(Number(day)),
-  }, () => {
-    $('amount').value = '';
-    $('description').value = '';
-    pick('day', '0');
-    $('date').hidden = true;
   });
+  $('amount').value = '';
+  $('description').value = '';
+  pick('day', '0');
+  $('date').hidden = true;
+  // Đang gõ phím thì về ô tiền để nhập tiếp; bấm nút trên điện thoại thì đừng bật bàn phím lên.
+  if (typing || wide.matches) $('amount').focus();
 });
 
 async function loadFrequent() {
@@ -186,11 +271,15 @@ async function loadFrequent() {
       el('span', '', el('b', '', f.description), el('small', '', money(f.amount) + source)));
     b.title = label;
     b.type = 'button';
-    b.disabled = busy;
-    b.addEventListener('click', () => save({
-      amount: f.amount, description: f.description, category: f.category,
-      source: f.source, date: vnDate(0),
-    }, () => {}));
+    b.addEventListener('click', () => {
+      // Khoá một nhịp: chạm đúp không được thành hai khoản.
+      b.disabled = true;
+      setTimeout(() => { b.disabled = false; }, 1000);
+      enqueue({
+        amount: f.amount, description: f.description, category: f.category,
+        source: f.source, date: vnDate(0),
+      });
+    });
     return b;
   }));
 }
@@ -286,6 +375,7 @@ async function start() {
   $('login').hidden = true;
   $('tabs').hidden = false;
   route();
+  pump();
   await loadFrequent();
 }
 syncSources();

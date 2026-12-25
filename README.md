@@ -126,7 +126,9 @@ bằng **Chrome**, đăng nhập, rồi menu ⋮ > **Thêm vào màn hình chín
 "Ghi khoản" hoặc "Xem tháng này".
 
 - **Ghi khoản:** số tiền gõ theo cùng luật với tin nhắn (`40`, `1tr5`; `3000` thì hỏi lại). Khoản hay
-  ghi hiện thành nút, bấm một lần là lưu với ngày hôm nay. Mỗi khoản ghi từ trang vẫn có tin ✅ trong
+  ghi hiện thành nút, bấm một lần là lưu với ngày hôm nay. Lưu xong nhập tiếp được ngay; thanh ở cuối trang
+  báo từng khoản đang ghi, đã ghi hay cần xem lại. Mất mạng thì trang giữ khoản và tự gửi khi có mạng, miễn là
+  chưa đóng trang. Mỗi khoản ghi từ trang vẫn có tin ✅ trong
   Telegram, hoàn tác bằng nút dưới tin đó.
 - **Tháng này:** tổng chi, so cùng kỳ tháng trước, chi theo nhóm, số chưa trả và hạn của thẻ, ví.
 
