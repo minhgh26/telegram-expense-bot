@@ -72,6 +72,19 @@ Có tháng này trong phép so thì **cả hai tháng chỉ tính đến hết n
 1–24 với 1–24). Khoản thiếu ngày không tính vào phép so này, bot ghi rõ số tiền bị bỏ ra.
 Tháng 1 so với tháng 12 ở file năm trước; năm đó không có file thì bot nói rõ là chưa so được.
 
+### Biểu đồ
+
+| Gõ | Bot gửi ảnh |
+|---|---|
+| `/bieudo` | tháng này, mỗi nhóm chi một thanh |
+| `/bieudo 11` · `/bieudo 12/2026` | một tháng khác |
+| `/bieudo nam` | năm nay, mỗi tháng một cột |
+| `/bieudo 2026` | một năm khác |
+
+Tháng chưa hết được vẽ cột nhạt trong biểu đồ năm. Ảnh vẽ ngay trong Worker (`src/chart/`),
+số liệu không gửi cho dịch vụ vẽ ảnh nào; chỉ Telegram nhận ảnh. Nét chữ là Inter (SIL OFL 1.1),
+nhúng sẵn bằng `scripts/build-font.py`.
+
 ### Tổng kết năm
 
 `/nam` tổng kết năm nay, `/nam 2026` xem năm cũ. Bot trả lời: tổng chi, thu nhập, tổng từng nhóm và
