@@ -8,6 +8,9 @@ const radios = (name: string, items: [value: string, label: string, attrs?: stri
     `<label class="pick"><input type="radio" name="${name}" id="${name}-${value || 'none'}" value="${value}"${i ? '' : ' checked'}${attrs}><span>${label}</span></label>`,
   ).join('');
 
+/** "Thẻ HSBC" → "HSBC", "Ví trả sau ZaloPay" → "ZaloPay": năm nút nằm vừa một hàng. */
+const shortSource = (label: string) => label.replace(/^(Thẻ|Ví trả sau) /, '');
+
 /** Khung trang, giống hệt nhau cho mọi người. Số liệu chỉ tới qua /web/api sau khi đăng nhập. */
 export const HTML = `<!doctype html>
 <html lang="vi">
@@ -39,12 +42,11 @@ export const HTML = `<!doctype html>
 
 <main id="add" hidden>
   <form id="entry-form" autocomplete="off">
-    <section class="hero">
-      <label for="amount">Số tiền</label>
-      <input id="amount" class="line big" maxlength="20" autocapitalize="off" spellcheck="false" placeholder="vd. 40k" required>
-      <p class="hint">40 là 40.000đ, 1tr5 là 1.500.000đ</p>
-      <label for="description">Mô tả</label>
-      <input id="description" class="line" maxlength="120" placeholder="vd. ăn trưa" required>
+    <section class="hero duo">
+      <div><label for="amount">Số tiền (40 = 40k)</label>
+      <input id="amount" class="line" maxlength="20" autocapitalize="off" spellcheck="false" placeholder="vd. 40k" required></div>
+      <div><label for="description">Mô tả</label>
+      <input id="description" class="line" maxlength="120" placeholder="vd. ăn trưa" required></div>
     </section>
     <section id="frequent" hidden>
       <h2>Hay ghi, bấm là lưu luôn</h2>
@@ -54,9 +56,9 @@ export const HTML = `<!doctype html>
   radios('category', Object.entries(CATEGORIES).map(([k, c]) =>
     [k, c.label, DEFERRED_ALLOWED.has(k as never) ? ' data-deferred' : '']))
 }</div></fieldset>
-    <fieldset id="sources"><legend>Trả bằng</legend><div class="picks">${
+    <fieldset id="sources"><legend>Trả bằng</legend><div class="picks five">${
   radios('source', [['', 'Trả ngay'], ...Object.entries(DEFERRED_SOURCES)
-    .map(([k, s]): [string, string] => [k, s.label])])
+    .map(([k, s]): [string, string] => [k, shortSource(s.label)])])
 }</div></fieldset>
     <fieldset><legend>Ngày</legend><div class="picks">${
   radios('day', [['0', 'Hôm nay'], ['1', 'Hôm qua'], ['other', 'Ngày khác']])
@@ -101,7 +103,7 @@ export const STYLE_CSS = `
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html,body{margin:0;min-height:100%}
-body{background:var(--bg);color:var(--ink);font:16px/1.5 Roboto,system-ui,sans-serif;padding-bottom:calc(72px + env(safe-area-inset-bottom))}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Roboto,system-ui,sans-serif;padding-bottom:calc(60px + env(safe-area-inset-bottom))}
 main,nav{max-width:560px;margin:0 auto}
 section,fieldset,#choices{padding:20px 16px 0;margin:0;border:0}
 .hero{background:var(--field);color:var(--on);padding:calc(20px + env(safe-area-inset-top)) 20px 24px;display:block}
@@ -111,27 +113,40 @@ h1{font-size:22px;line-height:1.2;margin:0 0 8px;font-weight:600}
 h2,legend{font-size:15px;font-weight:600;margin:0 0 10px;padding:0}
 p{margin:0}
 .hero label{display:block;font-size:14px;color:var(--soft);margin-top:14px}
-.hint{font-size:13px;color:var(--soft);margin-top:6px}
+.duo{display:grid;grid-template-columns:2fr 3fr;gap:16px;padding:calc(10px + env(safe-area-inset-top)) 16px 14px}
+.duo label{margin:0;font-size:13px;white-space:nowrap}
+#amount{font-weight:600}
 input,button{font:inherit;color:inherit}
 .line{width:100%;background:none;border:0;border-bottom:2px solid var(--soft);border-radius:0;padding:6px 0;font-size:20px;color:var(--on);outline:0}
 .line:focus{border-color:var(--on);box-shadow:0 1px 0 var(--on)}
 .line::placeholder{color:var(--soft);opacity:.65}
-.big{font-size:44px;font-weight:600;line-height:1.15}
 button{min-height:44px;border:0;border-radius:10px;background:var(--fill);padding:8px 16px;cursor:pointer}
 button:disabled{opacity:.5}
 .main{display:block;width:calc(100% - 32px);margin:24px 16px 0;min-height:52px;background:var(--field);color:var(--on);font-weight:600;font-size:17px}
 .hero .main{width:100%;margin:24px 0 0;background:var(--on);color:#0b5d63}
 .error{margin-top:14px;font-weight:600}
-.picks,.quick{display:flex;flex-wrap:wrap;gap:8px}
+.quick{display:flex;gap:8px}
+#frequent-list{overflow-x:auto;margin:0 -16px;padding:0 16px 2px;scrollbar-width:none}
+#frequent-list button{flex:none}
+.picks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.five{grid-template-columns:repeat(5,minmax(0,1fr))}
+.pick{position:relative}
 .pick input{position:absolute;opacity:0}
-.pick span{display:flex;align-items:center;min-height:44px;padding:6px 14px;border-radius:22px;background:var(--fill);cursor:pointer}
+.pick span{display:flex;align-items:center;justify-content:center;text-align:center;height:100%;min-height:42px;padding:3px 6px;border-radius:10px;background:var(--fill);cursor:pointer;font-size:14px;line-height:1.2}
+.five span{padding:3px 1px;font-size:13px}
 .pick input:checked+span{background:var(--field);color:var(--on);font-weight:600}
 .pick input:focus-visible+span,button:focus-visible,nav a:focus-visible{outline:3px solid var(--bar);outline-offset:2px}
 .quick button{text-align:left;line-height:1.3}
 .quick b{display:block}
 .quick small{font-size:13px;color:var(--muted)}
-fieldset{padding-top:0;margin-top:24px}
-#save{position:sticky;bottom:calc(68px + env(safe-area-inset-bottom))}
+#frequent{padding-top:10px}
+#add h2,legend{font-size:14px;margin-bottom:5px}
+#frequent-list button{min-height:42px;padding:4px 12px;font-size:14px}
+#add fieldset{padding-top:0;margin-top:10px}
+#choices{padding-top:10px}
+#save{position:sticky;bottom:calc(58px + env(safe-area-inset-bottom));margin-top:12px;min-height:46px}
+#choices:not([hidden])+#save{position:static}
+@media(max-width:380px){.five span{font-size:12px}}
 #date{margin-top:10px;min-height:44px;width:100%;padding:6px 12px;border:1px solid var(--rule);border-radius:10px;background:var(--bg)}
 .total{font-size:44px;font-weight:600;line-height:1.1;letter-spacing:-.01em}
 #compare{color:var(--soft);margin-top:8px}
@@ -147,7 +162,7 @@ ul,dl{list-style:none;margin:0;padding:0}
 .dues .soon{color:var(--bad);font-weight:600}
 .foot{display:flex;gap:8px;padding-bottom:24px}
 nav{position:fixed;inset:auto 0 0;display:flex;background:var(--bg);border-top:1px solid var(--rule);padding-bottom:env(safe-area-inset-bottom)}
-nav a{flex:1;min-height:56px;display:grid;place-items:center;color:var(--muted);text-decoration:none}
+nav a{flex:1;min-height:50px;display:grid;place-items:center;color:var(--muted);text-decoration:none}
 nav a[aria-current]{color:var(--bar);font-weight:600;box-shadow:inset 0 3px 0 var(--bar)}
 #toast{position:fixed;z-index:1;left:16px;right:16px;top:calc(12px + env(safe-area-inset-top));max-width:528px;margin:0 auto;padding:14px 16px;border-radius:10px;background:var(--ink);color:var(--bg)}
 `;
