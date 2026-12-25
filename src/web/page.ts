@@ -193,7 +193,7 @@ button:disabled{opacity:.55}
 .segment input:checked+span::before,nav a[aria-current]::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;background:var(--pill);box-shadow:var(--shade);transform-origin:0 0}
 .pick input:focus-visible+span,button:focus-visible,nav a:focus-visible{outline:3px solid var(--brand2);outline-offset:2px}
 /* legend chỉ thành phần tử flex khi có float. */
-#days{display:flex;align-items:center;gap:12px}
+#days{display:flex;align-items:center;gap:12px;margin-top:18px}
 #days legend{float:left;margin:0 0 0 2px}
 #days .segment{flex:1}
 #date{grid-area:1/3;z-index:1;width:100%;min-height:0;margin:0;padding:0 4px;border:0;border-radius:10px;font-size:13px;opacity:0;cursor:pointer}
@@ -271,13 +271,15 @@ nav a[aria-current]{color:color-mix(in srgb,var(--brand2),#fff var(--lift));font
 #toast{position:fixed;z-index:1;left:14px;right:14px;top:calc(12px + env(safe-area-inset-top));max-width:492px;margin:0 auto;padding:14px 16px;border-radius:14px;background:var(--ink);color:var(--bg);box-shadow:0 8px 28px rgb(0 0 0/.28)}
 @media(max-width:380px){#tray .badge{display:none}#tray button{padding:0 9px}.five span{font-size:12px;gap:3px}.dot{width:6px;height:6px}}
 @media(max-height:700px){#save{margin-top:24px}.tiles span{flex-direction:row;justify-content:flex-start;text-align:left;gap:6px;min-height:42px;padding:3px 5px 3px 8px}.tiles svg{width:18px;height:18px}}
+@media(max-height:639px){#days{margin-top:10px}#save{margin-top:14px}}
 @media(min-height:780px) and (max-width:899px){
 section:not(.hero),fieldset{margin-top:14px}
 .tiles span{min-height:68px;gap:4px}
 .tiles svg{width:32px;height:32px;padding:6px;border-radius:10px;background:color-mix(in srgb,var(--c) 12%,var(--card))}
 .tiles input:checked+span svg{background:rgb(255 255 255/.2)}
 .segment span{min-height:42px}
-#save{margin-top:32px}
+#days{margin-top:24px}
+#save{margin-top:28px}
 }
 @media(min-width:560px){nav{border-radius:18px 18px 0 0}#add .hero,#month .hero{margin-top:14px;border-radius:22px}}
 @media(hover:hover){button:not(:disabled):hover,.tiles span:hover{filter:brightness(.96)}}
@@ -295,6 +297,7 @@ body:has(>#add:not([hidden])){display:grid;grid-template-columns:minmax(0,5fr) m
 .five span{font-size:clamp(12px,1.15vw,14px)}
 #tray{inset:auto max(24px,calc(50vw - 596px)) 16px auto;width:460px;border-radius:14px;overflow:hidden;box-shadow:0 8px 28px rgb(0 0 0/.25)}
 .main{width:100%;margin:20px 0 0}
+#days{margin-top:24px}
 #save{position:static;margin-top:24px}
 #month{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
 #month .hero,.wide{grid-column:1/-1}
