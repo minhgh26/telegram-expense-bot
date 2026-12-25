@@ -99,6 +99,7 @@ export const HTML = `<!doctype html>
 
 <p id="toast" role="status" hidden></p>
 <div id="tray" hidden><div class="track"><i id="tray-bar"></i></div><div id="tray-line" role="status"></div><ul id="tray-list"></ul></div>
+<template id="bin"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="lid" d="M4.5 6.5h15M9.5 6.5V4h5v2.5"/><path d="M6.5 9.5 7.4 20h9.2l.9-10.5M10.4 12.5v4.5M13.6 12.5v4.5"/></svg></template>
 <nav id="tabs" hidden><a href="#ghi" id="tab-ghi">${icon('add')}Ghi khoản</a><a href="#thang" id="tab-thang">${icon('chart')}Tháng này</a></nav>
 </body>
 </html>
@@ -223,11 +224,24 @@ nav a[aria-current]{background:color-mix(in srgb,var(--brand2) 12%,var(--card));
 #tray.busy .mark{background:none;border:2.5px solid color-mix(in srgb,var(--c) 25%,var(--card));border-top-color:var(--c);animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(1turn)}}
 #tray button{flex:none;min-height:36px;padding:0 11px;border-radius:18px;background:var(--card);color:color-mix(in srgb,var(--brand2),#fff var(--lift));box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--brand2) 45%,var(--card));font-weight:600;white-space:nowrap}
-#tray .cross{width:28px;margin-left:-4px;padding:0;background:none;box-shadow:none;color:var(--muted);font-weight:400}
+#tray .cross{display:grid;place-items:center;width:34px;padding:0;margin-left:-2px;background:none;box-shadow:none;color:var(--muted)}
+#tray .cross svg,#tray .binned svg{width:20px;height:20px;overflow:visible}
+#tray .lid{transform-origin:19px 7px;transition:transform .15s}
+#tray .cross:active{color:var(--bad)}#tray .cross:active .lid{transform:rotate(28deg)}
+@media(hover:hover){#tray .cross:hover{color:var(--bad)}#tray .cross:hover .lid{transform:rotate(28deg)}}
+#tray .binned{display:grid;place-items:center;width:28px;height:28px;flex:none;color:var(--bad);animation:shake .3s calc(var(--delay) + .4s) both}
+#tray .binned .lid{animation:lid .5s var(--delay) both}
+#tray .gone b{display:inline-block;color:var(--muted);transform-origin:0 50%;background:linear-gradient(var(--bad),var(--bad)) 0 55%/0 2px no-repeat;animation:strike .35s var(--delay) forwards}
+#tray .back{position:relative;overflow:hidden}
+#tray .back::after{content:"";position:absolute;inset:auto 0 0;height:3px;background:var(--brand2);transform-origin:0 0;animation:drain 3.5s var(--delay) linear both}
+@keyframes lid{0%,60%{transform:rotate(38deg)}to{transform:none}}
+@keyframes shake{25%{transform:rotate(-9deg)}60%{transform:rotate(7deg)}to{transform:none}}
+@keyframes strike{to{background-size:100% 2px;opacity:.75}}
+@keyframes drain{to{transform:scaleX(0)}}
 #tray .more{display:flex;align-items:center;gap:5px;min-height:28px;padding:0 10px;background:color-mix(in srgb,var(--c) 14%,var(--card));color:color-mix(in srgb,var(--c),var(--ink) 25%);box-shadow:none}
 #tray .more::after{content:"";width:6px;height:6px;margin-top:3px;border:solid currentColor;border-width:2px 0 0 2px;transform:rotate(45deg)}
 #tray .more.open::after{margin-top:-3px;transform:rotate(225deg)}
-@media(prefers-reduced-motion:reduce){#tray .mark{animation:none!important}#tray .track i{transition:none}}
+@media(prefers-reduced-motion:reduce){#tray .mark{animation:none!important}#tray .track i{transition:none}#tray .binned,#tray .binned .lid{animation:none}}
 #toast{position:fixed;z-index:1;left:14px;right:14px;top:calc(12px + env(safe-area-inset-top));max-width:492px;margin:0 auto;padding:14px 16px;border-radius:14px;background:var(--ink);color:var(--bg);box-shadow:0 8px 28px rgb(0 0 0/.28)}
 @media(max-width:380px){#tray .badge{display:none}#tray button{padding:0 9px}.five span{font-size:12px;gap:3px}.dot{width:6px;height:6px}}
 @media(max-height:700px){.tiles span{flex-direction:row;justify-content:flex-start;text-align:left;gap:6px;min-height:42px;padding:3px 5px 3px 8px}.tiles svg{width:18px;height:18px}}

@@ -115,7 +115,7 @@ $('entry-form').addEventListener('change', () => {
 // ── Hàng chờ gửi ───────────────────────────────────────────
 // Bấm Lưu là xong phần người dùng; khoản được gửi ở nền, lần lượt từng khoản để hai lượt ghi không
 // tranh nhau file Excel. Mỗi khoản giữ một id: gửi lại sau khi rớt mạng không ra hai dòng.
-// state: wait (chờ gửi), send (đang gửi), done, ask (phải chọn số tiền), fail.
+// state: wait (chờ gửi), send (đang gửi), done, ask (phải chọn số tiền), fail, gone (vừa bỏ, còn lấy lại được).
 let jobs = [];
 let pumping = false;
 let offline = false;
@@ -167,7 +167,20 @@ async function pump() {
 addEventListener('online', pump);
 addEventListener('beforeunload', (e) => { if (having('wait', 'send', 'ask', 'fail').length) e.preventDefault(); });
 
-const drop = (job) => { jobs = jobs.filter((j) => j !== job); renderTray(); };
+const remove = (job) => { jobs = jobs.filter((j) => j !== job); renderTray(); };
+
+/** Bỏ khoản: để lại vài giây cho lỡ tay thì lấy lại được, rồi mới mất hẳn. */
+const GONE_MS = 3500;
+function drop(job) {
+  Object.assign(job, { was: job.state, state: 'gone', goneAt: Date.now() });
+  job.goneTimer = setTimeout(() => remove(job), GONE_MS);
+  renderTray();
+}
+function takeBack(job) {
+  clearTimeout(job.goneTimer);
+  job.state = job.was;
+  renderTray();
+}
 const resend = (job, amount) => {
   job.entry = { ...job.entry, amount };
   job.error = undefined;
@@ -188,7 +201,7 @@ function edit(job) {
   $('date').value = e.date;
   $('date').hidden = false;
   syncSources();
-  drop(job);
+  remove(job);
   location.hash = '#ghi';
   $('amount').focus();
 }
@@ -217,15 +230,36 @@ const amountOf = (e) => (typeof e.amount === 'number' ? money(e.amount) : e.amou
 const badgeOf = (job) => categoryBadge(nameOf('category-' + job.entry.category));
 const what = (job, note) => el('span', 'what', el('b', '', job.entry.description), el('small', '', note || amountOf(job.entry)));
 
+/** "2k", "1k5", "2tr", "1tr5" như cách gõ; số lẻ hơn thì viết đủ. */
+function brief(n) {
+  const [unit, name] = n < 1e6 ? [1e3, 'k'] : [1e6, 'tr'];
+  const tenths = n / (unit / 10);
+  if (!Number.isInteger(tenths)) return money(n);
+  return Math.floor(tenths / 10) + name + (tenths % 10 || '');
+}
+
+const bin = () => $('bin').content.firstElementChild.cloneNode(true);
+
 /** Khoản cần xem gói trong một dòng: tên bên trái, nút bên phải. */
 function stuckLine(job) {
-  const cross = action('✕', () => drop(job));
+  if (job.state === 'gone') {
+    const back = action('Lấy lại', () => takeBack(job));
+    back.className = 'back';
+    // Vẽ lại giữa chừng thì vạch đếm ngược chạy tiếp, không chạy lại từ đầu.
+    const delay = (job.goneAt - Date.now()) + 'ms';
+    const text = el('span', 'what gone', el('b', '', job.entry.description));
+    const mark = el('i', 'binned', bin());
+    for (const e of [back, text.firstChild, mark]) e.style.setProperty('--delay', delay);
+    return [mark, text, back];
+  }
+  const cross = action('', () => drop(job));
+  cross.append(bin());
   cross.setAttribute('aria-label', 'Bỏ khoản ' + titleOf(job.entry));
   cross.className = 'cross';
   // Đang hỏi số tiền thì hai nút đã nêu số, không nhắc lại số vừa gõ.
   const text = job.state === 'ask' ? el('span', 'what', el('b', '', job.entry.description)) : what(job, job.error);
   return [badgeOf(job), text,
-    ...(job.state === 'ask' ? job.choices.map((n) => action(n < 1e6 ? money(n) : VND.format(n / 1e6) + ' triệu', () => resend(job, n)))
+    ...(job.state === 'ask' ? job.choices.map((n) => action(brief(n), () => resend(job, n)))
       : job.invalid ? [action('Sửa', () => edit(job))]
         : [action('Thử lại', () => resend(job, job.entry.amount))]),
     cross];
@@ -235,7 +269,7 @@ function stuckLine(job) {
 function renderTray() {
   clearTimeout(clearTimer);
   const waiting = having('wait', 'send');
-  const stuck = having('ask', 'fail');
+  const stuck = having('ask', 'fail', 'gone');
   $('tray').hidden = !jobs.length || !$('login').hidden;
   if (jobs.length) {
     const left = [...stuck, ...waiting];
