@@ -39,7 +39,7 @@ Vị trí của ngày và mô tả linh hoạt — bot quét token, không đọ
 ### Lệnh khác
 
 `/undo` hoàn tác khoản gần nhất · `/today` chi tiêu hôm nay · `/thang` xem một tháng
-· `/reauth` cấp quyền lại OneDrive · `/help`
+· `/nam` tổng kết năm · `/reauth` cấp quyền lại OneDrive · `/help`
 
 ### Xem và so sánh tháng
 
@@ -56,6 +56,17 @@ là **Trả ngay**), và phần chênh lệch so với tháng kia.
 Có tháng này trong phép so thì **cả hai tháng chỉ tính đến hết ngày hôm nay** (ngày 24 thì so
 1–24 với 1–24). Khoản thiếu ngày không tính vào phép so này, bot ghi rõ số tiền bị bỏ ra.
 Tháng 1 so với tháng 12 ở file năm trước; năm đó không có file thì bot nói rõ là chưa so được.
+
+### Tổng kết năm
+
+`/nam` tổng kết năm nay, `/nam 2026` xem năm cũ. Bot trả lời: tổng chi, thu nhập, tổng từng nhóm và
+
+- **Tháng chi nhiều nhất.** Tháng này được tính cả khi chưa hết, bot ghi rõ là chưa hết tháng.
+- **Nhóm tăng mạnh nhất:** nhóm có mức chi trung bình mỗi tháng tăng nhiều tiền nhất từ nửa đầu
+  sang nửa sau của các tháng đã trọn. Số tháng lẻ thì bỏ tháng giữa: 1–11 là T7–T11 so với T1–T5.
+- **5 khoản lớn nhất.** Các khoản trùng cả mô tả lẫn số tiền gộp thành một dòng, ví dụ `(12 lần)`.
+
+Không đọc được tháng nào thì bot nói rõ các tổng chưa gồm tháng đó.
 
 ### Số tiền
 
