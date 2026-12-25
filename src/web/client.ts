@@ -122,7 +122,7 @@ let offline = false;
 let retryTimer;
 let clearTimer;
 
-const titleOf = (e) => e.description + ' ' + (typeof e.amount === 'number' ? money(e.amount) : e.amount);
+const titleOf = (e) => e.description + ' ' + amountOf(e);
 const having = (...states) => jobs.filter((j) => states.includes(j.state));
 
 function enqueue(entry) {
@@ -205,7 +205,7 @@ let showAll = false;
 /** Lời báo khi không có khoản nào phải xem. */
 function trayText(waiting) {
   if (offline && waiting.length) return 'Mất mạng, ' + waiting.length + ' khoản chờ gửi';
-  if (waiting.length) return 'Đang ghi ' + titleOf(waiting[0].entry);
+  if (waiting.length) return 'Đang ghi ' + waiting[0].entry.description;
   const done = having('done');
   const held = done.filter((j) => j.result === 'queued').length;
   if (held) return 'OneDrive lỗi, bot giữ ' + held + ' khoản và tự ghi lại sau';
@@ -213,14 +213,19 @@ function trayText(waiting) {
   return 'Đã ghi xong';
 }
 
+const amountOf = (e) => (typeof e.amount === 'number' ? money(e.amount) : e.amount);
+const badgeOf = (job) => categoryBadge(nameOf('category-' + job.entry.category));
+const what = (job, note) => el('span', 'what', el('b', '', job.entry.description), el('small', '', note || amountOf(job.entry)));
+
 /** Khoản cần xem gói trong một dòng: tên bên trái, nút bên phải. */
 function stuckLine(job) {
   const cross = action('✕', () => drop(job));
   cross.setAttribute('aria-label', 'Bỏ khoản ' + titleOf(job.entry));
-  const text = el('span', 'what', titleOf(job.entry));
-  if (job.error) text.append(el('small', '', job.error));
-  return [text,
-    ...(job.state === 'ask' ? job.choices.map((n) => action(money(n), () => resend(job, n)))
+  cross.className = 'cross';
+  // Đang hỏi số tiền thì hai nút đã nêu số, không nhắc lại số vừa gõ.
+  const text = job.state === 'ask' ? el('span', 'what', el('b', '', job.entry.description)) : what(job, job.error);
+  return [badgeOf(job), text,
+    ...(job.state === 'ask' ? job.choices.map((n) => action(n < 1e6 ? money(n) : VND.format(n / 1e6) + ' triệu', () => resend(job, n)))
       : job.invalid ? [action('Sửa', () => edit(job))]
         : [action('Thử lại', () => resend(job, job.entry.amount))]),
     cross];
@@ -238,16 +243,18 @@ function renderTray() {
     $('tray').className = offline && waiting.length ? 'warn' : waiting.length ? 'busy' : stuck.length ? 'warn' : 'ok';
     const part = jobs.length - left.length + (having('send').length ? 0.5 : 0);
     $('tray-bar').style.width = (100 * part / jobs.length) + '%';
-    const line = stuck.length ? stuckLine(stuck[0]) : [el('span', 'what', trayText(waiting))];
+    const line = stuck.length ? stuckLine(stuck[0]) : [
+      el('i', 'mark'), el('span', 'what', el('b', '', trayText(waiting)),
+        ...(waiting.length && !offline ? [el('small', '', amountOf(waiting[0].entry))] : []))];
     if (rest.length) {
-      const more = action(showAll ? '▾' : '+' + rest.length, () => { showAll = !showAll; renderTray(); });
-      more.className = 'more';
+      const more = action('+' + rest.length, () => { showAll = !showAll; renderTray(); });
+      more.className = showAll ? 'more open' : 'more';
       more.setAttribute('aria-label', showAll ? 'Thu gọn' : 'Xem ' + rest.length + ' khoản còn lại');
       line.push(more);
     } else showAll = false;
     $('tray-line').replaceChildren(...line);
     $('tray-list').replaceChildren(...(showAll ? rest : []).map((job) => el('li', '',
-      ...(stuck.includes(job) ? stuckLine(job) : [el('span', 'what', titleOf(job.entry)), el('small', '', 'chờ')]))));
+      ...(stuck.includes(job) ? stuckLine(job) : [badgeOf(job), what(job), el('small', '', 'chờ')]))));
     if (!left.length) {
       const plain = having('done').every((j) => j.result === 'written');
       clearTimer = setTimeout(() => { jobs = []; renderTray(); }, plain ? 2000 : 8000);
