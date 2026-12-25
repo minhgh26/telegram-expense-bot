@@ -279,6 +279,47 @@ describe('phiên', () => {
     expect((await call('/web/api/login', { body: { code } })).status).toBe(401);
   });
 
+  it('/web ls: thiết bị, vị trí ở lần dùng gần nhất, phiên đã hết không hiện', async () => {
+    const { env, sqlite, telegram, call, signIn, state } = setup({ migrated: false });
+    await telegram('/web ls');
+    expect(state.replies.at(-1)!.text).toBe('Không có thiết bị nào đang đăng nhập trang web.');
+    await signIn(OTHER);
+    vi.setSystemTime(NOW + 6 * DAY);
+    const cookie = await signIn();
+    vi.setSystemTime(NOW + 6 * DAY + 60_000);
+    const from = (city: string) => {
+      const r = new Request(`${ORIGIN}/web/api/frequent`, {
+        headers: { cookie, 'user-agent': 'Mozilla/5.0 (Windows NT 10.0) Chrome/140 Safari/537' },
+      });
+      Object.defineProperty(r, 'cf', { value: { city, country: 'VN' } });
+      return worker.fetch(r, env);
+    };
+    await from('Hanoi');
+    await from('<b>Hue');
+    await telegram('/web ls');
+    const { text, markup } = state.replies.at(-1)!;
+    expect(text).toContain('2 thiết bị');
+    expect(text).toContain('<b>1.</b> Windows, Chrome · &lt;b&gt;Hue, VN\nĐăng nhập 12:00 16/08 · vừa dùng');
+    expect(text).toContain('Đăng nhập 12:00 10/08 · dùng lần cuối 12:00 10/08');
+    expect(text).not.toContain('Hanoi');
+    expect(markup).toContain('web:out');
+
+    // Phiên mở từ bản trước, chưa có dòng thiết bị.
+    sqlite.exec('DELETE FROM web_device');
+    vi.setSystemTime(NOW + 8 * DAY);
+    await telegram('/web ls');
+    expect(state.replies.at(-1)!.text).toContain('1 thiết bị');
+    expect(state.replies.at(-1)!.text).toContain('Chưa rõ thiết bị');
+    expect((await call('/web/api/frequent', { cookie })).status).toBe(200);
+  });
+
+  it('/web ls trong nhóm → từ chối, không lộ vị trí', async () => {
+    const { telegram, signIn, state } = setup();
+    await signIn();
+    await telegram('/web ls', CHAT, OTHER);
+    expect(state.replies.at(-1)!.text).toContain('chat riêng');
+  });
+
   it('gõ sai sau /web → chỉ dẫn, không gửi mã, không đăng xuất ai', async () => {
     const { call, signIn, telegram, state, sqlite } = setup();
     const cookie = await signIn();

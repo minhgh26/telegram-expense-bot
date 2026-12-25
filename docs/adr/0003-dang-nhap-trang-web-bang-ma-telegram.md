@@ -17,6 +17,8 @@ này: gõ `/web`, bot gửi **mã đăng nhập** vào chat riêng, mã đổi l
 - Mã 60 bit, sống 5 phút, đọc và xoá trong một câu lệnh. Cookie 256 bit, `__Host-`, `HttpOnly`, `Secure`,
   `SameSite=Strict`. D1 chỉ giữ SHA-256 của cả hai.
 - Không gửi được tin báo đăng nhập qua Telegram thì không mở phiên.
+- D1 giữ loại máy, trình duyệt và thành phố ở lần dùng gần nhất của mỗi phiên cho `/web ls`, không giữ địa
+  chỉ mạng. Thông tin này chỉ để người dùng nhận ra máy lạ, không dùng để cho vào hay chặn.
 - Mỗi yêu cầu đều kiểm lại tài khoản còn trong `ALLOWED_CHAT_ID`. Lệnh ghi phải đúng `Origin`: worker
   khác cùng tên miền `*.workers.dev` của tài khoản vẫn bị chặn.
 - CSP chỉ cho chạy script của chính trang; chữ từ Excel luôn hiện dạng chữ, không bao giờ là HTML.
