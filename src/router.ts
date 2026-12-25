@@ -53,7 +53,7 @@ export async function handleUpdate(
     return;
   }
 
-  const { entry } = parsed;
+  const entry = note.unavailable ? { ...parsed.entry, unexpanded: true } : parsed.entry;
 
   if (entry.amount.kind === 'ambiguous') {
     await askAmount(env, chatId, entry, entry.amount.low, entry.amount.high);

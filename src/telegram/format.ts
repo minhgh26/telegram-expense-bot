@@ -10,7 +10,7 @@ export const formatVND = (n: number): string =>
 
 const dm = (d: VNDate) => `${String(d.d).padStart(2, '0')}/${String(d.m).padStart(2, '0')}`;
 
-const esc = (s: string) =>
+export const esc = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /** Căn phải cột số trong khối <pre> để dễ đọc trên điện thoại. */
@@ -21,6 +21,16 @@ export function alignedRows(rows: [string, string][]): string {
   return rows.map(([l, v]) => `${l.padEnd(labelW)}  ${v.padStart(valueW)}`).join('\n');
 }
 
+/** Một khoản trên một dòng, đã thoát HTML: `phở · 50.000đ · 10/08 → Ăn uống sinh hoạt`. */
+export function entryLine(
+  e: { description: string; amount: number; date: VNDate; label: string },
+  /** Năm hiện tại. Khoản thuộc năm khác thì hiện cả năm, để thấy ngay nó vào file nào. */
+  currentYear: number,
+): string {
+  const year = e.date.y === currentYear ? '' : `/${e.date.y}`;
+  return `${esc(e.description)} · ${formatVND(e.amount)} · ${dm(e.date)}${year} → ${esc(e.label)}`;
+}
+
 export function confirmation(
   e: {
     description: string; amount: number; date: VNDate; label: string;
@@ -28,13 +38,10 @@ export function confirmation(
   },
   t: Totals,
   isToday: boolean,
-  /** Năm hiện tại. Khoản thuộc năm khác thì hiện cả năm, để thấy ngay nó vào file nào. */
   currentYear: number,
 ): string {
   const year = e.date.y === currentYear ? '' : `/${e.date.y}`;
-  const head = [
-    `✅ ${esc(e.description)} · ${formatVND(e.amount)} · ${dm(e.date)}${year} → ${esc(e.label)}`,
-  ];
+  const head = [`✅ ${entryLine(e, currentYear)}`];
 
   if (e.source) {
     const { emoji, label: sourceLabel } = DEFERRED_SOURCES[e.source];
@@ -196,6 +203,11 @@ export function reauthDone(refreshToken: string): string {
     '⚠️ Chạy bất kỳ script nào cũng làm token phía bot chết theo. Lúc đó gửi /reauth lần nữa.',
   ].join('\n');
 }
+
+/** Gửi sau `reauthDone` khi còn khoản nằm chờ trong hàng đợi ghi lại. */
+export const reauthPending = (count: number): string =>
+  `⏳ Có ${count} khoản đang chờ. Bot bắt đầu tự ghi trong khoảng 5 phút nữa và báo từng khoản, `
+  + 'bạn không phải gõ lại.';
 
 /**
  * Cấp quyền xong nhưng chuỗi mới không đổi được: nói thẳng, kèm nguyên văn mã

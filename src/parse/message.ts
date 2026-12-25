@@ -12,7 +12,14 @@ export interface ParsedEntry {
   date: VNDate;
   amount: Amount;
   source: DeferredSource | null;
+  /** Lúc nhận khoản chưa đọc được bảng mã viết tắt, mô tả còn nguyên mã người dùng gõ. */
+  unexpanded?: boolean;
 }
+
+/** Bung mã viết tắt của sheet Note, từng chữ một. */
+export const expandShortcodes = (
+  description: string, shortcodes: Record<string, string>,
+): string => description.split(' ').map((w) => shortcodes[w.toUpperCase()] ?? w).join(' ');
 
 /**
  * Đọc `source` từ một bản ghi JSON có thể thuộc kiểu cũ: mang `isCard: boolean`
@@ -138,11 +145,9 @@ export function parseMessage(
     };
   }
 
-  const description = tokens
-    .filter((_, i) => i !== amountAt && i !== dateAt)
-    .map((w) => shortcodes[w.toUpperCase()] ?? w)
-    .join(' ')
-    .trim();
+  const description = expandShortcodes(
+    tokens.filter((_, i) => i !== amountAt && i !== dateAt).join(' '), shortcodes,
+  ).trim();
 
   if (!description) {
     return { ok: false, error: 'Thiếu mô tả. Ví dụ: /food ăn trưa 40k' };

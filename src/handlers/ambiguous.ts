@@ -45,7 +45,7 @@ export async function resolveAmount(
   const p = decodeStoredEntry<ParsedEntry & { low: number; high: number }>(pending.payloadJson);
   const exact: ExactEntry = {
     category: p.category, description: p.description, date: p.date,
-    source: p.source,
+    source: p.source, unexpanded: p.unexpanded,
     amount: which === 'hi' ? p.high : p.low,
   };
 

@@ -232,7 +232,7 @@ describe('lỗi', () => {
 
   it('không đọc được tháng cần xem → báo, không im lặng', async () => {
     const { reply } = await ask('/thang 11', { ...SHEETS, 'FILE26 Tháng 11': 503 });
-    expect(reply).toContain('Chưa đọc được tháng 11');
+    expect(reply).toContain('chưa đọc được tháng 11');
   });
 
   it.each(['/thang 13', '/thang abc', '/thang 1 2 3', '/thang 11 11'])(
