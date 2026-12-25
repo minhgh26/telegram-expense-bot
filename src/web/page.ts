@@ -1,0 +1,216 @@
+import { CATEGORIES, type CategoryKey, DEFERRED_SOURCES } from '../config';
+import { DEFERRED_ALLOWED } from '../parse/message';
+
+const THEME = '#0b5d63';
+
+/** Nét vẽ 24×24 của từng nhóm và của thanh dưới cùng. */
+const ICONS: Record<CategoryKey | 'add' | 'chart', string> = {
+  food: 'M3 11h18a9 9 0 0 1-18 0zM8 21h8M9 7.5c0-1.6 1-1.6 1-3.2M14 7.5c0-1.6 1-1.6 1-3.2',
+  eat_out: 'M7 3v18M4 3v5a3 3 0 0 0 6 0V3M17 21V3c-2.4 1-4 4-4 7.5V14h4',
+  transport: 'M4 17v-5l1.8-5.2A2 2 0 0 1 7.7 5.5h8.6a2 2 0 0 1 1.9 1.3L20 12v5zM4 12h16M6 17v2.5M18 17v2.5M7.5 14.5h.01M16.5 14.5h.01',
+  force: 'M3.5 11.5 12 4l8.5 7.5M6 9.5V20h12V9.5M10 20v-5.5h4V20',
+  other: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM17 14v6M14 17h6',
+  other_expense: 'M5.5 8h13l1 12.5h-15zM9 10.5V7a3 3 0 0 1 6 0v3.5',
+  income: 'M12 4v11M7 10.5l5 5 5-5M5 20h14',
+  invest: 'M3 17l6-6 4 4 8-8M15.5 7H21v5.5',
+  saving: 'M5 6c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6',
+  add: 'M12 5v14M5 12h14',
+  chart: 'M5 20v-9M12 20V4M19 20v-6',
+};
+const icon = (name: keyof typeof ICONS) =>
+  `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
+
+const radios = (name: string, items: [value: string, label: string, attrs?: string, mark?: string][]) =>
+  items.map(([value, label, attrs = '', mark = ''], i) =>
+    `<label class="pick ${value || 'now'}"><input type="radio" name="${name}" id="${name}-${value || 'none'}" value="${value}"${i ? '' : ' checked'}${attrs}><span>${mark}<em>${label}</em></span></label>`,
+  ).join('');
+
+/** "Thẻ HSBC" → "HSBC", "Ví trả sau ZaloPay" → "ZaloPay": năm nút nằm vừa một hàng. */
+const shortSource = (label: string) => label.replace(/^(Thẻ|Ví trả sau) /, '');
+
+/** Khung trang, giống hệt nhau cho mọi người. Số liệu chỉ tới qua /web/api sau khi đăng nhập. */
+export const HTML = `<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Chi tiêu</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="${THEME}">
+<meta name="robots" content="noindex">
+<link rel="manifest" href="/web/manifest.webmanifest">
+<link rel="icon" href="/web/icon-192.png">
+<link rel="apple-touch-icon" href="/web/icon-192.png">
+<link rel="stylesheet" href="/web/style.css">
+<script src="/web/app.js" defer></script>
+</head>
+<body>
+<noscript>Trang này cần bật JavaScript.</noscript>
+
+<main id="login" hidden>
+  <form id="login-form" class="hero" autocomplete="off">
+    <img src="/web/icon-192.png" alt="" width="72" height="72">
+    <h1>Chi tiêu</h1>
+    <p>Gửi <b>/web</b> cho bot trên Telegram, chép mã rồi dán vào đây.</p>
+    <label for="code">Mã đăng nhập</label>
+    <input id="code" class="line" maxlength="20" autocapitalize="characters" autocomplete="one-time-code" spellcheck="false" placeholder="XXXX-XXXX-XXXX" required>
+    <button class="main">Đăng nhập</button>
+    <p id="login-error" class="error" role="alert"></p>
+  </form>
+</main>
+
+<main id="add" hidden>
+  <form id="entry-form" autocomplete="off">
+    <section class="hero duo">
+      <div><label for="amount">Số tiền (40 = 40k)</label>
+      <input id="amount" class="line" maxlength="20" autocapitalize="off" spellcheck="false" placeholder="vd. 40k" required></div>
+      <div><label for="description">Mô tả</label>
+      <input id="description" class="line" maxlength="120" autocapitalize="none" placeholder="vd. ăn trưa" required></div>
+    </section>
+    <section id="frequent" hidden>
+      <h2>Hay ghi <small>bấm là lưu luôn</small></h2>
+      <div id="frequent-list" class="quick"></div>
+    </section>
+    <fieldset><legend>Nhóm</legend><div class="tiles">${
+  radios('category', Object.entries(CATEGORIES).map(([k, c]) =>
+    [k, c.label, DEFERRED_ALLOWED.has(k as CategoryKey) ? ' data-deferred' : '', icon(k as CategoryKey)]))
+}</div></fieldset>
+    <fieldset id="sources"><legend>Trả bằng</legend><div class="segment five">${
+  radios('source', [['', 'Trả ngay'], ...Object.entries(DEFERRED_SOURCES)
+    .map(([k, s]): [string, string, string, string] => [k, shortSource(s.label), '', '<i class="dot"></i>'])])
+}</div></fieldset>
+    <fieldset><legend>Ngày</legend><div class="segment">${
+  radios('day', [['0', 'Hôm nay'], ['1', 'Hôm qua'], ['other', 'Ngày khác']])
+}</div><input type="date" id="date" aria-label="Chọn ngày" hidden></fieldset>
+    <div id="choices" hidden><p>Bạn muốn ghi bao nhiêu?</p><div id="choice-list" class="quick"></div></div>
+    <button class="main" id="save">Lưu</button>
+  </form>
+</main>
+
+<main id="month" hidden>
+  <section class="hero">
+    <h1 id="month-title">Tháng này</h1>
+    <p id="total" class="total">…</p>
+    <p id="compare"></p>
+  </section>
+  <section class="card"><h2>Theo nhóm</h2><ul id="spend" class="bars"></ul></section>
+  <section class="card"><h2>Tiền vào và để dành</h2><div id="others" class="rows"></div></section>
+  <section class="card"><h2>Thẻ và ví chưa trả</h2><ul id="due" class="dues"></ul></section>
+  <section class="foot"><button id="reload" type="button">Tải lại</button><button id="logout" type="button">Đăng xuất</button></section>
+</main>
+
+<p id="toast" role="status" hidden></p>
+<nav id="tabs" hidden><a href="#ghi" id="tab-ghi">${icon('add')}Ghi khoản</a><a href="#thang" id="tab-thang">${icon('chart')}Tháng này</a></nav>
+</body>
+</html>
+`;
+
+export const MANIFEST = JSON.stringify({
+  id: '/web', name: 'Chi tiêu', short_name: 'Chi tiêu', lang: 'vi',
+  start_url: '/web#ghi', scope: '/web', display: 'standalone',
+  background_color: THEME, theme_color: THEME,
+  icons: [192, 512].map((n) => ({
+    src: `/web/icon-${n}.png`, sizes: `${n}x${n}`, type: 'image/png', purpose: 'any maskable',
+  })),
+  shortcuts: [['Ghi khoản', 'ghi'], ['Xem tháng này', 'thang']].map(([name, hash]) => ({
+    name, url: `/web#${hash}`, icons: [{ src: '/web/icon-192.png', sizes: '192x192' }],
+  })),
+});
+
+export const STYLE_CSS = `
+:root{color-scheme:light dark;--brand:#0b5d63;--brand2:#0f7f7a;--on:#fff;--bg:#eef3f1;--card:#fff;--ink:#132224;--muted:#58676a;--rule:#e3e9e7;--track:#dfe8e5;--pill:#fff;--bad:#b3261e;--shade:0 1px 2px rgb(16 40 40/.07),0 2px 8px rgb(16 40 40/.05);--lift:0%}
+@media(prefers-color-scheme:dark){:root{--brand:#0b4b50;--brand2:#0d6662;--bg:#0c1314;--card:#172123;--ink:#edf3f2;--muted:#9fb0b1;--rule:#263335;--track:#1b2729;--pill:#34474a;--bad:#ff9d8f;--shade:none;--lift:45%}}
+.food{--c:#c2570c}.eat_out{--c:#c0264e}.transport{--c:#1d63c9}.force{--c:#6b46c1}.other{--c:#52606d}.other_expense{--c:#a8348f}.income{--c:#15803d}.invest{--c:#0b7285}.saving{--c:#a16207}
+.hsbc{--c:#db0011}.vpb{--c:#00a651}.spl{--c:#ee4d2d}.zlp{--c:#0068ff}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{margin:0;min-height:100%}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 Roboto,system-ui,sans-serif;padding-bottom:calc(66px + env(safe-area-inset-bottom));-webkit-tap-highlight-color:transparent}
+main,nav{max-width:520px;margin:0 auto}
+h1,h2,p,ul,dl,dd,fieldset,em{margin:0;padding:0;border:0;font-style:normal;list-style:none}
+input,button{font:inherit;color:inherit}
+svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.hero{background:linear-gradient(135deg,var(--brand),var(--brand2));color:var(--on);border-radius:0 0 22px 22px;padding:calc(18px + env(safe-area-inset-top)) 20px 20px}
+section:not(.hero),fieldset{padding:0 14px;margin-top:10px}
+h2,legend{font-size:14px;font-weight:600;padding:0;margin:0 0 5px 2px}
+h2 small{font-weight:400;color:var(--muted);font-size:13px;margin-left:4px}
+
+body:has(>#login:not([hidden])){padding:0}
+#login .hero{min-height:100vh;border-radius:0;padding:14vh 28px 0}
+#login img{border-radius:18px;box-shadow:0 6px 20px rgb(0 0 0/.25);display:block}
+#login h1{font-size:34px;line-height:1.15;margin:18px 0 8px}
+#login label{display:block;margin:26px 0 6px;font-size:14px}
+.duo{display:grid;grid-template-columns:2fr 3fr;gap:8px;padding:calc(12px + env(safe-area-inset-top)) 14px 14px}
+.duo div{background:rgb(255 255 255/.15);border-radius:12px;padding:6px 12px 5px}
+.duo div:focus-within{background:rgb(255 255 255/.24);box-shadow:0 0 0 2px var(--on)}
+.duo label{display:block;font-size:13px;white-space:nowrap;opacity:.9}
+.line{width:100%;background:none;border:0;padding:0;font-size:20px;height:32px;color:var(--on);outline:0}
+.line::placeholder{color:var(--on);opacity:.5}
+#amount{font-size:23px;font-weight:700}
+#code{background:rgb(255 255 255/.15);border-radius:12px;height:54px;padding:0 14px;letter-spacing:.04em}
+#code:focus{box-shadow:0 0 0 2px var(--on)}
+
+button{min-height:44px;border:0;border-radius:12px;background:var(--card);box-shadow:var(--shade);padding:8px 18px;cursor:pointer}
+button:active{transform:scale(.98)}
+button:disabled{opacity:.55}
+.main{display:block;width:calc(100% - 28px);margin:12px 14px 0;min-height:48px;border-radius:14px;background:linear-gradient(135deg,var(--brand),var(--brand2));color:var(--on);font-weight:700;font-size:17px;box-shadow:0 4px 14px rgb(11 93 99/.3)}
+#login .main{width:100%;margin:16px 0 0;min-height:52px;background:#fff;color:#0b5d63}
+.error{margin-top:14px;font-weight:600}
+
+.quick{display:flex;gap:8px}
+#frequent-list{overflow-x:auto;margin:0 -14px;padding:0 14px 4px;scrollbar-width:none}
+#frequent-list button{display:flex;align-items:center;gap:8px;flex:none;min-height:42px;padding:4px 14px 4px 8px;text-align:left;font-size:14px;line-height:1.2}
+#frequent-list b{display:block}
+#frequent-list small{color:var(--muted);font-size:13px}
+
+.badge{display:grid;place-items:center;width:32px;height:32px;flex:none;border-radius:10px;background:color-mix(in srgb,var(--c) 14%,var(--card));color:color-mix(in srgb,var(--c),#fff var(--lift))}
+.badge svg{width:19px;height:19px}
+.dot{width:7px;height:7px;flex:none;border-radius:50%;background:var(--c)}
+.badge .dot{width:11px;height:11px}
+
+.pick{position:relative}
+.pick input{position:absolute;opacity:0}
+.pick span{display:flex;align-items:center;justify-content:center;height:100%;cursor:pointer;text-align:center;line-height:1.15}
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.tiles span{flex-direction:column;gap:2px;min-height:54px;padding:5px 2px;border-radius:13px;background:var(--card);box-shadow:var(--shade);font-size:13px}
+.tiles svg{color:color-mix(in srgb,var(--c),#fff var(--lift))}
+.tiles input:checked+span{background:var(--c);color:#fff;font-weight:600}
+.tiles input:checked+span svg{color:#fff}
+.segment{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;padding:3px;border-radius:13px;background:var(--track)}
+.five{grid-template-columns:1.05fr .95fr 1.05fr 1.2fr 1.1fr}
+.segment span{gap:4px;min-height:38px;border-radius:10px;font-size:14px;color:var(--muted)}
+.five span{font-size:13px;letter-spacing:-.01em}
+.segment input:checked+span{background:var(--pill);color:var(--ink);font-weight:600;box-shadow:var(--shade)}
+.pick input:focus-visible+span,button:focus-visible,nav a:focus-visible{outline:3px solid var(--brand2);outline-offset:2px}
+#date{margin-top:7px;height:44px;width:100%;padding:0 14px;border:0;border-radius:12px;background:var(--card);box-shadow:var(--shade)}
+#choices{padding:12px 14px 0}
+#choices p{font-weight:600;margin:0 0 6px 2px}
+#choices button{flex:1;font-size:18px}
+#save{position:sticky;bottom:calc(64px + env(safe-area-inset-bottom))}
+#choices:not([hidden])+#save{position:static}
+
+#month h1{font-size:16px;font-weight:500;opacity:.9}
+.total{font-size:42px;font-weight:700;line-height:1.15;letter-spacing:-.02em}
+#compare{display:inline-block;margin-top:10px;padding:6px 12px;border-radius:10px;background:rgb(255 255 255/.15);font-size:14px}
+#compare:empty{display:none}
+section.card{margin:12px 14px 0;padding:14px 16px;border-radius:18px;background:var(--card);box-shadow:var(--shade)}
+.card h2{font-size:16px;margin:0 0 8px}
+.card li,.rows>div{display:flex;align-items:center;gap:12px;padding:8px 0}
+.grow{flex:1}
+.pair{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex:1}
+.pair b{white-space:nowrap;font-weight:600;font-variant-numeric:tabular-nums}
+.track{height:7px;margin-top:5px;border-radius:4px;background:var(--track)}
+.track i{display:block;height:100%;min-width:4px;border-radius:4px;background:color-mix(in srgb,var(--brand2),#fff calc(var(--lift)*.7))}
+.dues li+li{border-top:1px solid var(--rule)}
+.dues small{display:block;color:var(--muted);font-size:14px}
+.dues .soon{color:var(--bad);font-weight:600}
+.foot{display:flex;gap:8px;padding-bottom:20px!important}
+.foot button{flex:1}
+
+nav{position:fixed;inset:auto 0 0;display:flex;background:var(--card);box-shadow:0 -1px 0 var(--rule);padding-bottom:env(safe-area-inset-bottom)}
+nav a{flex:1;height:54px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;color:var(--muted);text-decoration:none;font-size:13px}
+nav a[aria-current]{color:color-mix(in srgb,var(--brand2),#fff var(--lift));font-weight:600}
+#toast{position:fixed;z-index:1;left:14px;right:14px;top:calc(12px + env(safe-area-inset-top));max-width:492px;margin:0 auto;padding:14px 16px;border-radius:14px;background:var(--ink);color:var(--bg);box-shadow:0 8px 28px rgb(0 0 0/.28)}
+@media(max-width:380px){.five span{font-size:12px;gap:3px}.dot{width:6px;height:6px}}
+@media(max-height:700px){.tiles span{flex-direction:row;justify-content:flex-start;text-align:left;gap:6px;min-height:42px;padding:3px 5px 3px 8px}.tiles svg{width:18px;height:18px}}
+@media(min-width:560px){nav{border-radius:18px 18px 0 0}#add .hero,#month .hero{margin-top:14px;border-radius:22px}}
+`;

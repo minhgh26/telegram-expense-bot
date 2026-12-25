@@ -1,0 +1,158 @@
+import type { Env } from '../env';
+import { AuthExpiredError } from '../graph/auth';
+import { writeOrQueue } from '../handlers/write';
+import { loadNote } from '../note';
+import { sendMessage } from '../telegram/api';
+import { loginAlert, logoutAllButton } from '../telegram/web';
+import { CLIENT_JS } from './client';
+import { frequentEntries, readEntry } from './entry';
+import { ICON_192, ICON_512 } from './icons';
+import { NoWorkbookError, dueOverview, monthOverview } from './overview';
+import { HTML, MANIFEST, STYLE_CSS } from './page';
+import {
+  EXPIRED_COOKIE, claimEntryId, closeSession, openSession, redeemCode, releaseEntryId, sessionChat,
+} from './session';
+
+const MAX_BODY = 4096;
+
+/**
+ * Gắn vào MỌI câu trả lời của trang. Trang chỉ chạy script và kiểu chữ của chính nó, không nhúng
+ * được vào trang khác, không gửi được dữ liệu đi nơi khác, không lưu lại trong bộ nhớ đệm.
+ */
+const SECURITY_HEADERS = {
+  'content-security-policy': [
+    "default-src 'none'", "script-src 'self'", "style-src 'self'", "img-src 'self'",
+    "connect-src 'self'", "manifest-src 'self'", "base-uri 'none'", "form-action 'none'",
+    "frame-ancestors 'none'", "require-trusted-types-for 'script'", "trusted-types 'none'",
+  ].join('; '),
+  'strict-transport-security': 'max-age=31536000',
+  'x-content-type-options': 'nosniff',
+  'x-frame-options': 'DENY',
+  'referrer-policy': 'no-referrer',
+  'cross-origin-opener-policy': 'same-origin',
+  'cross-origin-resource-policy': 'same-origin',
+  'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+  'x-robots-tag': 'noindex, nofollow',
+  'cache-control': 'no-store',
+};
+
+const reply = (
+  body: BodyInit | null, type: string, status = 200, extra: Record<string, string> = {},
+): Response => new Response(body, {
+  status, headers: { ...SECURITY_HEADERS, 'content-type': type, ...extra },
+});
+const json = (body: unknown, status = 200, extra?: Record<string, string>): Response =>
+  reply(JSON.stringify(body), 'application/json; charset=utf-8', status, extra);
+const fail = (error: string, status: number): Response => json({ error }, status);
+
+const png = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+
+/** Phần tĩnh: ai cũng tải được, nên không bao giờ chứa số liệu. */
+const STATIC: Record<string, () => Response> = {
+  '/web': () => reply(HTML, 'text/html; charset=utf-8'),
+  '/web/app.js': () => reply(CLIENT_JS, 'text/javascript; charset=utf-8'),
+  '/web/style.css': () => reply(STYLE_CSS, 'text/css; charset=utf-8'),
+  '/web/manifest.webmanifest': () => reply(MANIFEST, 'application/manifest+json; charset=utf-8'),
+  '/web/icon-192.png': () => reply(png(ICON_192), 'image/png'),
+  '/web/icon-512.png': () => reply(png(ICON_512), 'image/png'),
+};
+
+export const isWebPath = (path: string): boolean => path === '/web' || path.startsWith('/web/');
+
+/** Chặn trang khác mượn cookie: lớp thứ hai sau SameSite=Strict. */
+function sameOrigin(req: Request, url: URL): boolean {
+  const site = req.headers.get('sec-fetch-site');
+  if (site !== null && site !== 'same-origin') return false;
+  return req.method === 'GET' || req.headers.get('origin') === url.origin;
+}
+
+async function readBody(req: Request): Promise<Record<string, unknown> | null> {
+  if (!/^application\/json\b/i.test(req.headers.get('content-type') ?? '')) return null;
+  if (Number(req.headers.get('content-length') ?? 0) > MAX_BODY) return null;
+  try {
+    const text = await req.text();
+    if (text.length > MAX_BODY) return null;
+    const body: unknown = JSON.parse(text);
+    return typeof body === 'object' && body !== null && !Array.isArray(body)
+      ? body as Record<string, unknown> : null;
+  } catch {
+    return null;
+  }
+}
+
+async function login(env: Env, req: Request): Promise<Response> {
+  const body = await readBody(req);
+  const chatId = body && typeof body.code === 'string' ? await redeemCode(env, body.code) : null;
+  if (chatId === null) return fail('Mã sai hoặc đã hết hạn. Gửi /web cho bot để lấy mã mới.', 401);
+  // Lưu phiên TRƯỚC khi báo, để nút "đăng xuất tất cả" dưới tin báo luôn xoá được chính phiên này.
+  // Không báo được thì huỷ phiên: không có lần đăng nhập nào âm thầm.
+  const session = await openSession(env.DB, chatId);
+  const told = await sendMessage(env, chatId, loginAlert(req), logoutAllButton()).catch(() => null);
+  if (told === null) {
+    await session.cancel();
+    return fail('Chưa báo được qua Telegram nên chưa cho đăng nhập. Thử lại với mã mới.', 503);
+  }
+  return json({ ok: true }, 200, { 'set-cookie': session.cookie });
+}
+
+async function saveEntry(
+  env: Env, req: Request, chatId: number, ctx: ExecutionContext | undefined,
+): Promise<Response> {
+  const body = await readBody(req);
+  if (!body) return fail('Yêu cầu không hợp lệ.', 400);
+  const input = readEntry(env, body, await loadNote(env));
+  if (!input.ok) return json('choices' in input ? { choices: input.choices } : { error: input.error }, 422);
+
+  if (!await claimEntryId(env.DB, input.id)) return json({ status: 'duplicate' });
+  // Đóng app giữa chừng thì Cloudflare vẫn chạy nốt: không để khoản ghi dở.
+  const job = writeOrQueue(env, chatId, input.entry);
+  ctx?.waitUntil(job.catch(() => {}));
+  const status = await job;
+  if (status === 'lost') {
+    await releaseEntryId(env.DB, input.id);
+    return fail('Chưa ghi được khoản này. Bạn thử lại giúp.', 503);
+  }
+  return json({ status });
+}
+
+/** Cổng duy nhất của `/web`. Mọi đường dẫn có số liệu đều nằm sau `sessionChat`. */
+export async function handleWeb(req: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
+  const url = new URL(req.url);
+  const path = url.pathname;
+  if (url.protocol !== 'https:' && url.hostname !== 'localhost') {
+    return req.method === 'GET'
+      ? reply(null, 'text/plain', 308, { location: `https://${url.host}/web` })
+      : fail('Chỉ nhận HTTPS.', 400);
+  }
+
+  if (req.method === 'GET' && Object.hasOwn(STATIC, path)) return STATIC[path]!();
+  if (!path.startsWith('/web/api/')) return reply('Không có trang này.', 'text/plain; charset=utf-8', 404);
+  if (!sameOrigin(req, url)) return fail('Yêu cầu bị chặn.', 403);
+
+  try {
+    const route = `${req.method} ${path.slice('/web/api/'.length)}`;
+    if (route === 'POST login') return await login(env, req);
+
+    const chatId = await sessionChat(env, req);
+    if (chatId === null) return fail('Chưa đăng nhập.', 401);
+    switch (route) {
+      case 'POST logout':
+        await closeSession(env.DB, req);
+        return json({ ok: true }, 200, { 'set-cookie': EXPIRED_COOKIE });
+      case 'GET frequent': return json(await frequentEntries(env.DB));
+      case 'GET month': return json(await monthOverview(env));
+      case 'GET due': return json(await dueOverview(env));
+      case 'POST entry': return await saveEntry(env, req, chatId, ctx);
+      default: return fail('Không có chức năng này.', 404);
+    }
+  } catch (err) {
+    // Chi tiết lỗi chỉ vào log: có thể chứa đường dẫn hay id của file.
+    console.error('trang web:', err);
+    if (err instanceof NoWorkbookError) return fail(err.message, 503);
+    return fail(
+      err instanceof AuthExpiredError
+        ? 'Hết quyền OneDrive. Gửi /reauth cho bot để cấp quyền lại.'
+        : 'OneDrive đang lỗi. Bạn thử lại sau ít phút.', 503,
+    );
+  }
+}

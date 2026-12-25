@@ -6,9 +6,10 @@ import { handleOAuthCallback } from './handlers/oauthCallback';
 import { drainOutbox } from './handlers/outbox';
 import { handleUpdate, type TelegramUpdate } from './router';
 import { registerMenu } from './telegram/menu';
+import { handleWeb, isWebPath } from './web/server';
 
 export default {
-  async fetch(req: Request, env: Env): Promise<Response> {
+  async fetch(req: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
 
     // Đích redirect của Microsoft sau khi đăng nhập xong ở /authorize — không
@@ -17,6 +18,9 @@ export default {
     if (req.method === 'GET' && url.pathname === OAUTH_CALLBACK_PATH) {
       return handleOAuthCallback(env, url);
     }
+
+    // Trang web có khoá riêng (cookie phiên), không dùng secret của Telegram.
+    if (isWebPath(url.pathname)) return handleWeb(req, env, ctx);
 
     if (req.method !== 'POST') return new Response('ok');
 

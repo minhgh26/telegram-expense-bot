@@ -1,0 +1,443 @@
+// @ts-expect-error: dự án không cài @types/node.
+import { readFileSync, readdirSync } from 'node:fs';
+// @ts-expect-error: như trên. SQLite có sẵn trong Node.
+import { DatabaseSync } from 'node:sqlite';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Env } from '../src/env';
+import worker from '../src/index';
+import { CLIENT_JS } from '../src/web/client';
+import { HTML } from '../src/web/page';
+
+const CHAT = 111;
+const OTHER = 222;
+const NOW = Date.UTC(2026, 7, 10, 5, 0); // 12:00 ngày 10/08/2026 giờ VN
+const ORIGIN = 'https://bot.example.workers.dev';
+const DAY = 86_400_000;
+
+/** `migrated: false` = D1 trên cloud chưa chạy migration 0006, bot phải tự tạo bảng. */
+function setup({ migrated = true } = {}) {
+  const sqlite = new DatabaseSync(':memory:');
+  for (const f of readdirSync('migrations').sort()) {
+    if (!migrated && f.startsWith('0006')) continue;
+    sqlite.exec(readFileSync(`migrations/${f}`, 'utf8'));
+  }
+  sqlite.prepare('INSERT INTO ms_token VALUES (1, ?, ?, ?)').run('RT', 'AT', NOW + 365 * DAY);
+  const statement = (sql: string, args: unknown[]) => ({
+    bind: (...a: unknown[]) => statement(sql, a),
+    first: async () => sqlite.prepare(sql).get(...args) ?? null,
+    all: async () => ({ results: sqlite.prepare(sql).all(...args) }),
+    run: async () => ({ meta: { changes: Number(sqlite.prepare(sql).run(...args).changes) } }),
+  });
+  const env = {
+    DB: { prepare: (sql: string) => statement(sql, []) } as unknown as D1Database,
+    MS_CLIENT_ID: 'CID', DRIVE_ITEM_ID: 'FILE-ID-BI-MAT', TELEGRAM_BOT_TOKEN: 'BOT',
+    TELEGRAM_SECRET: 'S', ALLOWED_CHAT_ID: `${CHAT},${OTHER}`,
+  } as Env;
+
+  const state = {
+    rows: [] as unknown[][], replies: [] as { chat: number; text: string; markup: string }[],
+    graphDown: false, telegramDown: false,
+  };
+  const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status });
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.includes('api.telegram.org')) {
+      if (state.telegramDown) return json({ ok: false }, 500);
+      const b = JSON.parse(init!.body as string);
+      if (b.text) state.replies.push({ chat: b.chat_id, text: b.text, markup: JSON.stringify(b.reply_markup ?? '') });
+      return json({ ok: true, result: { message_id: 1 } });
+    }
+    if (state.graphDown) return json({ error: { message: `lỗi ở ${url}` } }, 503);
+    if (url.endsWith('/rows/add')) {
+      state.rows.push(JSON.parse(init!.body as string).values[0]);
+      return json({ index: state.rows.length - 1 });
+    }
+    if (url.includes('/dataBodyRange')) return json({ values: state.rows });
+    if (url.includes('/usedRange')) {
+      return json({ address: 'S!A1:O3', values: [
+        ['Ăn uống sinh hoạt', '', '', '', '', '', '', '', '', '', '', '', 'Ăn uống sinh hoạt', 90000, ''],
+        ['Mô tả', 'Ngày', 'số tiền', '', '', '', '', '', '', '', '', '', 'Tổng chi', 90000, ''],
+        ['cơm', 46244, 90000, '', '', '', '', '', '', '', '', '', 'Thu nhập', 5000000, ''],
+      ] });
+    }
+    if (url.includes('/range(address=')) return json({ address: 'Note!A1:Z50', values: [] });
+    return json({});
+  }));
+
+  const telegram = (text: string, from = CHAT, chat = from) => worker.fetch(new Request(`${ORIGIN}/`, {
+    method: 'POST', headers: { 'x-telegram-bot-api-secret-token': 'S' },
+    body: JSON.stringify({ message: { chat: { id: chat }, from: { id: from }, text, date: 0 } }),
+  }), env);
+  const press = (data: string) => worker.fetch(new Request(`${ORIGIN}/`, {
+    method: 'POST', headers: { 'x-telegram-bot-api-secret-token': 'S' },
+    body: JSON.stringify({ callback_query: { id: '1', from: { id: CHAT }, data, message: { chat: { id: CHAT } } } }),
+  }), env);
+
+  const call = (path: string, o: { cookie?: string; body?: unknown; headers?: Record<string, string>; method?: string } = {}) =>
+    worker.fetch(new Request(`${ORIGIN}${path}`, {
+      method: o.method ?? (o.body === undefined ? 'GET' : 'POST'),
+      headers: {
+        ...(o.body === undefined ? {} : { 'content-type': 'application/json', origin: ORIGIN }),
+        ...(o.cookie ? { cookie: o.cookie } : {}), ...o.headers,
+      },
+      ...(o.body === undefined ? {} : { body: JSON.stringify(o.body) }),
+    }), env);
+
+  const newCode = async (from = CHAT) => {
+    await telegram('/web', from);
+    return /<code>([0-9A-Z-]+)<\/code>/.exec(state.replies.at(-1)!.text)![1]!;
+  };
+  const cookieOf = (r: Response) => r.headers.get('set-cookie')!.split(';')[0]!;
+  const signIn = async (from = CHAT) => cookieOf(await call('/web/api/login', { body: { code: await newCode(from) } }));
+  return { env, sqlite, state, telegram, press, call, newCode, signIn, cookieOf };
+}
+
+const entry = (over: Record<string, unknown> = {}) => ({
+  id: crypto.randomUUID(), amount: '40k', description: 'ăn trưa', category: 'food',
+  source: null, date: '2026-08-10', ...over,
+});
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+});
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+describe('chưa đăng nhập', () => {
+  it.each(['month', 'due', 'frequent'])('GET %s → 401, không chạm OneDrive', async (p) => {
+    const { call } = setup();
+    const r = await call(`/web/api/${p}`);
+    expect(r.status).toBe(401);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('ghi khoản → 401, không có dòng nào', async () => {
+    const { call, state } = setup();
+    expect((await call('/web/api/entry', { body: entry() })).status).toBe(401);
+    expect(state.rows).toEqual([]);
+  });
+
+  it('cookie bịa, rỗng, hoặc chính là mã băm trong D1 → 401', async () => {
+    const { call, signIn, sqlite } = setup();
+    await signIn();
+    const hash = (sqlite.prepare('SELECT token_hash FROM web_session').get() as { token_hash: string }).token_hash;
+    for (const v of ['', 'x', 'A'.repeat(43), hash, "' OR 1=1 --"]) {
+      expect((await call('/web/api/month', { cookie: `__Host-phien=${v}` })).status).toBe(401);
+    }
+  });
+
+  it('khung trang không chứa số liệu hay id file, có đủ header bảo vệ', async () => {
+    const { call } = setup();
+    for (const p of ['/web', '/web/app.js', '/web/style.css', '/web/manifest.webmanifest', '/web/icon-192.png', '/web/api/month', '/web/khong-co']) {
+      const r = await call(p);
+      expect(r.headers.get('content-security-policy')).toContain("default-src 'none'");
+      expect(r.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+      expect(r.headers.get('content-security-policy')).not.toContain('unsafe');
+      expect(r.headers.get('cache-control')).toBe('no-store');
+      expect(r.headers.get('x-content-type-options')).toBe('nosniff');
+      expect(r.headers.get('strict-transport-security')).toBeTruthy();
+      expect(await r.text()).not.toContain('FILE-ID-BI-MAT');
+    }
+  });
+
+  it('http thường → chuyển sang https, không nhận POST', async () => {
+    const { env } = setup();
+    const http = (init?: RequestInit) => worker.fetch(new Request('http://bot.example.workers.dev/web/api/login', init), env);
+    expect((await http()).headers.get('location')).toBe(`${ORIGIN}/web`);
+    expect((await http({ method: 'POST', body: '{}' })).status).toBe(400);
+  });
+});
+
+describe('mã đăng nhập', () => {
+  it('đăng nhập được, kể cả D1 chưa chạy migration; cookie khoá chặt; có tin báo kèm nút đăng xuất', async () => {
+    const { call, newCode, state, sqlite, cookieOf } = setup({ migrated: false });
+    const code = await newCode();
+    expect(state.replies.at(-1)!.markup).toContain(`${ORIGIN}/web#ma-${code}`);
+    const r = await call('/web/api/login', { body: { code: code.toLowerCase() } });
+    expect(r.status).toBe(200);
+    const cookie = r.headers.get('set-cookie')!;
+    for (const flag of ['__Host-', 'Secure', 'HttpOnly', 'SameSite=Strict', 'Path=/']) expect(cookie).toContain(flag);
+    expect(cookie).not.toContain('Domain');
+    expect(state.replies.at(-1)).toMatchObject({ chat: CHAT, markup: expect.stringContaining('web:out') });
+    expect((await call('/web/api/month', { cookie: cookieOf(r) })).status).toBe(200);
+    // D1 không giữ bản gốc của mã hay cookie.
+    const dump = JSON.stringify([sqlite.prepare('SELECT * FROM web_session').all(), sqlite.prepare('SELECT * FROM web_code').all()]);
+    expect(dump).not.toContain(cookieOf(r).split('=')[1]);
+    expect(dump).not.toContain(code.replaceAll('-', ''));
+  });
+
+  it('dùng một lần, kể cả hai lượt gửi cùng lúc', async () => {
+    const { call, newCode } = setup();
+    const code = await newCode();
+    const rs = await Promise.all([1, 2, 3].map(() => call('/web/api/login', { body: { code } })));
+    expect(rs.map((r) => r.status).sort()).toEqual([200, 401, 401]);
+  });
+
+  it('hết hạn sau 5 phút; mã mới làm mã cũ mất hiệu lực', async () => {
+    const { call, newCode } = setup();
+    const old = await newCode();
+    const code = await newCode();
+    expect((await call('/web/api/login', { body: { code: old } })).status).toBe(401);
+    vi.setSystemTime(NOW + 5 * 60_000 + 1);
+    expect((await call('/web/api/login', { body: { code } })).status).toBe(401);
+  });
+
+  it('mã sai định dạng → 401, không hỏi D1', async () => {
+    const { call, env } = setup();
+    const spy = vi.spyOn(env.DB, 'prepare');
+    for (const code of ['', 'ABC', 'A'.repeat(500), 123, null, { a: 1 }]) {
+      expect((await call('/web/api/login', { body: { code } })).status).toBe(401);
+    }
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('không báo được qua Telegram → không mở phiên', async () => {
+    const { call, newCode, state, sqlite } = setup();
+    const code = await newCode();
+    state.telegramDown = true;
+    const r = await call('/web/api/login', { body: { code } });
+    expect(r.status).toBe(503);
+    expect(r.headers.get('set-cookie')).toBeNull();
+    expect(sqlite.prepare('SELECT * FROM web_session').all()).toEqual([]);
+  });
+
+  it('gõ /web trong nhóm, hoặc người lạ gõ → không có mã nào được gửi', async () => {
+    const { telegram, state, sqlite } = setup();
+    await telegram('/web', CHAT, -100);
+    expect(state.replies.at(-1)!.text).toContain('chat riêng');
+    await telegram('/web', 999);
+    expect(state.replies).toHaveLength(1);
+    expect(sqlite.prepare('SELECT * FROM web_code').all()).toEqual([]);
+  });
+
+  it('đăng xuất tất cả ngay khi tin báo vừa tới → phiên đó chết', async () => {
+    const { call, newCode, press, cookieOf } = setup();
+    const code = await newCode();
+    const real = globalThis.fetch;
+    let pressed = false;
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const r = await real(url, init);
+      if (!pressed && String(init?.body).includes('vừa đăng nhập')) { pressed = true; await press('web:out'); }
+      return r;
+    });
+    const cookie = cookieOf(await call('/web/api/login', { body: { code } }));
+    expect(pressed).toBe(true);
+    expect((await call('/web/api/frequent', { cookie })).status).toBe(401);
+  });
+
+  it('/reauth trong nhóm bị từ chối: bot in token OneDrive vào chat đã gõ lệnh', async () => {
+    const { telegram, state, sqlite } = setup();
+    await telegram('/reauth', CHAT, -100);
+    expect(state.replies.at(-1)!.text).toContain('chat riêng');
+    expect(sqlite.prepare('SELECT * FROM pending_auth').all()).toEqual([]);
+    await telegram('/reauth');
+    expect(sqlite.prepare('SELECT * FROM pending_auth').all()).toHaveLength(1);
+  });
+
+  it('User-Agent chứa HTML không lọt vào tin báo', async () => {
+    const { call, newCode, state } = setup();
+    await call('/web/api/login', { body: { code: await newCode() }, headers: { 'user-agent': '<a href="x">Android</a>' } });
+    expect(state.replies.at(-1)!.text).not.toContain('<a');
+  });
+});
+
+describe('phiên', () => {
+  it('chết sau 7 ngày không dùng', async () => {
+    const { call, signIn } = setup();
+    const cookie = await signIn();
+    vi.setSystemTime(NOW + 6 * DAY);
+    expect((await call('/web/api/frequent', { cookie })).status).toBe(200);
+    vi.setSystemTime(NOW + 12 * DAY);
+    expect((await call('/web/api/frequent', { cookie })).status).toBe(200);
+    vi.setSystemTime(NOW + 19 * DAY + 1);
+    expect((await call('/web/api/frequent', { cookie })).status).toBe(401);
+  });
+
+  it('chết sau 30 ngày dù dùng hằng ngày', async () => {
+    const { call, signIn } = setup();
+    const cookie = await signIn();
+    for (let d = 1; d < 30; d++) {
+      vi.setSystemTime(NOW + d * DAY);
+      expect((await call('/web/api/frequent', { cookie })).status).toBe(200);
+    }
+    vi.setSystemTime(NOW + 30 * DAY);
+    expect((await call('/web/api/frequent', { cookie })).status).toBe(401);
+  });
+
+  it('đăng xuất thì cookie cũ không dùng lại được', async () => {
+    const { call, signIn } = setup();
+    const cookie = await signIn();
+    expect((await call('/web/api/logout', { cookie, body: {} })).headers.get('set-cookie')).toContain('Max-Age=0');
+    expect((await call('/web/api/frequent', { cookie })).status).toBe(401);
+  });
+
+  it.each(['nút', '/web thoat all', '/web thoat'])('%s: mọi thiết bị của mọi tài khoản bị đăng xuất, mã đang chờ bị huỷ', async (how) => {
+    const { call, signIn, newCode, press, telegram } = setup();
+    const cookies = [await signIn(), await signIn(OTHER)];
+    const code = await newCode();
+    await (how === 'nút' ? press('web:out') : telegram(how));
+    for (const cookie of cookies) expect((await call('/web/api/frequent', { cookie })).status).toBe(401);
+    expect((await call('/web/api/login', { body: { code } })).status).toBe(401);
+  });
+
+  it('gõ sai sau /web → chỉ dẫn, không gửi mã, không đăng xuất ai', async () => {
+    const { call, signIn, telegram, state, sqlite } = setup();
+    const cookie = await signIn();
+    await telegram('/web thoat al');
+    expect(state.replies.at(-1)!.text).toContain('/web thoat all');
+    expect(sqlite.prepare('SELECT * FROM web_code').all()).toEqual([]);
+    expect((await call('/web/api/frequent', { cookie })).status).toBe(200);
+  });
+
+  it('tài khoản bị gỡ khỏi danh sách được phép → phiên hết hiệu lực ngay', async () => {
+    const { call, signIn, env } = setup();
+    const cookie = await signIn(OTHER);
+    env.ALLOWED_CHAT_ID = String(CHAT);
+    expect((await call('/web/api/frequent', { cookie })).status).toBe(401);
+  });
+});
+
+describe('trang khác mượn cookie', () => {
+  it.each([
+    ['origin trang khác', { origin: 'https://evil.example' }],
+    ['origin null', { origin: 'null' }],
+    ['worker khác cùng tài khoản', { origin: 'https://khac.example.workers.dev' }],
+    ['sec-fetch-site cross-site', { 'sec-fetch-site': 'cross-site' }],
+    ['sec-fetch-site same-site', { 'sec-fetch-site': 'same-site' }],
+  ])('%s → 403, không ghi', async (_, headers) => {
+    const { call, signIn, state } = setup();
+    const cookie = await signIn();
+    expect((await call('/web/api/entry', { cookie, body: entry(), headers })).status).toBe(403);
+    expect(state.rows).toEqual([]);
+  });
+
+  it('form HTML thường (không phải JSON) hoặc body quá lớn → 400', async () => {
+    const { call, signIn, state } = setup();
+    const cookie = await signIn();
+    expect((await call('/web/api/entry', { cookie, body: entry(), headers: { 'content-type': 'text/plain' } })).status).toBe(400);
+    expect((await call('/web/api/entry', { cookie, body: entry({ description: 'a'.repeat(5000) }) })).status).toBe(400);
+    expect(state.rows).toEqual([]);
+  });
+});
+
+describe('ghi khoản từ trang web', () => {
+  it('ra đúng dòng như tin nhắn Telegram, và tin ✅ về Telegram', async () => {
+    const { call, signIn, state } = setup();
+    const cookie = await signIn();
+    const r = await call('/web/api/entry', { cookie, body: entry({ amount: '40', source: 'hsbc' }) });
+    expect(await r.json()).toEqual({ status: 'written' });
+    expect(state.rows[0]).toEqual(['[hsbc] ăn trưa', 46244, 40000]);
+    expect(state.replies.some((m) => m.chat === CHAT && m.text.includes('✅'))).toBe(true);
+  });
+
+  it('gửi lại cùng một lần bấm Lưu → một dòng', async () => {
+    const { call, signIn, state } = setup();
+    const cookie = await signIn();
+    const body = entry();
+    await call('/web/api/entry', { cookie, body });
+    expect(await (await call('/web/api/entry', { cookie, body })).json()).toEqual({ status: 'duplicate' });
+    expect(state.rows.filter((x) => x[0])).toHaveLength(1);
+  });
+
+  it('3000 → hỏi lại, chưa ghi; bấm một trong hai số thì ghi đúng số đó', async () => {
+    const { call, signIn, state } = setup();
+    const cookie = await signIn();
+    const r = await call('/web/api/entry', { cookie, body: entry({ amount: '3000' }) });
+    expect(await r.json()).toEqual({ choices: [3000, 3000000] });
+    expect(state.rows).toEqual([]);
+    await call('/web/api/entry', { cookie, body: entry({ amount: 3000 }) });
+    expect(state.rows[0]![2]).toBe(3000);
+    // Nút hay ghi 500đ không được thành 500.000đ.
+    await call('/web/api/entry', { cookie, body: entry({ amount: 500 }) });
+    expect(state.rows.some((r) => r[2] === 500)).toBe(true);
+  });
+
+  it('OneDrive lỗi → vào hàng đợi, không lộ chi tiết lỗi', async () => {
+    const { call, signIn, state, sqlite } = setup();
+    const cookie = await signIn();
+    state.graphDown = true;
+    expect(await (await call('/web/api/entry', { cookie, body: entry() })).json()).toEqual({ status: 'queued' });
+    expect(sqlite.prepare('SELECT * FROM outbox').all()).toHaveLength(1);
+    expect(await (await call('/web/api/month', { cookie })).text()).not.toContain('FILE-ID-BI-MAT');
+  });
+
+  it('không ghi được, không giữ được, Telegram cũng hỏng → báo lỗi, bấm Lưu lại vẫn ghi được', async () => {
+    const { call, signIn, state, env } = setup();
+    const cookie = await signIn();
+    const body = entry();
+    const prepare = env.DB.prepare;
+    const fetchOk = globalThis.fetch;
+    env.DB.prepare = (sql: string) => {
+      if (sql.includes('INTO outbox')) throw new Error('D1 lỗi');
+      return prepare(sql);
+    };
+    vi.stubGlobal('fetch', async () => { throw new Error('mạng'); });
+    expect((await call('/web/api/entry', { cookie, body })).status).toBe(503);
+    env.DB.prepare = prepare;
+    vi.stubGlobal('fetch', fetchOk);
+    expect(await (await call('/web/api/entry', { cookie, body })).json()).toEqual({ status: 'written' });
+    expect(state.rows.filter((x) => x[0])).toHaveLength(1);
+  });
+
+  it.each([
+    ['công thức', { description: '=HYPERLINK("http://x")' }], ['công thức sau ký tự ẩn', { description: '\u200b=1+1' }],
+    ['@', { description: '@SUM(A1)' }], ['dấu cộng', { description: '+1' }],
+    ['mô tả trống', { description: '  ' }], ['mô tả dài', { description: 'a'.repeat(121) }],
+    ['nhóm lạ', { category: '__proto__' }], ['nhóm lạ 2', { category: 'food/../x' }], ['nguồn lạ', { source: 'constructor' }],
+    ['thu nhập trả bằng thẻ', { category: 'income', source: 'hsbc' }],
+    ['31/2', { date: '2026-02-31' }], ['năm chưa có file', { date: '2030-01-01' }], ['ngày sai kiểu', { date: 5 }],
+    ['số âm', { amount: '-40k' }], ['số khổng lồ', { amount: '9'.repeat(20) }], ['số lẻ', { amount: 40.5 }], ['số 0', { amount: 0 }], ['số âm 2', { amount: -5 }], ['số quá lớn', { amount: 1e300 }], ['tiền sai kiểu', { amount: [40] }],
+    ['id lạ', { id: 'x' }],
+  ])('%s → từ chối, không có dòng nào', async (_, over) => {
+    const { call, signIn, state } = setup();
+    const cookie = await signIn();
+    const r = await call('/web/api/entry', { cookie, body: entry(over) });
+    expect(r.status).toBe(422);
+    expect(state.rows).toEqual([]);
+  });
+});
+
+describe('số liệu', () => {
+  it('tháng này: tổng, theo nhóm, so cùng kỳ', async () => {
+    const { call, signIn } = setup();
+    const r = await (await call('/web/api/month', { cookie: await signIn() })).json();
+    expect(r).toMatchObject({
+      title: 'Tháng 8', day: 10, total: 90000, income: 5000000,
+      spend: [['Ăn uống sinh hoạt', 90000]], previous: { month: 7, now: 90000 },
+    });
+  });
+
+  it('thẻ và ví: số chưa trả và hạn', async () => {
+    const { call, signIn, telegram } = setup();
+    await telegram('/han hsbc 7 22');
+    const r = await (await call('/web/api/due', { cookie: await signIn() })).json();
+    expect(r).toMatchObject([{ label: 'Thẻ HSBC', unpaid: 0, due: '22/08', days: 12, closed: true }]);
+  });
+
+  it('khoản hay ghi: gộp các tháng, tách nguồn, chỉ lấy khoản từ 2 lần', async () => {
+    const { call, signIn, sqlite } = setup();
+    const add = sqlite.prepare('INSERT INTO write_log (table_name, description, amount, created_at) VALUES (?, ?, ?, ?)');
+    add.run('transport_7', 'gửi xe', 5000, NOW - 20 * DAY);
+    add.run('transport_8', 'Gửi xe', 5000, NOW - DAY);
+    add.run('eat_out_8', '[hsbc] cà phê', 45000, NOW - DAY);
+    add.run('eat_out_8', '[hsbc] cà phê', 45000, NOW - 2 * DAY);
+    add.run('food_8', 'một lần', 1000, NOW);
+    add.run('food_2', 'quá cũ', 1000, NOW - 100 * DAY);
+    add.run('food_2', 'quá cũ', 1000, NOW - 100 * DAY);
+    const r = await (await call('/web/api/frequent', { cookie: await signIn() })).json() as unknown[];
+    expect(r).toHaveLength(2);
+    expect(r).toContainEqual({ category: 'eat_out', description: 'cà phê', amount: 45000, source: 'hsbc' });
+    expect(r).toContainEqual(expect.objectContaining({ category: 'transport', amount: 5000, source: null }));
+  });
+});
+
+describe('mã chạy trong trình duyệt', () => {
+  it('đúng cú pháp, không có đường chèn HTML, không lưu gì trên máy', () => {
+    expect(() => new Function(CLIENT_JS)).not.toThrow();
+    expect(CLIENT_JS).not.toMatch(/innerHTML|outerHTML|insertAdjacent|document\.write|eval\(|localStorage|sessionStorage/);
+  });
+
+  it('khung trang không có script, style hay sự kiện viết thẳng (CSP sẽ chặn)', () => {
+    expect(HTML).not.toMatch(/<style|\sstyle=|\son\w+=|<script>/);
+    for (const [, id] of CLIENT_JS.matchAll(/\$\('([\w-]+)'\)/g)) expect(HTML).toContain(`id="${id}"`);
+  });
+});
