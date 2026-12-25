@@ -135,6 +135,7 @@ async function save(entry, done) {
         duplicate: 'Khoản này đã được nhận từ lần bấm trước, không ghi thêm.',
       }[r.status]);
       loadFrequent();
+      if (wide.matches) loadMonth();
     }
   } catch (err) {
     toast(err.offline
@@ -213,13 +214,19 @@ function dueText(d) {
 }
 
 let loading = false;
+let again = false;
+// Đăng xuất trong lúc đang tải thì số liệu về muộn không được hiện lên trang đăng nhập.
+const mustBeIn = () => { if (!$('login').hidden) throw new Error('Đã đăng xuất.'); };
 async function loadMonth() {
-  if (loading) return;
+  // Vừa ghi thêm khoản trong lúc đang tải: tải xong thì tải lại, không thì tổng thiếu khoản đó.
+  if (loading) { again = true; return; }
   loading = true;
+  again = false;
   $('reload').disabled = true;
   try {
     // Lần lượt, không song song: hai lượt cùng làm mới quyền OneDrive thì một lượt hỏng.
     const m = await api('month');
+    mustBeIn();
     $('month-title').textContent = 'Đã chi ' + m.title.toLowerCase();
     $('total').textContent = money(m.total);
     $('compare').textContent = compareText(m);
@@ -237,6 +244,7 @@ async function loadMonth() {
       el('div', '', categoryBadge(l), pair('div', l, money(n)))));
 
     const due = await api('due');
+    mustBeIn();
     $('due').replaceChildren(...due.map((d) => {
       const note = el('small', d.unpaid && d.days <= 3 ? 'soon' : '', dueText(d));
       const box = el('div', 'grow', pair('div', d.label, d.unpaid === null ? 'chưa đọc được' : money(d.unpaid)), note);
@@ -250,23 +258,28 @@ async function loadMonth() {
   }
   loading = false;
   $('reload').disabled = false;
+  if (again && $('login').hidden) loadMonth();
 }
 $('reload').addEventListener('click', loadMonth);
 
 // ── Chuyển trang ───────────────────────────────────────────
+/** Màn hình rộng thì hai trang nằm cạnh nhau, khớp với cỡ trong style.css. */
+const wide = matchMedia('(min-width:900px)');
+
 function route() {
   if (!$('login').hidden || location.hash.startsWith('#ma-')) { showLogin(); return; }
   const month = location.hash === '#thang';
-  $('add').hidden = month;
-  $('month').hidden = !month;
+  $('add').hidden = month && !wide.matches;
+  $('month').hidden = !month && !wide.matches;
   for (const [id, on] of [['tab-ghi', !month], ['tab-thang', month]]) {
     if (on) $(id).setAttribute('aria-current', 'page'); else $(id).removeAttribute('aria-current');
   }
   $('toast').hidden = true;
   scrollTo(0, 0);
-  if (month) loadMonth();
+  if (month || wide.matches) loadMonth();
 }
 addEventListener('hashchange', route);
+wide.addEventListener('change', route);
 
 async function start() {
   if (location.hash.startsWith('#ma-')) { showLogin(); return; }
