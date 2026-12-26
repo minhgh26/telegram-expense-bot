@@ -557,4 +557,25 @@ describe('sửa tay trong lịch sử từng khoản', () => {
     expect(rows(t)).toEqual([['cơm', day(9), 30_000], ['[hsbc] phở', day(10), 60_000]]);
     expect(t.idOf('[hsbc] phở')).toBe(id);
   });
+
+  it('sửa hai khoản na ná nhau cùng một lúc → không lẫn khoản nọ sang khoản kia', async () => {
+    const t = await synced();
+    await t.say('/food phở 70k');
+    await t.say('/food phở 50k');
+    await t.minutes(8);
+    t.byHand((x) => {
+      x.food_8!.find((r) => r[2] === 50_000)![2] = 55_000;
+      x.food_8!.find((r) => r[2] === 70_000)![2] = 75_000;
+    });
+    await t.minutes(8);
+    await t.press('Hoàn tác');
+    expect(rows(t).map((r: unknown[]) => r[2]).sort()).toEqual([30_000, 55_000, 75_000]);
+  });
+
+  it('có dòng gõ tay giống hệt, xoá một dòng → khoản bot ghi vẫn còn trong Excel', async () => {
+    const { t, id } = await edited((r, x) => { x.food_8!.push([...r]); });
+    t.byHand((x) => { x.food_8!.splice(x.food_8!.findIndex((r) => r[0] === '[hsbc] phở'), 1); });
+    await t.minutes(8);
+    expect((await historyOf(t, id)).status).toBe('excel');
+  });
 });

@@ -262,8 +262,8 @@ export async function acceptSheet(
   ).bind(year, month).first<Meta>();
   const { results: old } = await db.prepare(
     'SELECT entry_id AS entryId, category, description, serial, amount FROM expense WHERE year = ? AND month = ?'
-    // Hai khoản giống hệt mà mất một dòng: giữ khoản mới hơn, là khoản mà /undo nhắm tới.
-    + ' ORDER BY updated_at DESC, rowid DESC',
+    // Hai khoản giống hệt mà mất một dòng: giữ khoản bot ghi, rồi khoản mới hơn, là khoản mà /undo nhắm tới.
+    + " ORDER BY entry_id LIKE 'x-%', updated_at DESC, rowid DESC",
   ).bind(year, month).all<StoredRow>();
   const fresh = bookRows(sheet);
   const diff = diffRows(old, fresh);
