@@ -1,7 +1,7 @@
 import {
   CATEGORIES, DEFERRED_SOURCES, type DeferredSource, isDeferredSource,
 } from '../config';
-import { SPEND_BLOCKS, type SheetData, cellAt, colOffset, num, text } from './sheet';
+import { type RowValues, SPEND_BLOCKS, type SheetData, cellAt, colOffset, num, text } from './sheet';
 import { readSummary, resolveSpendNames } from './summary';
 
 /** Chi theo nhóm và tổng chi — hai vế của một phép so sánh. */
@@ -62,6 +62,40 @@ export function spendRows(sheet: SheetData): SpendRow[] {
   return rows.map((r) => ({
     ...r, category: r.category === null ? null : nameOf.get(r.category)!,
   }));
+}
+
+/**
+ * Thêm một khoản chưa có trong file vào bảng nhóm `label` của bản sheet đã đọc. Sửa thẳng vào `sheet`.
+ * Chỉ đẩy ba ô của khối đó xuống, các khối bên cạnh đứng yên. Không thấy bảng nhóm thì thêm một bảng ở cuối.
+ */
+export function addSpendRow(sheet: SheetData, label: string, values: RowValues): void {
+  const off = colOffset(sheet.address);
+  const heads: { col: number; at: number; title: string }[] = [];
+  for (const c of SPEND_BLOCKS) {
+    let lastText = '';
+    sheet.values.forEach((row, at) => {
+      if (num(cellAt(row, c + 2, off)) !== null) return;
+      const first = text(cellAt(row, c, off));
+      if (text(cellAt(row, c + 1, off)) && text(cellAt(row, c + 2, off))) {
+        heads.push({ col: c - off, at, title: lastText });
+      } else if (first) lastText = first;
+    });
+  }
+  const width = Math.max(0, ...sheet.values.map((r) => r.length));
+  const blank = () => Array<unknown>(width).fill('');
+  const names = resolveSpendNames(heads.map((h) => h.title));
+  let head = heads[names.indexOf(label)];
+  if (!head) {
+    head = { col: SPEND_BLOCKS[0] - off, at: sheet.values.length + 1, title: label };
+    sheet.values.push(blank(), blank());
+    sheet.values[head.at - 1]!.splice(head.col, 1, label);
+    sheet.values[head.at]!.splice(head.col, 3, 'Mô tả', 'Ngày', 'số tiền');
+  }
+  sheet.values.push(blank());
+  for (let i = sheet.values.length - 1; i > head.at + 1; i--) {
+    sheet.values[i]!.splice(head.col, 3, ...[0, 1, 2].map((k) => sheet.values[i - 1]![head.col + k] ?? ''));
+  }
+  sheet.values[head.at + 1]!.splice(head.col, 3, ...values);
 }
 
 /** Nguồn trả sau của một khoản, đọc từ tiền tố trong mô tả. */

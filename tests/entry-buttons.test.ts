@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 // @ts-expect-error repo không cài @types/node; vitest chạy trên Node nên module có thật
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { d1Of } from './d1';
 import type { Env } from '../src/env';
 import worker from '../src/index';
 import { toExcelSerial } from '../src/parse/date';
@@ -19,14 +20,7 @@ function sqliteD1(): D1Database {
   const db = new DatabaseSync(':memory:');
   for (const f of readdirSync('migrations').sort()) db.exec(readFileSync(`migrations/${f}`, 'utf8'));
   db.prepare('INSERT INTO ms_token VALUES (1, ?, ?, ?)').run('R', 'AT', NOW + 3_600_000);
-  const bound = (sql: string, args: any[]) => ({
-    first: async () => db.prepare(sql).get(...args) ?? null,
-    run: async () => ({ meta: { changes: Number(db.prepare(sql).run(...args).changes) } }),
-    all: async () => ({ results: db.prepare(sql).all(...args) }),
-  });
-  return {
-    prepare: (sql: string) => ({ ...bound(sql, []), bind: (...a: unknown[]) => bound(sql, a) }),
-  } as unknown as D1Database;
+  return d1Of(db);
 }
 
 interface Call { method: string; body: Record<string, any> }

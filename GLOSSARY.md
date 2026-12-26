@@ -99,16 +99,20 @@ _Tránh_: "tiền mặt" — nó gồm cả chuyển khoản và thẻ ghi nợ.
 Phép so hai tháng khi một trong hai là tháng này: cả hai vế chỉ tính các khoản có ngày đến hết
 ngày hôm nay của tháng. Hai tháng đã qua thì so trọn tháng.
 
-**Hàng đợi ghi lại**:
-Nơi giữ các khoản đã nhận của người dùng nhưng chưa ghi được vào Excel. Tồn tại
-để lỗi phía Graph hay lúc hết hiệu lực xác thực không làm mất khoản của người dùng.
-_Tránh_: outbox, queue.
+**Hàng đợi ghi**:
+Nơi giữ mọi khoản đã nhận mà chưa vào Excel. Mọi khoản đều đi qua đây: bot báo "Đã lưu" khi khoản
+vào hàng đợi, rồi chuyển sang Excel sau. Lỗi phía Graph hay lúc hết hiệu lực xác thực thì khoản nằm lại đây.
+_Tránh_: outbox, queue; "hàng đợi ghi lại" — tên từ thời chỉ khoản hỏng mới vào hàng đợi.
+
+**Nhật ký thao tác**:
+Danh sách chỉ thêm, ghi lại từng việc bot làm với một khoản: nhận, bắt đầu ghi, đã vào Excel, lỗi,
+sửa tiền, đổi nhóm, hoàn tác. Để tra cứu, không dùng để dựng lại sổ. Việc sửa tay trong Excel không có ở đây.
 
 **Dọn bảng**:
 Việc bot làm trên bảng vừa nhận khoản, sau khi đã gửi tin xác nhận: sắp các khoản theo
 ngày tăng dần (cùng ngày giữ thứ tự ghi, dòng thiếu ngày nằm dưới) rồi bảo đảm đáy bảng
 có ít nhất một **dòng trống**. Dọn bảng chỉ thêm, không bao giờ xoá dòng nào. Lỗi khi dọn
-chỉ gửi một tin cảnh báo, không làm khoản vào hàng đợi ghi lại. `/undo` không dọn.
+chỉ gửi một tin cảnh báo, không làm khoản bị ghi lại. `/undo` không dọn.
 _Tránh_: "sắp xếp" trống không — dọn gồm cả việc thêm dòng trống.
 
 **Sao lưu**:

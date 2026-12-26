@@ -1,10 +1,9 @@
-import { sheetName } from '../config';
 import type { Env } from '../env';
 import { spendingUntil, summarizeMonth } from '../graph/month';
 import {
   SPEND_BLOCKS, type SheetData, cellAt, colOffset, num, text,
 } from '../graph/sheet';
-import { readSheet } from '../graph/workbook';
+import { readMonthSheet } from './pending';
 import { hasWorkbook, missingWorkbookText } from '../graph/workbook-year';
 import { toExcelSerial, vnToday } from '../parse/date';
 import { type VNMonth, parseMonthQuery, sameMonth } from '../parse/month';
@@ -24,7 +23,7 @@ export async function handleToday(env: Env, chatId: number): Promise<void> {
 
   let cur: SheetData;
   try {
-    cur = await readSheet(env, today.y, sheetName(today.m));
+    cur = await readMonthSheet(env, today.y, today.m);
   } catch (err) {
     console.error('doc sheet hom nay that bai:', err);
     await sendMessage(env, chatId, failureText(err, 'chưa xem được chi tiêu hôm nay', '/today'));
@@ -73,7 +72,7 @@ export async function handleMonth(env: Env, chatId: number, args: string): Promi
   // Đọc LẦN LƯỢT: đọc song song lúc access token vừa hết hạn thì hai lượt cùng đổi một
   // refresh token, mà mỗi refresh token chỉ đổi được một lần.
   const read = async ({ y, m }: VNMonth) =>
-    (await Promise.allSettled([readSheet(env, y, sheetName(m))]))[0];
+    (await Promise.allSettled([readMonthSheet(env, y, m)]))[0];
   const current = await read(month);
   if (current.status === 'rejected') {
     console.error('doc sheet thang that bai:', current.reason);

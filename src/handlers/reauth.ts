@@ -1,5 +1,6 @@
-import { countOutbox, getToken, putPendingAuth, saveToken } from '../db';
+import { getToken, putPendingAuth, saveToken } from '../db';
 import type { Env } from '../env';
+import { countQueued } from '../queue';
 import { exchangeRefreshToken } from '../graph/auth';
 import { OAUTH_CALLBACK_PATH, buildAuthorizeUrl, generatePkce, generateState } from '../graph/pkce';
 import { sendMessage } from '../telegram/api';
@@ -72,6 +73,6 @@ export async function adoptChainIfUsable(env: Env, chatId: number, refreshToken:
 
   // Chỉ báo, KHÔNG ghi luôn ở đây: cron có thể đang ghi cùng những khoản đó (thành hai dòng
   // trùng), và trình duyệt đóng tab là lượt chạy này bị cắt giữa chừng.
-  const waiting = await countOutbox(env.DB);
+  const waiting = await countQueued(env.DB);
   if (waiting > 0) await sendMessage(env, chatId, reauthPending(waiting));
 }

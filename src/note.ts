@@ -47,6 +47,11 @@ export function parseNote(sheet: SheetData): NoteConfig {
 let cache: { at: number; year: number; data: NoteConfig } | null = null;
 const TTL_MS = 10 * 60 * 1000;
 
+/** Như `loadNote` nhưng không bao giờ chờ OneDrive: chưa có bản đọc còn mới thì để lượt ghi Excel bung mã. */
+export function noteAtHand(): NoteConfig {
+  return cache && Date.now() - cache.at < TTL_MS ? cache.data : { shortcodes: {}, unavailable: true };
+}
+
 export async function loadNote(env: Env): Promise<NoteConfig> {
   // Đọc `Note` của file năm nay; chưa có file năm nay thì dùng tạm file gốc.
   const thisYear = vnToday(Date.now()).y;

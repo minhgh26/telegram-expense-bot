@@ -1,5 +1,10 @@
+// @ts-expect-error: dự án không cài @types/node.
+import { readFileSync, readdirSync } from 'node:fs';
+// @ts-expect-error: như trên. SQLite có sẵn trong Node.
+import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import worker from '../src/index';
+import { d1Of } from './d1';
 import type { Env } from '../src/env';
 
 const SECRET = 'SECRET';
@@ -13,34 +18,13 @@ interface Query { sql: string; args: unknown[] }
  */
 function fakeDb() {
   const queries: Query[] = [];
-  const lastWriteRow = { sheet: 's', table_name: 't', row_index: 1, values_json: '["x","",1]' };
-  const pendingRow = {
-    id: 'PEND0001', chat_id: 222, created_at: Date.now(),
-    payload_json: JSON.stringify({
-      category: 'food', description: 'cafe', date: { y: 2026, m: 8, d: 10 },
-      source: null, low: 5000, high: 5000000,
-    }),
-  };
-  const select = (sql: string, args: unknown[]) => {
-    if (sql.includes('pending_amount')) return args[0] === 'PEND0001' ? pendingRow : null;
-    if (sql.includes('last_write')) {
-      return sql.includes('chat_id = ?') && args[0] !== 111 ? null : lastWriteRow;
-    }
-    return null;
-  };
-  const db = {
-    prepare: (sql: string) => ({
-      first: async () => { queries.push({ sql, args: [] }); return null; },
-      bind: (...args: unknown[]) => {
-        queries.push({ sql, args });
-        return {
-          run: async () => ({ meta: { changes: 1 } }),
-          first: async () => select(sql, args),
-        };
-      },
-    }),
-  } as unknown as D1Database;
-  return { db, queries };
+  const sqlite = new DatabaseSync(':memory:');
+  for (const f of readdirSync('migrations').sort()) sqlite.exec(readFileSync(`migrations/${f}`, 'utf8'));
+  sqlite.prepare('INSERT INTO last_write VALUES (111, ?, ?, 1, ?, 1)').run('s', 't', '["x","",1]');
+  sqlite.prepare('INSERT INTO pending_amount VALUES (?, 222, ?, ?)').run('PEND0001', JSON.stringify({
+    category: 'food', description: 'cafe', date: { y: 2026, m: 8, d: 10 }, source: null, low: 5000, high: 5000000,
+  }), Date.now());
+  return { db: d1Of(sqlite, { queries }), queries };
 }
 
 function envWith(allowed: string | undefined, db: D1Database = fakeDb().db): Env {

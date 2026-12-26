@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 // @ts-expect-error: như trên. SQLite có sẵn trong Node.
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { d1Of } from './d1';
 import type { Env } from '../src/env';
 import { toExcelSerial } from '../src/parse/date';
 
@@ -21,14 +22,8 @@ type Mode = 'ok' | 'down' | 'no-auth';
 function setup() {
   const sqlite = new DatabaseSync(':memory:');
   for (const f of readdirSync('migrations').sort()) sqlite.exec(readFileSync(`migrations/${f}`, 'utf8'));
-  const statement = (sql: string, args: unknown[]) => ({
-    bind: (...a: unknown[]) => statement(sql, a),
-    first: async () => sqlite.prepare(sql).get(...args) ?? null,
-    all: async () => ({ results: sqlite.prepare(sql).all(...args) }),
-    run: async () => ({ meta: { changes: Number(sqlite.prepare(sql).run(...args).changes) } }),
-  });
   const env = {
-    DB: { prepare: (sql: string) => statement(sql, []) } as unknown as D1Database,
+    DB: d1Of(sqlite),
     MS_CLIENT_ID: 'CID', DRIVE_ITEM_ID: 'X', TELEGRAM_BOT_TOKEN: 'BOT',
     TELEGRAM_SECRET: 'S', ALLOWED_CHAT_ID: String(CHAT),
   } as Env;
@@ -173,7 +168,8 @@ describe('OneDrive lỗi', () => {
     bot.state.mode = 'down';
     expect(await bot.say('/food bún <bò> 50k 9/8')).toContain('⏳');
 
-    for (let i = 0; i < 19; i++) expect(await bot.cron()).toBe('');
+    // Lần đầu là ngay lúc gõ, nên cron còn 19 lần.
+    for (let i = 0; i < 18; i++) expect(await bot.cron()).toBe('');
     const last = await bot.cron();
     expect(last).toContain('❌');
     expect(last).toContain('bún &lt;bò&gt; · 50.000đ · 09/08 → Ăn uống sinh hoạt');

@@ -1,7 +1,9 @@
 import type { Env } from '../env';
 import { AuthExpiredError } from '../graph/auth';
-import { writeOrQueue } from '../handlers/write';
-import { loadNote } from '../note';
+import { drainQueue, SOON, WHILE_CONNECTED } from '../handlers/outbox';
+import { acceptEntry } from '../handlers/write';
+import { loadNote, noteAtHand } from '../note';
+import { countQueued } from '../queue';
 import { sendMessage } from '../telegram/api';
 import { loginAlert, logoutAllButton } from '../telegram/web';
 import { CLIENT_JS, SW_JS } from './client';
@@ -11,7 +13,7 @@ import { MAX_PHOTO_BODY, readPhoto } from './photo';
 import { NoWorkbookError, dueOverview, monthOverview } from './overview';
 import { HTML, MANIFEST, SHARE_PATH, STYLE_CSS } from './page';
 import {
-  EXPIRED_COOKIE, claimEntryId, closeSession, openSession, redeemCode, releaseEntryId, sessionChat,
+  EXPIRED_COOKIE, closeSession, openSession, redeemCode, sessionChat,
 } from './session';
 
 const MAX_BODY = 4096;
@@ -104,19 +106,16 @@ async function saveEntry(
 ): Promise<Response> {
   const body = await readBody(req);
   if (!body) return fail('Yêu cầu không hợp lệ.', 400);
-  const input = readEntry(env, body, await loadNote(env));
+  const input = readEntry(env, body, noteAtHand());
   if (!input.ok) return json('choices' in input ? { choices: input.choices } : { error: input.error }, 422);
 
-  if (!await claimEntryId(env.DB, input.id)) return json({ status: 'duplicate' });
-  // Đóng app giữa chừng thì Cloudflare vẫn chạy nốt: không để khoản ghi dở.
-  const job = writeOrQueue(env, chatId, input.entry);
-  ctx?.waitUntil(job.catch(() => {}));
-  const status = await job;
-  if (status === 'lost') {
-    await releaseEntryId(env.DB, input.id);
-    return fail('Chưa ghi được khoản này. Bạn thử lại giúp.', 503);
-  }
-  return json({ status });
+  const r = await acceptEntry(env, chatId, input.entry, input.id);
+  if (r.status === 'lost') return fail('Chưa lưu được khoản này. Bạn thử lại giúp.', 503);
+  if (r.status === 'duplicate') return json({ status: 'duplicate' });
+  // Đã nằm trong D1 nên trả lời luôn. Đóng trang ngay thì phần dưới vẫn chạy, không kịp thì cron ghi.
+  const rest = r.tell().then(() => drainQueue(env, SOON)).catch((err) => console.error('drainQueue', err));
+  if (ctx) ctx.waitUntil(rest); else await rest;
+  return json({ status: 'saved' });
 }
 
 async function saveQuick(env: Env, req: Request, chatId: number): Promise<Response> {
@@ -170,6 +169,10 @@ export async function handleWeb(req: Request, env: Env, ctx?: ExecutionContext):
       case 'GET month': return json(await monthOverview(env));
       case 'GET due': return json(await dueOverview(env));
       case 'POST entry': return await saveEntry(env, req, chatId, ctx);
+      // Trang còn mở thì giữ kết nối này để ghi nốt các khoản đang chờ, khỏi đợi cron.
+      case 'POST flush':
+        await drainQueue(env, WHILE_CONNECTED);
+        return json({ left: await countQueued(env.DB, true) });
       case 'POST photo': {
         const r = await readPhoto(env, (await readBody(req, MAX_PHOTO_BODY))?.image);
         return 'error' in r ? fail(r.error, r.status) : json(r);

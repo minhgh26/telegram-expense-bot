@@ -6,7 +6,7 @@ import {
 import type { Env } from '../env';
 import { type DeferredSpending, deferredSpending } from '../graph/month';
 import type { SheetData } from '../graph/sheet';
-import { readSheet } from '../graph/workbook';
+import { readMonthSheet } from './pending';
 import { type VNDate, fromExcelSerial, toExcelSerial, vnToday } from '../parse/date';
 import {
   monthEnd, monthReminderStart, nextStatement, parseDueCommand, previousMonthEnd,
@@ -27,7 +27,7 @@ export function sheetReader(env: Env) {
   const seen = new Map<string, SheetData>();
   return async (y: number, m: number): Promise<SheetData> => {
     const key = `${y}-${m}`;
-    const sheet = seen.get(key) ?? await readSheet(env, y, sheetName(m));
+    const sheet = seen.get(key) ?? await readMonthSheet(env, y, m);
     seen.set(key, sheet);
     return sheet;
   };

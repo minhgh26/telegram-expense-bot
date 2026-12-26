@@ -2,6 +2,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DueRule } from '../src/db';
+import { d1Of } from './d1';
 import type { Env } from '../src/env';
 import worker from '../src/index';
 import { fromExcelSerial, toExcelSerial } from '../src/parse/date';
@@ -35,15 +36,9 @@ const SHEETS: Record<string, Item[]> = {
 
 function setup() {
   const sqlite = new DatabaseSync(':memory:');
-  sqlite.exec(`CREATE TABLE outbox (id INTEGER PRIMARY KEY, chat_id, payload_json, attempts, last_error);
+  sqlite.exec(`CREATE TABLE outbox (id INTEGER PRIMARY KEY, chat_id, payload_json, attempts, last_error, created_at);
     CREATE TABLE ms_token (id, refresh_token, access_token, expires_at);
     INSERT INTO ms_token VALUES (1, 'R', 'A', 9e15)`);
-  const stmt = (sql: string, args: unknown[] = []) => ({
-    bind: (...a: unknown[]) => stmt(sql, a),
-    run: async () => ({ meta: { changes: Number(sqlite.prepare(sql).run(...args).changes) } }),
-    first: async () => sqlite.prepare(sql).get(...args) ?? null,
-    all: async () => ({ results: sqlite.prepare(sql).all(...args) }),
-  });
   const state = { graphDown: false, telegramDown: false, reads: 0 };
   const sent: { chat: number; text: string; button?: string }[] = [];
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
@@ -64,7 +59,7 @@ function setup() {
     return Response.json({ address: `S!A1:C${values.length}`, values });
   }));
   const env = {
-    DB: { prepare: stmt } as unknown as D1Database,
+    DB: d1Of(sqlite),
     MS_CLIENT_ID: 'C', TELEGRAM_BOT_TOKEN: 'B', TELEGRAM_SECRET: 'S', ALLOWED_CHAT_ID: '1,2',
     DRIVE_ITEM_ID: 'FILE26', DRIVE_ITEM_ID_2027: 'FILE27',
   } as Env;

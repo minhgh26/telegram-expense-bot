@@ -3,7 +3,7 @@ import { OAUTH_CALLBACK_PATH } from './graph/pkce';
 import { weeklyBackup } from './handlers/backup';
 import { remindDue } from './handlers/due';
 import { handleOAuthCallback } from './handlers/oauthCallback';
-import { drainOutbox } from './handlers/outbox';
+import { CRON, drainQueue, EVERY_MINUTE, SOON } from './handlers/outbox';
 import { handleUpdate, type TelegramUpdate } from './router';
 import { registerMenu } from './telegram/menu';
 import { handleWeb, isWebPath } from './web/server';
@@ -46,15 +46,23 @@ export default {
     } catch (err) {
       console.error('handleUpdate', err);
     }
+    // Trả lời Telegram trước rồi mới ghi Excel: Telegram giữ tin kế tiếp của chat này tới khi có trả lời.
+    const drain = drainQueue(env, SOON).catch((err) => console.error('drainQueue', err));
+    if (ctx) ctx.waitUntil(drain); else await drain;
     return new Response('ok');
   },
 
   async scheduled(ctrl: ScheduledController, env: Env): Promise<void> {
+    // Lịch mỗi phút chỉ dành cho khoản mới. Mọi việc khác giữ nhịp 5 phút.
+    if (ctrl.cron === '* * * * *') {
+      await drainQueue(env, EVERY_MINUTE).catch((err) => console.error('drainQueue', err));
+      return;
+    }
     // Hàng đợi trước, để bản sao lưu chứa cả khoản vừa ghi lại được.
     try {
-      await drainOutbox(env);
+      await drainQueue(env, CRON);
     } catch (err) {
-      console.error('drainOutbox', err);
+      console.error('drainQueue', err);
     }
     // Trước sao lưu: sao lưu lỗi không được làm mất tin nhắc.
     try {
