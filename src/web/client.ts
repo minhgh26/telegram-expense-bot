@@ -211,7 +211,8 @@ function openCal(byKey) {
 
 function chooseDay(iso) {
   $('date').value = iso;
-  pick('day', ['0', '1'].find((back) => vnDate(Number(back)) === iso) || 'other');
+  // Trúng hôm nay hay hôm qua thì vẫn ở mục này và hiện đúng ngày vừa chọn.
+  pick('day', 'other');
   cal.hidePopover();
   animatePicks();
   showDay();
