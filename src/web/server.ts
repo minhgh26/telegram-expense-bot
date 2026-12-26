@@ -154,7 +154,7 @@ async function history(env: Env, query: URLSearchParams): Promise<Response> {
 }
 
 /**
- * Quay lại một bản trước, hoặc lấy lại khoản đã hoàn tác. Trình duyệt chỉ nói khoản nào và bước nào; số tiền,
+ * Quay lại một bản trước, hoặc lấy lại khoản không còn trong Excel. Trình duyệt chỉ nói khoản nào và bước nào; số tiền,
  * nhóm và chat nhận tin đều lấy từ nhật ký.
  */
 async function goBack(env: Env, req: Request, ctx: ExecutionContext | undefined): Promise<Response> {
@@ -164,15 +164,15 @@ async function goBack(env: Env, req: Request, ctx: ExecutionContext | undefined)
   }
   const target = await versionAt(env.DB, id, step as number);
   if (!target) return fail('Khoản này vừa đổi. Bạn xem lại lịch sử rồi chọn lại giúp.', 409);
-  if (!target.undone) {
+  if (!target.gone) {
     const change = revertEntry(env, target.chatId, id, target.to);
     // Đóng trang giữa chừng thì việc sửa Excel vẫn chạy nốt.
     ctx?.waitUntil(change.catch(() => {}));
     const r = await change;
     return r.ok ? json({ text: r.text }) : fail(r.text, 409);
   }
-  // Mã theo bước hoàn tác: bấm hai lần, hay bấm trên hai máy, vẫn chỉ ra một dòng.
-  const r = await acceptEntry(env, target.chatId, target.undone.entry, `lay-lai:${target.undone.step}`, id);
+  // Mã theo bước đã bỏ khoản: bấm hai lần, hay bấm trên hai máy, vẫn chỉ ra một dòng.
+  const r = await acceptEntry(env, target.chatId, target.gone.entry, `lay-lai:${target.gone.step}`, id);
   if (r.status === 'lost') return fail('Chưa lấy lại được khoản này. Bạn thử lại giúp.', 503);
   if (r.status === 'saved') await moveSoon(env, ctx, r.tell);
   return json({ text: 'Đã lấy lại, đang chuyển vào Excel.' });

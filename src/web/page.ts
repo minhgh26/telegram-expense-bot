@@ -267,7 +267,7 @@ button:disabled{opacity:.55}
 #entries .grow b,#past-title{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
 #entries small,#past small{display:block;color:var(--muted);font-size:13px}
 #entries .sum{flex:none;font-weight:600;font-variant-numeric:tabular-nums}
-#entries .undone .grow b,#entries .undone .sum{color:var(--muted);text-decoration:line-through}
+#entries :is(.undone,.removed) .grow b,#entries :is(.undone,.removed) .sum{color:var(--muted);text-decoration:line-through}
 #entries-more{width:100%;margin-top:6px;background:var(--track);box-shadow:none;font-size:14px}
 #past{position:fixed;inset:auto 8px calc(8px + env(safe-area-inset-bottom));width:auto;max-width:504px;max-height:78vh;overflow-y:auto;overscroll-behavior:contain;margin:0 auto;padding:14px 16px 16px;border:0;border-radius:22px;background:var(--card);color:var(--ink);box-shadow:0 0 0 1px var(--rule),0 12px 40px rgb(6 30 32/.28)}
 #past::backdrop{background:rgb(6 24 26/.35)}
