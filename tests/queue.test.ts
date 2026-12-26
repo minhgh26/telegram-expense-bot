@@ -21,8 +21,8 @@ let worker: typeof import('../src/index').default;
 function setup() {
   const sqlite = new DatabaseSync(':memory:');
   for (const f of readdirSync('migrations').sort()) {
-    // Trên cloud không chạy được migration 0011: bot phải tự tạo hai bảng này.
-    if (!f.startsWith('0011')) sqlite.exec(readFileSync(`migrations/${f}`, 'utf8'));
+    // Trên cloud không chạy được hai migration này: bot phải tự tạo bảng và chỉ mục.
+    if (!/^001[13]/.test(f)) sqlite.exec(readFileSync(`migrations/${f}`, 'utf8'));
   }
   sqlite.prepare('INSERT INTO ms_token VALUES (1, ?, ?, ?)').run('R', 'AT', NOW + 365 * 86_400_000);
   const env = {

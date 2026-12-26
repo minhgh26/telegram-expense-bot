@@ -1,3 +1,4 @@
+import type { CategoryKey } from '../config';
 import {
   claimEntry, claimEntryByContent, restoreLastWrite, takeLastWrite,
 } from '../db';
@@ -6,6 +7,7 @@ import { withExcel } from '../graph/excel';
 import { findRowIndex } from '../graph/find-row';
 import type { RowValues } from '../graph/sheet';
 import { deleteRow, readTableRows } from '../graph/workbook';
+import { recordChange } from '../ledger';
 import { serialYear } from '../parse/date';
 import { dropQueued, eventStatement, newestQueued } from '../queue';
 import { editButtons, editMessage, sendMessage } from '../telegram/api';
@@ -89,6 +91,9 @@ async function undo(env: Env, chatId: number): Promise<void> {
 
   // Gỡ nút dưới tin ✅ của khoản vừa xoá: còn nút thì bấm tiếp sẽ sửa nhầm khoản giống hệt.
   const entry = await claimEntryByContent(env.DB, chatId, last.tableName, last.valuesJson);
+  await recordChange(env.DB, entry?.id ?? null, {
+    from: { category: last.tableName.replace(/_\d+$/, '') as CategoryKey, values: expected },
+  }).catch((err) => console.error('chua cap nhat duoc bang khoan:', err));
   await eventStatement(env.DB, {
     entryId: entry?.id ?? null, chatId, action: 'undone',
     detail: { where: 'excel', table: last.tableName, values: expected },
