@@ -4,6 +4,7 @@ import { askAmount, resolveAmount } from './handlers/ambiguous';
 import { handleBackup } from './handlers/backup';
 import { handleDue, handlePaidButton } from './handlers/due';
 import { handleChart } from './handlers/chart';
+import { handleFund, handleRecheckButton } from './handlers/fund';
 import { handleEntryButton, handleNewAmount } from './handlers/edit';
 import { handleMonth, handleToday } from './handlers/query';
 import { handleReauth } from './handlers/reauth';
@@ -38,6 +39,11 @@ export async function handleUpdate(
     return;
   }
 
+  if (cb?.data?.startsWith('quy:') && cb.message) {
+    await handleRecheckButton(env, cb.id, cb.message.chat.id, cb.data);
+    return;
+  }
+
   if (cb?.data?.startsWith('e:') && cb.message) {
     await handleEntryButton(env, cb.id, cb.message.chat.id, cb.data, cb.message.message_id);
     return;
@@ -64,6 +70,8 @@ export async function handleUpdate(
   if (thang) { await handleMonth(env, chatId, thang[1] ?? ''); return; }
   const han = /^\/han(?:@\w+)?(?:\s+(.*))?$/is.exec(text);
   if (han) { await handleDue(env, chatId, han[1] ?? ''); return; }
+  const quy = /^\/quy(?:@\w+)?(?:\s+(.*))?$/is.exec(text);
+  if (quy) { await handleFund(env, chatId, quy[1] ?? ''); return; }
   const bieudo = /^\/bieudo(?:@\w+)?(?:\s+(.*))?$/is.exec(text);
   if (bieudo) { await handleChart(env, chatId, bieudo[1] ?? ''); return; }
   const nam = /^\/nam(?:@\w+)?(?:\s+(.*))?$/is.exec(text);

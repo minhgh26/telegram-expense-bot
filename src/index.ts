@@ -2,6 +2,7 @@ import { allowedChatIds, type Env } from './env';
 import { OAUTH_CALLBACK_PATH } from './graph/pkce';
 import { weeklyBackup } from './handlers/backup';
 import { remindDue } from './handlers/due';
+import { remindFund } from './handlers/fund';
 import { reportExcelChanges, syncBooks } from './handlers/sync';
 import { handleOAuthCallback } from './handlers/oauthCallback';
 import { CRON, drainQueue, EVERY_MINUTE, SOON } from './handlers/outbox';
@@ -81,6 +82,11 @@ export default {
       await remindDue(env);
     } catch (err) {
       console.error('remindDue', err);
+    }
+    try {
+      await remindFund(env);
+    } catch (err) {
+      console.error('remindFund', err);
     }
     await weeklyBackup(env, ctrl.scheduledTime);
     await registerMenu(env);
