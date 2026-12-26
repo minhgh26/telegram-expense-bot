@@ -47,6 +47,6 @@ export const isFreeTierUsedUp = (err: unknown): boolean =>
 export function failureReason(err: unknown): string {
   const message = err instanceof Error ? err.message : String(err);
   if (message === TIMED_OUT) return 'quá giờ';
-  const code = /\b([3-9]\d{3})\b/.exec(message)?.[1];
+  const code = /^(?:\w*error: )?(?:error code: )?([3-9]\d{3})\b/i.exec(message)?.[1];
   return code ? `lỗi ${code}` : 'lỗi lạ';
 }

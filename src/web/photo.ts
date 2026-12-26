@@ -139,7 +139,7 @@ export async function readPhoto(env: Env, image: unknown): Promise<PhotoResult> 
     return await askBoth(env, today, habits, image);
   } catch (err) {
     const errors: unknown[] = err instanceof AggregateError ? err.errors : [err];
-    if (errors.some(isFreeTierUsedUp)) return { error: 'Hết lượt AI miễn phí hôm nay, bạn nhập tay giúp.', status: 429 };
+    if (errors.some((e) => !(e instanceof SyntaxError) && isFreeTierUsedUp(e))) return { error: 'Hết lượt AI miễn phí hôm nay, bạn nhập tay giúp.', status: 429 };
     // Lỗi đọc JSON có thể trích câu trả lời, tức nội dung biên lai, nên chỉ ghi lý do chung.
     const reasons = errors.map((e) => (e instanceof SyntaxError ? 'sai dạng' : failureReason(e))).join(', ');
     console.error('AI doc anh that bai:', reasons);

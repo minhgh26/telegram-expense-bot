@@ -7,6 +7,7 @@ import type { Env } from '../src/env';
 import worker from '../src/index';
 import { CLIENT_JS, SW_JS } from '../src/web/client';
 import { HTML, MANIFEST } from '../src/web/page';
+import { failureReason } from '../src/ai/ask';
 import { readAmount } from '../src/web/photo';
 
 const CHAT = 111;
@@ -720,6 +721,11 @@ describe('đọc ảnh biên lai', () => {
       expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain('NGUYEN VAN A');
     });
   });
+
+  it.each([
+    ['3040: Capacity temporarily exceeded', 'lỗi 3040'], ['AiError: 5028: gone', 'lỗi 5028'],
+    ['InferenceUpstreamError: error code: 5007', 'lỗi 5007'], ['bad input: 9704 5678', 'lỗi lạ'],
+  ])('lý do của "%s" → %s', (message, reason) => expect(failureReason(new Error(message))).toBe(reason));
 
   it('quá 40 ảnh một ngày thì thôi hỏi AI, hôm sau đọc lại được', async () => {
     const { read, run } = await start();
