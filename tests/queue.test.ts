@@ -489,6 +489,19 @@ describe('lịch sử từng khoản trên trang web', () => {
     expect(t.filled()).toEqual([['phở', TODAY, 71_000]]);
   });
 
+  it('OneDrive báo lỗi dù dòng mới đã vào → trang bảo mở Excel xem, không chỉ nói chưa sửa được', async () => {
+    const t = setup();
+    await t.say('/food phở 50k');
+    await t.press('Đổi nhóm');
+    await t.press('Linh tinh', 101);
+    const w = await t.web();
+    const [e] = (await w.history()).entries;
+    t.state.add = 'ambiguous';
+    const r = await w.back(e.id, e.steps.at(-1).id);
+    expect(r.status).toBe(409);
+    expect(r.body.error).toContain('mở Excel xem khoản này đã đổi chưa');
+  });
+
   it('chưa đăng nhập, id bịa, bước không quay lại được → từ chối, Excel và nhật ký không đổi', async () => {
     const t = setup();
     await t.say('/food phở 50k');

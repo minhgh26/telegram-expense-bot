@@ -28,6 +28,8 @@ const GONE = 'Khoản này đã hoàn tác hoặc đang được sửa.';
 const BUSY = 'Bot đang ghi khoản khác vào Excel, bạn thử lại sau ít giây.';
 /** Chờ khoản đang ghi dở xong rồi mới sửa. Đủ cho một lượt ghi chậm nhất từng đo (24 giây). */
 export const EDIT_WAIT_MS = 25_000;
+/** Trang web tự bỏ sau 60 giây và Cloudflare có thể cắt lượt chạy khi mất kết nối: chờ ngắn thì còn đủ giờ sửa cho xong. */
+const WEB_WAIT_MS = 10_000;
 
 const entryOf = (r: EntryRecord) => JSON.parse(r.entryJson) as ExactEntry;
 const labelOf = (e: ExactEntry) => `${esc(e.description)} · ${formatVND(e.amount)}`;
@@ -63,8 +65,9 @@ async function changeEntry(
   env: Env, chatId: number, id: string,
   waiting: (r: EntryRecord, it: Queued) => Promise<string>,
   change: (excel: Env, r: EntryRecord, index: number, touching: () => void) => Promise<string>,
+  waitMs = EDIT_WAIT_MS,
 ): Promise<string> {
-  return await withExcel(env, EDIT_WAIT_MS, (excel) => changeLocked(excel, chatId, id, waiting, change)) ?? BUSY;
+  return await withExcel(env, waitMs, (excel) => changeLocked(excel, chatId, id, waiting, change)) ?? BUSY;
 }
 
 async function changeLocked(
@@ -111,7 +114,8 @@ async function changeLocked(
         : `⚠️ Chưa đọc được Excel nên chưa sửa khoản ${labelOf(entryOf(r))}. Bạn bấm lại sau ít `
           + 'phút. Vẫn lỗi thì gửi /reauth.',
     );
-    return 'Chưa sửa được.';
+    return touched
+      ? 'OneDrive báo lỗi giữa chừng. Bạn mở Excel xem khoản này đã đổi chưa rồi hãy bấm lại.' : 'Chưa sửa được.';
   }
 }
 
@@ -180,11 +184,11 @@ async function rewriteAmount(
   await quietly('báo đã sửa', sendMessage(env, chatId, told));
 }
 
-/** Chuyển khoản sang bảng của nhóm khác; số tiền có thể đổi cùng lúc. */
+/** Chuyển khoản sang bảng của nhóm khác; số tiền có thể đổi cùng lúc. `false` = chưa chắc đã xoá được dòng cũ. */
 async function moveToCategory(
   env: Env, r: EntryRecord, index: number, touching: () => void, to: Version,
   log: { action: EntryEvent['action']; detail: object }, told?: string,
-): Promise<void> {
+): Promise<boolean> {
   const { chatId } = r;
   const old = entryOf(r);
   const e: ExactEntry = { ...old, ...to };
@@ -226,6 +230,7 @@ async function moveToCategory(
   // Nút hiện lại sau khi dọn xong, cùng lý do với `performWrite`.
   await tidyTable(env, chatId, e.date.y, next.tableName);
   await quietly('gắn lại nút', attachEntryButtons(env, next));
+  return removed;
 }
 
 const changeAmount = (env: Env, chatId: number, id: string, amount: number) =>
@@ -290,11 +295,13 @@ export async function revertEntry(
   }, async (env, r, index, touching) => {
     const { old, log, told, done } = plan(r);
     if (done) return already(r);
+    let clean = true;
     if (old.category === to.category) await rewriteAmount(env, r, index, touching, to.amount, log, told);
-    else await moveToCategory(env, r, index, touching, to, log, told);
+    else clean = await moveToCategory(env, r, index, touching, to, log, told);
     ok = true;
-    return 'Đã quay lại bản này.';
-  });
+    return clean ? 'Đã quay lại bản này.'
+      : 'Đã quay lại bản này, nhưng chưa chắc đã xoá được dòng cũ. Bạn mở Excel, còn dòng cũ thì xoá tay giúp.';
+  }, WEB_WAIT_MS);
   return { ok, text };
 }
 
