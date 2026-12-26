@@ -14,7 +14,11 @@ Biên lai có tên, số tài khoản của người dùng và của người kh
   kèm tối đa 50 mô tả đã ghi (không có số tiền) làm mẫu.
 - **AI chỉ điền, không ghi.** Máy chủ kiểm lại từng ô AI trả về. Chữ trong ảnh có lừa được AI thì cũng chỉ
   ra một ô điền sai để người dùng thấy trước khi bấm Lưu.
-- **Tối đa 60 ảnh một ngày** cho mọi tài khoản, để không bao giờ dùng hết phần miễn phí. Gói Paid tính tiền
+- **Hai AI, cùng của Cloudflare.** Gemma được hỏi trước. Sau 6 giây chưa trả lời, hoặc lỗi, thì hỏi thêm Mistral
+  Small và lấy câu trả lời dùng được đến trước. Lần thử đầu trên điện thoại thật, yêu cầu mất 32 giây rồi báo lỗi,
+  khớp với việc Gemma không trả lời ảnh trong 30 giây; chưa rõ vì sao. Cả hai hỏng thì trang nêu lý do ngắn của
+  từng AI (quá giờ, mã lỗi, sai dạng) để lần sau tìm nguyên nhân mà không cần log.
+- **Tối đa 40 ảnh một ngày** cho mọi tài khoản, để không bao giờ dùng hết phần miễn phí. Gói Paid tính tiền
   khi vượt phần đó.
 - CSP cho phép đúng một policy Trusted Types tên `sw`, vì trình duyệt đòi có nó mới cho đăng ký service worker.
 
