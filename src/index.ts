@@ -3,7 +3,7 @@ import { OAUTH_CALLBACK_PATH } from './graph/pkce';
 import { weeklyBackup } from './handlers/backup';
 import { remindDue } from './handlers/due';
 import { handleOAuthCallback } from './handlers/oauthCallback';
-import { CRON, drainQueue, SOON } from './handlers/outbox';
+import { CRON, drainQueue, EVERY_MINUTE, SOON } from './handlers/outbox';
 import { handleUpdate, type TelegramUpdate } from './router';
 import { registerMenu } from './telegram/menu';
 import { handleWeb, isWebPath } from './web/server';
@@ -53,6 +53,11 @@ export default {
   },
 
   async scheduled(ctrl: ScheduledController, env: Env): Promise<void> {
+    // Lịch mỗi phút chỉ dành cho khoản mới. Mọi việc khác giữ nhịp 5 phút.
+    if (ctrl.cron === '* * * * *') {
+      await drainQueue(env, EVERY_MINUTE).catch((err) => console.error('drainQueue', err));
+      return;
+    }
     // Hàng đợi trước, để bản sao lưu chứa cả khoản vừa ghi lại được.
     try {
       await drainQueue(env, CRON);

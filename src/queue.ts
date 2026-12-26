@@ -92,11 +92,14 @@ const toQueued = (r: Row | null): Queued | null => (r ? {
   entry: decodeStoredEntry<QueuedEntry>(r.payload_json) as QueuedEntry,
 } : null);
 
+/** Chưa hỏng lần nào, kể cả vì hết quyền (lỗi đó không tăng `attempts`). */
+const FRESH = "attempts = 0 AND json_extract(payload_json, '$.told') IS NULL";
+
 /** Khoản kế tiếp sau `afterId`. `fresh` = chỉ khoản chưa hỏng lần nào; khoản đã hỏng để cron thử lại. */
 export async function nextQueued(db: D1Database, afterId: number, fresh: boolean): Promise<Queued | null> {
   return toQueued(await db.prepare(
-    `SELECT ${COLUMNS} FROM outbox WHERE id > ? AND attempts < ? ORDER BY id LIMIT 1`,
-  ).bind(afterId, fresh ? 1 : MAX_ATTEMPTS).first<Row>());
+    `SELECT ${COLUMNS} FROM outbox WHERE id > ? AND ${fresh ? FRESH : 'attempts < ?'} ORDER BY id LIMIT 1`,
+  ).bind(afterId, ...(fresh ? [] : [MAX_ATTEMPTS])).first<Row>());
 }
 
 /** Mọi khoản còn được thử ghi, của mọi tài khoản, cũ trước. */
@@ -108,8 +111,8 @@ export async function listQueued(db: D1Database): Promise<Queued[]> {
 }
 
 export async function countQueued(db: D1Database, fresh = false): Promise<number> {
-  const r = await db.prepare('SELECT COUNT(*) AS n FROM outbox WHERE attempts < ?')
-    .bind(fresh ? 1 : MAX_ATTEMPTS).first<{ n: number }>();
+  const r = await db.prepare(`SELECT COUNT(*) AS n FROM outbox WHERE ${fresh ? FRESH : 'attempts < ?'}`)
+    .bind(...(fresh ? [] : [MAX_ATTEMPTS])).first<{ n: number }>();
   return r?.n ?? 0;
 }
 

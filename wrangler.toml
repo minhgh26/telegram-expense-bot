@@ -11,9 +11,10 @@ database_id = "e579c622-fe7c-4407-95ef-d6d1d4641cd1"
 [ai]
 binding = "AI"
 
-# Hàng đợi ghi lại khi Graph lỗi — thử lại mỗi 5 phút (spec mục 9).
+# Mỗi phút: chuyển khoản mới sang Excel (src/index.ts nhận ra lịch này qua chuỗi "* * * * *").
+# Mỗi 5 phút: thử lại khoản đã hỏng, nhắc trả thẻ, sao lưu, đăng ký menu.
 [triggers]
-crons = ["*/5 * * * *"]
+crons = ["* * * * *", "*/5 * * * *"]
 
 # Không để bí mật ở đây. Nạp bằng: npx wrangler secret put <TÊN>
 #   MS_CLIENT_ID  DRIVE_ITEM_ID

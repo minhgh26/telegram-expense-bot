@@ -35,4 +35,5 @@ tiền, Đổi nhóm cũng phải giữ khoá, nên khoản không thể vào Ex
 
 - Dòng bị sửa hoặc xoá tay đúng lúc một khoản giống hệt đang được thử lại thì phép đếm có thể sai: khoản
   bị ghi trùng hoặc bị coi là đã ghi.
-- Khoản gõ dồn dập trên Telegram có thể phải đợi cron, tối đa khoảng 5 phút, mới vào Excel.
+- Khoản gõ dồn dập trên Telegram có thể phải đợi cron mỗi phút. Mỗi lượt cron ghi tối đa 4 khoản vì gói miễn
+  phí chỉ cho 50 lệnh gọi ra ngoài mỗi lượt; lượt sau ghi tiếp ngay. Khoản đã hỏng thì cron 5 phút thử lại.

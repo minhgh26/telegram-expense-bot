@@ -116,6 +116,10 @@ function setup() {
       vi.setSystemTime(Date.now() + 300_000);
       await worker.scheduled({ scheduledTime: Date.now() } as ScheduledController, env);
     },
+    minute: async () => {
+      vi.setSystemTime(Date.now() + 60_000);
+      await worker.scheduled({ cron: '* * * * *', scheduledTime: Date.now() } as ScheduledController, env);
+    },
     last: () => shown.get(messageId)!.text,
     filled: (t = 'food_8') => rowsOf(t).filter((r) => r[0] !== ''),
     waiting: () => sqlite.prepare('SELECT * FROM outbox').all().length as number,
@@ -160,6 +164,40 @@ describe('báo ngay, ghi Excel sau', () => {
     t.state.down = false;
     await t.cron();
     expect(t.filled().map((r) => r[0])).toEqual(['một', 'hai', 'ba']);
+  });
+});
+
+describe('lịch chạy mỗi phút', () => {
+  /** Lượt chạy nền bị Cloudflare cắt trước khi kịp ghi. */
+  const cut = { waitUntil: () => {} } as unknown as ExecutionContext;
+  const typed = async (n: number) => {
+    const t = setup();
+    const lock = () => t.sqlite.exec("INSERT OR REPLACE INTO excel_lock VALUES (1, 'lượt trước', 9e15)");
+    await t.say('/undo');
+    lock();
+    for (let i = 1; i <= n; i++) await t.say(`/food món${i} 50k`, cut);
+    t.sqlite.exec('DELETE FROM excel_lock');
+    return t;
+  };
+
+  it('6 khoản còn chờ → hai lượt là vào hết, đúng thứ tự', async () => {
+    const t = await typed(6);
+    expect(t.filled()).toHaveLength(0);
+    await t.minute();
+    expect(t.filled()).toHaveLength(4);
+    await t.minute();
+    expect(t.filled().map((r) => r[0])).toEqual([1, 2, 3, 4, 5, 6].map((i) => `món${i}`));
+  });
+
+  it('OneDrive hỏng → lượt mỗi phút không đốt lần thử, và không nhắc thẻ hay đăng ký menu', async () => {
+    const t = await typed(1);
+    t.state.down = true;
+    for (let i = 0; i < 5; i++) await t.minute();
+    expect(t.sqlite.prepare('SELECT attempts FROM outbox').get()).toMatchObject({ attempts: 1 });
+    expect(t.order).not.toContain('setMyCommands');
+    t.state.down = false;
+    await t.cron();
+    expect(t.filled()).toHaveLength(1);
   });
 });
 

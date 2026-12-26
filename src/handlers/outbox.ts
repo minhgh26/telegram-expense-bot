@@ -8,7 +8,7 @@ export interface DrainOptions {
   waitMs: number;
   /** Không bắt đầu khoản mới sau chừng này kể từ lúc gọi. */
   startWithinMs: number;
-  /** Chỉ khoản chưa hỏng lần nào. Khoản đã hỏng chỉ cron thử lại, để 20 lần thử trải ra đủ lâu. */
+  /** Chỉ khoản chưa hỏng lần nào. Khoản đã hỏng chỉ cron 5 phút thử lại, để 20 lần thử trải ra đủ lâu. */
   fresh: boolean;
 }
 
@@ -20,6 +20,8 @@ export interface DrainOptions {
 export const SOON: DrainOptions = { waitMs: 12_000, startWithinMs: 14_000, fresh: true };
 /** Trang web giữ kết nối chờ nên không bị cắt sau 30 giây, nhưng nó tự bỏ sau 60 giây. */
 export const WHILE_CONNECTED: DrainOptions = { waitMs: 20_000, startWithinMs: 30_000, fresh: true };
+/** Lượt phút trước chưa xong thì chờ để ghi tiếp ngay sau nó. */
+export const EVERY_MINUTE: DrainOptions = { waitMs: 55_000, startWithinMs: Infinity, fresh: true };
 export const CRON: DrainOptions = { waitMs: 60_000, startWithinMs: Infinity, fresh: false };
 
 /**
