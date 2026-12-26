@@ -10,6 +10,8 @@ Biên lai có tên, số tài khoản của người dùng và của người kh
   phiên hết hạn thì đăng nhập xong vẫn còn ảnh, và ảnh không nằm trong Cache hay ổ đĩa.
 - **Trang vẽ lại ảnh trước khi gửi:** cạnh dài tối đa 1600px, mất luôn vị trí chụp và thông tin máy trong file.
 - **Không lưu, không ghi log** ảnh và câu trả lời của AI. D1 chỉ đếm số ảnh trong ngày.
+- **AI luôn chọn sẵn một nhóm.** Mô tả từng ghi rồi thì lấy nhóm hay dùng nhất của nó; chưa từng thì AI đoán,
+  kèm tối đa 50 mô tả đã ghi (không có số tiền) làm mẫu.
 - **AI chỉ điền, không ghi.** Máy chủ kiểm lại từng ô AI trả về. Chữ trong ảnh có lừa được AI thì cũng chỉ
   ra một ô điền sai để người dùng thấy trước khi bấm Lưu.
 - **Tối đa 60 ảnh một ngày** cho mọi tài khoản, để không bao giờ dùng hết phần miễn phí. Gói Paid tính tiền

@@ -570,7 +570,7 @@ function fillFromPhoto(r, before) {
   }
   if (same('date')) { if (r.date) pickDate(r.date); else unsure.push('ngày'); }
   animatePicks();
-  photoNote(unsure.length ? 'Chưa rõ ' + unsure.join(', ') + '. Bạn xem lại giúp.' : 'Đã điền. Xem lại rồi bấm Lưu.', '');
+  photoNote(unsure.length ? 'Chưa rõ ' + unsure.join(', ') + '. Bạn xem lại giúp.' : 'Đã điền, nhóm do AI chọn. Xem lại rồi bấm Lưu.', '');
 }
 
 function dropPhoto() {

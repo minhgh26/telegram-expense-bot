@@ -109,6 +109,40 @@ type Quick = Omit<Frequent, 'id'>;
 const quickKey = (f: Quick) => JSON.stringify([f.category, f.source, f.description.toLowerCase(), f.amount]);
 const quickId = async (key: string) => (await sha256Base64Url(key)).slice(0, 16);
 
+interface LoggedRow { table_name: string; description: string | null; amount: number | null; n: number }
+
+/** Một dòng nhật ký ghi → khoản, `null` nếu dòng không đủ hoặc là của thứ khác. */
+function loggedEntry(r: LoggedRow): Quick | null {
+  // "food_12" → "food": cùng một khoản ở các tháng khác nhau thì gộp lại.
+  const category = r.table_name.replace(/_\d+$/, '');
+  const m = /^(?:\[(\w+)\]\s*)?(.*)$/s.exec(r.description ?? '')!;
+  const token = m[1]?.toLowerCase();
+  const source = token && isDeferredSource(token) ? token : null;
+  const description = m[2]!.trim();
+  if (!isCategory(category) || !description || !r.amount || (token && !source)) return null;
+  return { category, description, amount: r.amount, source };
+}
+
+const HABIT_DAYS = 365;
+
+/** Mỗi mô tả từng ghi trong một năm → nhóm hay dùng nhất cho nó. Mô tả ghi nhiều lần nhất đứng trước. */
+export async function categoryHabits(db: D1Database): Promise<Map<string, CategoryKey>> {
+  const { results } = await db.prepare(
+    `SELECT table_name, description, MAX(amount) AS amount, COUNT(*) AS n FROM write_log
+      WHERE created_at > ? GROUP BY table_name, description ORDER BY n DESC LIMIT 500`,
+  ).bind(Date.now() - HABIT_DAYS * 86_400_000).all<LoggedRow>();
+  const counts = new Map<string, Map<CategoryKey, number>>();
+  for (const r of results) {
+    const f = loggedEntry(r);
+    if (!f) continue;
+    const key = f.description.toLowerCase();
+    const byCategory = counts.get(key) ?? new Map<CategoryKey, number>();
+    byCategory.set(f.category, (byCategory.get(f.category) ?? 0) + r.n);
+    counts.set(key, byCategory);
+  }
+  return new Map([...counts].map(([key, c]) => [key, [...c].sort((a, b) => b[1] - a[1])[0]![0]]));
+}
+
 /** Thêm một khoản vào hàng ghi nhanh. Khoản từng bị xoá thì hiện lại. */
 export async function addQuick(
   db: D1Database, chatId: number, { category, source, description, amount }: ExactEntry,
@@ -152,18 +186,12 @@ export async function frequentEntries(db: D1Database, chatId: number): Promise<F
     `SELECT table_name, description, amount, COUNT(*) AS n FROM write_log
       WHERE created_at > ? GROUP BY table_name, description, amount ORDER BY n DESC LIMIT 300`,
   ).bind(Date.now() - FREQUENT_DAYS * 86_400_000)
-    .all<{ table_name: string; description: string | null; amount: number | null; n: number }>();
+    .all<LoggedRow>();
 
   const merged = new Map<string, Quick & { n: number }>();
   for (const r of results) {
-    // "food_12" → "food": cùng một khoản ở các tháng khác nhau thì gộp lại.
-    const category = r.table_name.replace(/_\d+$/, '');
-    const m = /^(?:\[(\w+)\]\s*)?(.*)$/s.exec(r.description ?? '')!;
-    const token = m[1]?.toLowerCase();
-    const source = token && isDeferredSource(token) ? token : null;
-    const description = m[2]!.trim();
-    if (!isCategory(category) || !description || !r.amount || (token && !source)) continue;
-    const f = { category, description, amount: r.amount, source };
+    const f = loggedEntry(r);
+    if (!f) continue;
     const key = quickKey(f);
     const seen = merged.get(key);
     if (seen) seen.n += r.n;

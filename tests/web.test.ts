@@ -642,6 +642,17 @@ describe('đọc ảnh biên lai', () => {
     expect((await (await start({ ...GOOD, category: 'income', source: 'zlp' })).read()).body.source).toBeNull();
   });
 
+  it('nhóm: mô tả từng ghi thì theo nhóm hay dùng nhất, chưa từng thì theo AI; AI được xem các khoản đã ghi, không có số tiền', async () => {
+    const { sqlite, read, run } = await start({ ...GOOD, description: 'NV' });
+    const log = sqlite.prepare('INSERT INTO write_log (created_at, table_name, row_index, description, amount) VALUES (?, ?, 0, ?, ?)');
+    for (const [table, d] of [['force_8', 'nv'], ['force_7', '[zlp] nv'], ['other_8', 'nv'], ['transport_8', 'gửi xe']]) log.run(NOW, table, d, 7_654_321);
+    expect((await read()).body).toMatchObject({ description: 'NV', category: 'force' });
+    const asked = JSON.stringify(run.mock.calls[0]![1]);
+    expect(asked).toContain('gửi xe');
+    expect(asked).not.toContain('7654321');
+    expect((await (await start(GOOD)).read()).body.category).toBe('eat_out');
+  });
+
   it('AI viết thêm lời quanh JSON thì vẫn đọc được', async () => {
     expect((await (await start(`Đây:\n\`\`\`json\n${JSON.stringify(GOOD)}\n\`\`\``)).read()).body.amount).toBe(85_000);
   });
