@@ -134,3 +134,20 @@ export async function readRange(
   )) as { address: string; values: unknown[][] };
   return { address: r.address, values: r.values ?? [] };
 }
+
+/**
+ * Đọc sheet mà không mở phiên ghi: phiên ghi có thể làm OneDrive coi file là vừa bị sửa. Vẫn có
+ * giới hạn thời gian như mọi lệnh chạy lúc giữ khoá Excel.
+ */
+export const readSheetOnly = (env: Env, year: number, sheet: string): Promise<SheetData> =>
+  readSheet({ ...env, EXCEL_SESSIONS: new Map([[item(env, year), null]]) }, year, sheet);
+
+/** Dấu của nội dung file: file đổi thì dấu đổi. Rẻ hơn nhiều so với đọc một sheet. */
+export async function readContentTag(env: Env, year: number): Promise<string> {
+  const r = (await graphFetch(
+    env, `/me/drive/items/${itemId(env, year)}?$select=cTag,lastModifiedDateTime`,
+  )) as { cTag?: string; lastModifiedDateTime?: string };
+  const tag = r.cTag ?? r.lastModifiedDateTime;
+  if (!tag) throw new Error('Graph không trả về dấu nội dung của file');
+  return tag;
+}

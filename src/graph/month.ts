@@ -1,8 +1,10 @@
 import {
   CATEGORIES, DEFERRED_SOURCES, type DeferredSource, isDeferredSource,
 } from '../config';
-import { type RowValues, SPEND_BLOCKS, type SheetData, cellAt, colOffset, num, text } from './sheet';
-import { readSummary, resolveSpendNames } from './summary';
+import {
+  ROW_WIDTH, type RowValues, SPEND_BLOCKS, type SheetData, cellAt, colOffset, num, text,
+} from './sheet';
+import { SPEND_LABELS, readSummary, resolveNames, resolveSpendNames } from './summary';
 
 /** Chi theo nhóm và tổng chi — hai vế của một phép so sánh. */
 export interface Spending {
@@ -27,51 +29,104 @@ const add = <K>(map: Map<K, number>, key: K, amount: number) =>
 
 export interface SpendRow { category: string | null; description: string; date: number | null; amount: number }
 
+/** Khối I:K: thu nhập, đầu tư, tiết kiệm. */
+const OTHER_BLOCKS = [8] as const;
+const OTHER_LABELS = Object.values(CATEGORIES).filter((c) => !c.spend).map((c) => c.label as string);
+
+/** Mô tả toàn chữ số ("100") được Excel lưu thành số. */
+const cellText = (v: unknown): string => (v === null || v === undefined ? '' : String(v).trim());
+
+type LocatedRow = SpendRow & { at: number; col: number };
+
 /**
- * Mọi khoản chi trên sheet, kèm nhóm. Các bảng nhóm xếp chồng nhau trong một khối cột: tên
- * nhóm là ô chữ đứng ngay trên dòng tiêu đề cột ("Mô tả", "Ngày", "số tiền").
+ * Mọi khoản trong các khối cột `blocks`, kèm nhóm và chỗ của nó trong `sheet.values`. Các bảng nhóm
+ * xếp chồng nhau trong một khối cột: tên nhóm là ô chữ đứng ngay trên dòng tiêu đề cột ("Mô tả",
+ * "Ngày", "số tiền").
  */
-export function spendRows(sheet: SheetData): SpendRow[] {
+function locateRows(
+  sheet: SheetData, blocks: readonly number[], resolve: (titles: string[]) => string[],
+): LocatedRow[] {
   const off = colOffset(sheet.address);
-  const rows: SpendRow[] = [];
+  const rows: LocatedRow[] = [];
   const titles: string[] = [];
-  for (const c of SPEND_BLOCKS) {
+  for (const c of blocks) {
     let lastText = '';
     let category: string | null = null;
-    for (const row of sheet.values) {
-      const description = text(cellAt(row, c, off));
+    sheet.values.forEach((row, at) => {
       const dateCell = cellAt(row, c + 1, off);
       const amountCell = cellAt(row, c + 2, off);
       const amount = num(amountCell);
       if (amount === null) {
+        const first = text(cellAt(row, c, off));
         if (text(dateCell) && text(amountCell)) {
           category = lastText;
           titles.push(lastText);
-        } else if (description) {
-          lastText = description;
+        } else if (first) {
+          lastText = first;
         }
-        continue;
+        return;
       }
+      const description = cellText(cellAt(row, c, off));
       // Dòng tổng của bảng nhóm không phải một khoản.
-      if (TABLE_TOTAL.test(description)) continue;
-      rows.push({ category, description, date: num(dateCell), amount });
-    }
+      if (TABLE_TOTAL.test(description)) return;
+      rows.push({ category, description, date: num(dateCell), amount, at, col: c - off });
+    });
   }
-  const names = resolveSpendNames(titles);
+  const names = resolve(titles);
   const nameOf = new Map(titles.map((t, i) => [t, names[i]!]));
   return rows.map((r) => ({
     ...r, category: r.category === null ? null : nameOf.get(r.category)!,
   }));
 }
 
+const locateSpend = (sheet: SheetData) => locateRows(sheet, SPEND_BLOCKS, resolveSpendNames);
+const locateOthers = (sheet: SheetData) =>
+  locateRows(sheet, OTHER_BLOCKS, (titles) => resolveNames(titles, OTHER_LABELS));
+
+/** Mọi khoản chi trên sheet, kèm nhóm. */
+export const spendRows = (sheet: SheetData): SpendRow[] =>
+  locateSpend(sheet)
+    .map(({ category, description, date, amount }) => ({ category, description, date, amount }));
+
+/** Một dòng của sổ, thuộc bất kỳ nhóm nào. */
+export interface BookRow {
+  /** Khoá trong CATEGORIES; tên trên sheet nếu không nhận ra nhóm. */
+  category: string;
+  /** Đúng như ô Excel, gồm cả tiền tố nguồn. */
+  description: string;
+  serial: number | null;
+  amount: number;
+}
+
+/** Mọi dòng của cả 9 nhóm. Dòng chưa có gì ngoài số 0 thì bỏ qua. */
+export function bookRows(sheet: SheetData): BookRow[] {
+  const keyOf = new Map(Object.entries(CATEGORIES).map(([key, c]) => [c.label as string, key]));
+  return [...locateSpend(sheet), ...locateOthers(sheet)].filter((r) => r.description || r.amount !== 0).map((r) => ({
+    category: keyOf.get(r.category ?? '') ?? r.category ?? '',
+    description: r.description, serial: r.date, amount: r.amount,
+  }));
+}
+
+/** Bỏ một khoản khỏi bản sheet đã đọc: xoá trắng ba ô. Ưu tiên đúng nhóm. Sửa thẳng vào `sheet`. */
+export function removeRow(
+  sheet: SheetData, label: string, [description, serial, amount]: RowValues, spend: boolean,
+): void {
+  const same = (spend ? locateSpend(sheet) : locateOthers(sheet)).filter((r) =>
+    r.description === description.trim() && r.date === serial && r.amount === amount);
+  const row = same.find((r) => r.category === label) ?? same[0];
+  if (row) sheet.values[row.at]!.splice(row.col, 3, '', '', '');
+}
+
 /**
  * Thêm một khoản chưa có trong file vào bảng nhóm `label` của bản sheet đã đọc. Sửa thẳng vào `sheet`.
- * Chỉ đẩy ba ô của khối đó xuống, các khối bên cạnh đứng yên. Không thấy bảng nhóm thì thêm một bảng ở cuối.
+ * Chỉ đẩy ba ô của khối đó xuống, các khối bên cạnh đứng yên. Không thấy bảng nhóm thì thêm một bảng ở
+ * cuối, trong khối chi hoặc khối thu nhập/đầu tư/tiết kiệm tuỳ `spend`.
  */
-export function addSpendRow(sheet: SheetData, label: string, values: RowValues): void {
+export function addRow(sheet: SheetData, label: string, values: RowValues, spend: boolean): void {
   const off = colOffset(sheet.address);
+  const blocks: readonly number[] = spend ? SPEND_BLOCKS : OTHER_BLOCKS;
   const heads: { col: number; at: number; title: string }[] = [];
-  for (const c of SPEND_BLOCKS) {
+  for (const c of blocks) {
     let lastText = '';
     sheet.values.forEach((row, at) => {
       if (num(cellAt(row, c + 2, off)) !== null) return;
@@ -81,12 +136,13 @@ export function addSpendRow(sheet: SheetData, label: string, values: RowValues):
       } else if (first) lastText = first;
     });
   }
-  const width = Math.max(0, ...sheet.values.map((r) => r.length));
-  const blank = () => Array<unknown>(width).fill('');
-  const names = resolveSpendNames(heads.map((h) => h.title));
+  const names = resolveNames(heads.map((h) => h.title), spend ? SPEND_LABELS : OTHER_LABELS);
   let head = heads[names.indexOf(label)];
+  const width = Math.max((head?.col ?? blocks[0]! - off) + ROW_WIDTH, ...sheet.values.map((r) => r.length));
+  const blank = () => Array<unknown>(width).fill('');
+  for (const row of sheet.values) while (row.length < width) row.push('');
   if (!head) {
-    head = { col: SPEND_BLOCKS[0] - off, at: sheet.values.length + 1, title: label };
+    head = { col: blocks[0]! - off, at: sheet.values.length + 1, title: label };
     sheet.values.push(blank(), blank());
     sheet.values[head.at - 1]!.splice(head.col, 1, label);
     sheet.values[head.at]!.splice(head.col, 3, 'Mô tả', 'Ngày', 'số tiền');

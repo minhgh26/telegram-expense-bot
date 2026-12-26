@@ -29,14 +29,16 @@ export type EntryAction =
   | 'received' | 'writing' | 'written' | 'failed' | 'gave_up'
   | 'amount' | 'category' | 'undone' | 'edit_failed'
   /** Từ trang web: quay lại bản trước, và lấy lại khoản đã hoàn tác. */
-  | 'reverted' | 'restored';
+  | 'reverted' | 'restored'
+  /** Người dùng sửa tay trong Excel, bot nhận ra khi so với D1; rồi mốc đã báo người dùng tới đâu. */
+  | 'excel_added' | 'excel_edited' | 'excel_removed' | 'excel_reported';
 
 export interface EntryEvent { entryId: string | null; chatId: number; action: EntryAction; detail?: unknown }
 
 /** Quá số lần này thì bot báo người dùng một lần rồi thôi thử. */
 export const MAX_ATTEMPTS = 20;
 
-/** Cùng câu lệnh với migrations/0011_entry_event.sql và 0012_entry_event_index.sql. */
+/** Cùng câu lệnh với migrations/0011_entry_event.sql, 0012_entry_event_index.sql và 0013_expense.sql. */
 const TABLES = [
   `CREATE TABLE IF NOT EXISTS entry_event (
      id INTEGER PRIMARY KEY AUTOINCREMENT, entry_id TEXT, chat_id INTEGER NOT NULL,
@@ -44,6 +46,8 @@ const TABLES = [
   `CREATE TABLE IF NOT EXISTS excel_lock (
      id INTEGER PRIMARY KEY CHECK (id = 1), owner TEXT NOT NULL, expires INTEGER NOT NULL)`,
   'CREATE INDEX IF NOT EXISTS entry_event_by_entry ON entry_event (entry_id)',
+  // Mỗi phút tìm chỗ sửa tay chưa báo: không có chỉ mục thì lần nào cũng quét cả nhật ký.
+  'CREATE INDEX IF NOT EXISTS entry_event_action ON entry_event (action, id)',
 ];
 const ready = new WeakSet<D1Database>();
 
@@ -170,8 +174,10 @@ export interface WrittenRow {
   twins: Queued[];
 }
 
-/** Dòng đã vào Excel: đánh dấu, lưu cho /undo, ghi nhật ký — tất cả hoặc không gì cả. */
-export async function markWritten(db: D1Database, it: Queued, r: WrittenRow): Promise<void> {
+/** Dòng đã vào Excel: đánh dấu, lưu cho /undo, ghi nhật ký, cùng `extra` — tất cả hoặc không gì cả. */
+export async function markWritten(
+  db: D1Database, it: Queued, r: WrittenRow, extra: D1PreparedStatement[] = [],
+): Promise<void> {
   const [description, serial, amount] = r.values;
   const index = r.index ?? -1;
   await db.batch([
@@ -192,5 +198,6 @@ export async function markWritten(db: D1Database, it: Queued, r: WrittenRow): Pr
        VALUES (?, ?, ?, ?, ?, ?)`,
     ).bind(r.table, index, description, amount, serial, Date.now()),
     ...r.twins.map((t) => payload(db, { ...t, entry: { ...t.entry, before: t.entry.before! + 1 } })),
+    ...extra,
   ]);
 }

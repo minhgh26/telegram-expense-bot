@@ -239,6 +239,7 @@ thì gõ đầy đủ (`VPBank`) hoặc viết khác đi. Mã viết tắt tên 
                                     └──▶  🗄️ Cloudflare D1
                                           refresh token · con trỏ undo
                                           hàng đợi ghi · nhật ký thao tác
+                                          bản chép của Excel, cho các lệnh xem
 ```
 
 Không có bộ phận nào chạy trên máy cá nhân. Excel được ghi bởi chính engine của
@@ -256,6 +257,10 @@ bị ghi lại. `/undo` tìm khoản theo nội dung nên vẫn xoá đúng kho�
 **Lưu trước, ghi Excel sau.** Bot lưu khoản vào D1 rồi trả lời ngay `📝 Đã lưu`, sau đó mới chuyển
 sang Excel; xong thì chính tin đó đổi thành `✅` kèm tổng. Khoản chưa vào Excel vẫn được tính trong các
 lệnh xem và vẫn hoàn tác, sửa được. Mọi thao tác ghi nằm trong bảng `entry_event`. Xem `docs/adr/0005`.
+
+**Xem số từ D1, không chờ OneDrive.** Bot giữ một bản chép của các sheet tháng trong D1; `/today`, `/thang`,
+`/nam`, `/han`, `/bieudo` và trang web đọc từ đó. Khoản bot ghi thì thấy ngay. Chỗ bạn sửa tay trong Excel thì
+thấy sau khoảng 3 phút, và bot gửi một tin kê dòng nào thêm, sửa, mất sau khi file yên 10 phút. Xem `docs/adr/0006`.
 
 **Chuyển một khoản sang Excel:** đọc tổng, thêm dòng, vá định dạng ô ngày, trong một phiên Excel chung.
 Bước vá định dạng là cần thiết — `rows/add` không kế thừa định dạng cột Ngày, không vá

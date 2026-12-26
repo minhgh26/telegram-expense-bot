@@ -106,11 +106,20 @@ _Tránh_: outbox, queue; "hàng đợi ghi lại" — tên từ thời chỉ kho
 
 **Nhật ký thao tác**:
 Danh sách chỉ thêm, ghi lại từng việc bot làm với một khoản: nhận, bắt đầu ghi, đã vào Excel, lỗi,
-sửa tiền, đổi nhóm, hoàn tác, quay lại bản trước, lấy lại. Để tra cứu, không dùng để dựng lại sổ. Việc sửa tay trong Excel không có ở đây.
+sửa tiền, đổi nhóm, hoàn tác, quay lại bản trước, lấy lại, và các chỗ **sửa tay** bot nhận ra. Để tra cứu, không dùng để dựng lại sổ.
 
 **Bản** (của khoản):
 Số tiền và nhóm của khoản sau một lần ghi hay sửa. Trang web cho **quay lại** một bản trước, và **lấy lại** khoản đã
 hoàn tác. Quay lại cũng là một thao tác mới trong nhật ký, không xoá bước nào.
+
+**Bản chép**:
+Bản sao trong D1 của các sheet tháng, để các lệnh xem và trang web khỏi chờ OneDrive. Excel vẫn là sổ chính;
+lệch nhau thì bản chép sửa theo Excel. Bản chép không đối chiếu được với file quá 15 phút thì bot đọc thẳng Excel.
+_Tránh_: "sao lưu" — sao lưu là chép nguyên file thành file mới trên OneDrive.
+
+**Sửa tay**:
+Dòng trong Excel được thêm, sửa hay xoá mà không qua bot. Bot nhận ra khi so Excel với bản chép, ghi vào nhật ký
+thao tác và báo một tin sau khi file yên 10 phút. Đổi thứ tự dòng không phải sửa tay.
 
 **Dọn bảng**:
 Việc bot làm trên bảng vừa nhận khoản, sau khi đã gửi tin xác nhận: sắp các khoản theo

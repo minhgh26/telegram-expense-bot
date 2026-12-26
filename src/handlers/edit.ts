@@ -12,6 +12,7 @@ import { computeTotals } from '../graph/totals';
 import {
   appendRow, deleteRow, fixDateFormat, readSheet, readTableRows, updateAmount,
 } from '../graph/workbook';
+import { recordChange } from '../ledger';
 import { parseAmount } from '../parse/amount';
 import type { Version } from '../history';
 import { type EntryEvent, type Queued, changeQueued, dropQueued, eventStatement, findQueued } from '../queue';
@@ -33,6 +34,9 @@ const WEB_WAIT_MS = 10_000;
 
 const entryOf = (r: EntryRecord) => JSON.parse(r.entryJson) as ExactEntry;
 const labelOf = (e: ExactEntry) => `${esc(e.description)} · ${formatVND(e.amount)}`;
+
+/** Dòng Excel của khoản, để cập nhật bảng khoản trong D1. */
+const rowOf = (e: ExactEntry) => ({ category: e.category, values: buildRow(e) });
 
 /** Bản ghi của cùng khoản đó sau khi sửa. */
 const after = (r: EntryRecord, e: ExactEntry) => recordOf(r.id, r.chatId, r.messageId, e);
@@ -145,6 +149,7 @@ const undoEntry = (env: Env, chatId: number, id: string) =>
     const e = entryOf(r);
     touching();
     await deleteRow(env, e.date.y, r.tableName, index);
+    await quietly('cập nhật bảng khoản', recordChange(env.DB, r.id, { from: rowOf(e) }));
     await quietly('cập nhật /undo', moveLastWrite(env.DB, chatId, r, null));
     await quietly('ghi nhật ký', eventStatement(env.DB, {
       entryId: r.id, chatId, action: 'undone', detail: { where: 'excel', table: r.tableName },
@@ -176,6 +181,7 @@ async function rewriteAmount(
 
   touching();
   await updateAmount(env, e.date.y, r.tableName, index, amount);
+  await quietly('cập nhật bảng khoản', recordChange(env.DB, r.id, { from: rowOf(old), to: rowOf(e) }));
   await quietly('lưu khoản đã sửa', putEntry(env.DB, next, { entryId: r.id, chatId, ...log }));
   await quietly('cập nhật /undo', moveLastWrite(env.DB, chatId, r, next));
   await quietly('sửa tin ✅', editMessage(
@@ -213,6 +219,7 @@ async function moveToCategory(
     console.error('chua xoa duoc dong cu:', r.tableName, err);
   }
 
+  await quietly('cập nhật bảng khoản', recordChange(env.DB, r.id, { from: rowOf(old), to: rowOf(e) }));
   await quietly('ghi nhật ký', eventStatement(env.DB, {
     entryId: r.id, chatId, action: log.action, detail: { ...log.detail, oldRowRemoved: removed },
   }).run());
