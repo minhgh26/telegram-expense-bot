@@ -71,6 +71,15 @@ export async function appendBlankRow(env: Env, year: number, table: string): Pro
   await addRow(env, year, table, Array<null>(ROW_WIDTH).fill(null));
 }
 
+/** Thay cả ba ô của một dòng; định dạng ô giữ nguyên. */
+export async function updateRow(
+  env: Env, year: number, table: string, index: number, values: RowValues,
+): Promise<void> {
+  await graphFetch(env, `${tbl(env, year, table)}/rows/itemAt(index=${index})/range`, {
+    method: 'PATCH', body: JSON.stringify({ values: [values] }),
+  });
+}
+
 /** Thay số tiền của một dòng. `null` ở hai ô kia: Graph giữ nguyên mô tả và ngày. */
 export async function updateAmount(
   env: Env, year: number, table: string, index: number, amount: number,

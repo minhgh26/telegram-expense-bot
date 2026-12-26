@@ -399,7 +399,7 @@ describe('lịch sử từng khoản trên trang web', () => {
 
     const w = await t.web();
     const [e] = (await w.history()).entries;
-    expect(e).toMatchObject({ description: 'phở', source: 'hsbc', status: 'excel', now: { amount: 70_000, category: 'other' } });
+    expect(e).toMatchObject({ status: 'excel', now: { description: 'phở', source: 'hsbc', amount: 70_000, category: 'other' } });
     expect(e).not.toHaveProperty('chatId');
     expect(brief(e)).toEqual([
       ['category', 70_000, false], ['amount', 70_000, true], ['written', null, false], ['received', 50_000, true],
@@ -410,9 +410,9 @@ describe('lịch sử từng khoản trên trang web', () => {
     expect(t.filled('food_8')).toEqual([['[hsbc] phở', TODAY, 50_000]]);
     expect(t.filled('other_8')).toEqual([]);
     expect(t.shown.get(101)!.text).toMatch(/✅ phở[\s\S]*50\.000đ[\s\S]*Tổng chi T8\s+50\.000đ/);
-    expect([...t.shown.values()].at(-1)!.text).toBe('⏪ phở quay lại bản trước: 70.000đ · Linh tinh → 50.000đ · Ăn uống sinh hoạt');
+    expect([...t.shown.values()].at(-1)!.text).toBe('⏪ phở quay lại bản trước: 70.000đ → 50.000đ, Linh tinh → Ăn uống sinh hoạt');
     const [now] = (await w.history()).entries;
-    expect(now.now).toEqual({ amount: 50_000, category: 'food' });
+    expect(now.now).toMatchObject({ amount: 50_000, category: 'food' });
     expect(brief(now)[0]).toEqual(['reverted', 50_000, false]);
     // Nút dưới tin ✅ và /undo vẫn trỏ đúng khoản.
     await t.say('/undo');
@@ -528,7 +528,7 @@ describe('lịch sử từng khoản trên trang web', () => {
     t.state.down = true;
     await t.say('/food phở 50k');
     await t.cron();
-    t.sqlite.exec("INSERT INTO entry_event (entry_id, chat_id, action, detail, created_at) SELECT entry_id, 111, 'excel_edited', '{}', 1 FROM entry_event LIMIT 1");
+    t.sqlite.exec("INSERT INTO entry_event (entry_id, chat_id, action, detail, created_at) SELECT entry_id, 111, 'loai_moi', '{}', 1 FROM entry_event LIMIT 1");
     const w = await t.web();
     const page = await w.history();
     expect(page.entries[0].steps.map((s: any) => [s.action, s.times])).toEqual([['failed', 2], ['received', undefined]]);
@@ -544,7 +544,7 @@ describe('lịch sử từng khoản trên trang web', () => {
     const second = await w.history(`?before=${first.next}`);
     expect(first.entries).toHaveLength(8);
     expect(second.next).toBeNull();
-    expect([...first.entries, ...second.entries].map((e: any) => e.description))
+    expect([...first.entries, ...second.entries].map((e: any) => e.now.description))
       .toEqual(Array.from({ length: 11 }, (_, i) => `món${10 - i}`));
   });
 });

@@ -152,18 +152,26 @@ export async function claimEntry(
   ).bind(id, chatId).first<{ payload_json: string }>());
 }
 
+const BY_CONTENT = `SELECT id FROM pending_amount
+        WHERE id LIKE '${ENTRY_PREFIX}%' AND chat_id = ?
+          AND json_extract(payload_json, '$.tableName') = ?
+          AND json_extract(payload_json, '$.valuesJson') = ?
+        ORDER BY created_at DESC, rowid DESC LIMIT 1`;
+
+/** Mã của khoản mà `claimEntryByContent` sẽ lấy. */
+export async function entryIdByContent(
+  db: D1Database, chatId: number, table: string, valuesJson: string,
+): Promise<string | null> {
+  const r = await db.prepare(BY_CONTENT).bind(chatId, table, valuesJson).first<{ id: string }>();
+  return r?.id ?? null;
+}
+
 /** Lấy khoản mới nhất có đúng nội dung này — cho /undo, vốn chỉ biết nội dung dòng. */
 export async function claimEntryByContent(
   db: D1Database, chatId: number, table: string, valuesJson: string,
 ): Promise<EntryRecord | null> {
   return toRecord(await db.prepare(
-    `DELETE FROM pending_amount WHERE id = (
-       SELECT id FROM pending_amount
-        WHERE id LIKE '${ENTRY_PREFIX}%' AND chat_id = ?
-          AND json_extract(payload_json, '$.tableName') = ?
-          AND json_extract(payload_json, '$.valuesJson') = ?
-        ORDER BY created_at DESC, rowid DESC LIMIT 1)
-     RETURNING payload_json`,
+    `DELETE FROM pending_amount WHERE id = (${BY_CONTENT}) RETURNING payload_json`,
   ).bind(chatId, table, valuesJson).first<{ payload_json: string }>());
 }
 
