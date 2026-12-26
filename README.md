@@ -154,6 +154,8 @@ bằng **Chrome**, đăng nhập, rồi menu ⋮ > **Thêm vào màn hình chín
   AI đọc ảnh và điền sẵn số tiền, ngày, nhóm, còn mô tả là nguyên văn nội dung chuyển khoản; nhóm thì AI luôn chọn sẵn, theo thói quen của bạn nếu từng ghi mô tả đó. Ô nào không chắc thì trang nêu tên để bạn tự nhập. Trang không
   bao giờ tự lưu. Trên máy tính thì dán hoặc kéo ảnh vào trang. Nút Chia sẻ chỉ có trên Android, sau khi thêm trang
   vào màn hình chính bằng Chrome; đã thêm từ trước khi có tính năng này thì xoá biểu tượng rồi thêm lại. Tối đa 40 ảnh một ngày.
+- **Khoản đã ghi:** ở phần Tháng này. Chạm vào một khoản để xem nó đã sửa gì, lúc nào, rồi về lại một bản trước, hoặc
+  lấy lại khoản đã hoàn tác. Chỉ có khoản ghi từ 26/12/2026, và không thấy phần bạn sửa tay trong Excel.
 - **Tháng này:** tổng chi, so cùng kỳ tháng trước, chi theo nhóm, số chưa trả và hạn của thẻ, ví.
 
 **Bảo mật.** Không có mật khẩu: chỉ tài khoản Telegram được phép mới lấy được mã, mã dùng một lần và
@@ -255,6 +257,7 @@ thì gõ đầy đủ (`VPBank`) hoặc viết khác đi. Mã viết tắt tên 
                                     └──▶  🗄️ Cloudflare D1
                                           refresh token · con trỏ undo
                                           hàng đợi ghi · nhật ký thao tác
+                                          bản chép của Excel, cho các lệnh xem
 ```
 
 Không có bộ phận nào chạy trên máy cá nhân. Excel được ghi bởi chính engine của
@@ -272,6 +275,10 @@ bị ghi lại. `/undo` tìm khoản theo nội dung nên vẫn xoá đúng kho�
 **Lưu trước, ghi Excel sau.** Bot lưu khoản vào D1 rồi trả lời ngay `📝 Đã lưu`, sau đó mới chuyển
 sang Excel; xong thì chính tin đó đổi thành `✅` kèm tổng. Khoản chưa vào Excel vẫn được tính trong các
 lệnh xem và vẫn hoàn tác, sửa được. Mọi thao tác ghi nằm trong bảng `entry_event`. Xem `docs/adr/0005`.
+
+**Xem số từ D1, không chờ OneDrive.** Bot giữ một bản chép của các sheet tháng trong D1; `/today`, `/thang`,
+`/nam`, `/han`, `/bieudo` và trang web đọc từ đó. Khoản bot ghi thì thấy ngay. Chỗ bạn sửa tay trong Excel thì
+thấy sau khoảng 3 phút, và bot gửi một tin kê dòng nào thêm, sửa, mất sau khi file yên 10 phút. Xem `docs/adr/0006`.
 
 **Chuyển một khoản sang Excel:** đọc tổng, thêm dòng, vá định dạng ô ngày, trong một phiên Excel chung.
 Bước vá định dạng là cần thiết — `rows/add` không kế thừa định dạng cột Ngày, không vá

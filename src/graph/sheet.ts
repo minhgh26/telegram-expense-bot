@@ -39,10 +39,8 @@ export const DATE_COL = 1;
 // Trước đây `totals.ts` và `query.ts` mỗi file giữ một bản sao của khối này.
 // Gom về đây để sửa bố cục sheet chỉ phải sửa một chỗ.
 
-/** Cột đầu của các khối chi tiêu: A:C và E:G. */
+/** Cột đầu của các khối chi tiêu: A:C và E:G. I:K là thu nhập/đầu tư/tiết kiệm. */
 export const SPEND_BLOCKS = [0, 4] as const;
-/** Cột đầu của khối thu nhập / đầu tư / tiết kiệm: I:K. */
-export const OTHER_BLOCK = 8;
 
 /** Bảng tổng hợp M:O — M là nhãn phân loại, N là số tiền. */
 export const LABEL_COL = 12;

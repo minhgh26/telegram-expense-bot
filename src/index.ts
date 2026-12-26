@@ -3,8 +3,10 @@ import { OAUTH_CALLBACK_PATH } from './graph/pkce';
 import { weeklyBackup } from './handlers/backup';
 import { remindDue } from './handlers/due';
 import { remindFund } from './handlers/fund';
+import { reportExcelChanges, syncBooks } from './handlers/sync';
 import { handleOAuthCallback } from './handlers/oauthCallback';
 import { CRON, drainQueue, EVERY_MINUTE, SOON } from './handlers/outbox';
+import { countQueued, ensureQueueTables } from './queue';
 import { handleUpdate, type TelegramUpdate } from './router';
 import { registerMenu } from './telegram/menu';
 import { handleWeb, isWebPath } from './web/server';
@@ -54,9 +56,19 @@ export default {
   },
 
   async scheduled(ctrl: ScheduledController, env: Env): Promise<void> {
-    // Lịch mỗi phút chỉ dành cho khoản mới. Mọi việc khác giữ nhịp 5 phút.
+    // Lịch mỗi phút: ghi khoản mới; không có khoản nào thì xem Excel có bị sửa tay không. Không làm
+    // cả hai trong một lượt vì giới hạn 50 lệnh gọi. Mọi việc khác giữ nhịp 5 phút.
     if (ctrl.cron === '* * * * *') {
-      await drainQueue(env, EVERY_MINUTE).catch((err) => console.error('drainQueue', err));
+      try {
+        await ensureQueueTables(env.DB);
+        if (await countQueued(env.DB, true)) await drainQueue(env, EVERY_MINUTE);
+        else {
+          await syncBooks(env);
+          await reportExcelChanges(env);
+        }
+      } catch (err) {
+        console.error('luot moi phut:', err);
+      }
       return;
     }
     // Hàng đợi trước, để bản sao lưu chứa cả khoản vừa ghi lại được.

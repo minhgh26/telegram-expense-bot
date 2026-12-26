@@ -12,11 +12,14 @@ export const SPEND_LABELS: readonly string[] =
  * có thể không trùng từng chữ với nhãn chuẩn. Còn đúng MỘT tên lạ và đúng MỘT nhóm chưa thấy
  * thì tên lạ là nhóm đó; mơ hồ hơn thì giữ nguyên tên trên sheet, không đoán.
  */
-export function resolveSpendNames(names: string[]): string[] {
-  const unknown = names.filter((n) => !SPEND_LABELS.includes(n));
-  const missing = SPEND_LABELS.filter((l) => !names.includes(l));
+export const resolveSpendNames = (names: string[]): string[] => resolveNames(names, SPEND_LABELS);
+
+/** Như `resolveSpendNames`, với danh sách nhãn chuẩn tuỳ chọn. */
+export function resolveNames(names: string[], labels: readonly string[]): string[] {
+  const unknown = names.filter((n) => !labels.includes(n));
+  const missing = labels.filter((l) => !names.includes(l));
   const only = unknown.length === 1 && missing.length === 1 ? missing[0]! : null;
-  return names.map((n) => (SPEND_LABELS.includes(n) ? n : only ?? (n || '(không tên)')));
+  return names.map((n) => (labels.includes(n) ? n : only ?? (n || '(không tên)')));
 }
 
 export interface SummaryTable {

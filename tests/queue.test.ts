@@ -21,8 +21,8 @@ let worker: typeof import('../src/index').default;
 function setup() {
   const sqlite = new DatabaseSync(':memory:');
   for (const f of readdirSync('migrations').sort()) {
-    // Trên cloud không chạy được migration 0011: bot phải tự tạo hai bảng này.
-    if (!f.startsWith('0011')) sqlite.exec(readFileSync(`migrations/${f}`, 'utf8'));
+    // Trên cloud không chạy được migration 0011 tới 0013: bot phải tự tạo các bảng và chỉ mục này.
+    if (!/^001[123]/.test(f)) sqlite.exec(readFileSync(`migrations/${f}`, 'utf8'));
   }
   sqlite.prepare('INSERT INTO ms_token VALUES (1, ?, ?, ?)').run('R', 'AT', NOW + 365 * 86_400_000);
   const env = {
@@ -110,8 +110,27 @@ function setup() {
     const b = shown.get(id)!.buttons.find((x) => x.text.includes(label));
     await post({ callback_query: { id: 'CB', from: { id: CHAT }, data: b.callback_data, message: { chat: { id: CHAT }, message_id: id } } });
   };
+  /** Đăng nhập trang web, trả về hàm gọi API. */
+  const web = async () => {
+    const at = 'https://w.example';
+    const call = (path: string, cookie: string, body?: unknown) => worker.fetch(new Request(`${at}/web/api/${path}`, {
+      headers: { cookie, ...(body ? { 'content-type': 'application/json', origin: at } : {}) },
+      ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
+    }), env);
+    await say('/web');
+    const code = /<code>([0-9A-Z-]+)<\/code>/.exec([...shown.values()].at(-1)!.text)![1]!;
+    const cookie = (await call('login', '', { code })).headers.get('set-cookie')!.split(';')[0]!;
+    return {
+      history: async (more = '') => await (await call(`history${more}`, cookie)).json() as any,
+      back: async (id: unknown, step: unknown) => {
+        const r = await call('history-back', cookie, { id, step });
+        return { status: r.status, body: await r.json() as any };
+      },
+      anonymous: async (body?: unknown) => (await call(body ? 'history-back' : 'history', '', body)).status,
+    };
+  };
   return {
-    env, sqlite, state, order, graph, shown, tables, say, press,
+    env, sqlite, state, order, graph, shown, tables, say, press, web,
     cron: async () => {
       vi.setSystemTime(Date.now() + 300_000);
       await worker.scheduled({ scheduledTime: Date.now() } as ScheduledController, env);
@@ -363,5 +382,169 @@ describe('phiên Excel', () => {
     await t.say('/food phở 50k');
     expect(t.filled()).toHaveLength(1);
     expect(t.waiting()).toBe(0);
+  });
+});
+
+describe('lịch sử từng khoản trên trang web', () => {
+  const brief = (e: any) => e.steps.map((s: any) => [s.action, s.after?.amount ?? null, s.back ?? false]);
+
+  it('sửa tiền rồi đổi nhóm → thấy đủ các bước; quay lại bản đầu thì Excel về đúng dòng ban đầu', async () => {
+    const t = setup();
+    await t.say('/food phở hsbc 50k');
+    await t.press('Sửa tiền');
+    await t.say('70k');
+    await t.press('Đổi nhóm', 101);
+    await t.press('Linh tinh', 101);
+    expect(t.filled('other_8')).toEqual([['[hsbc] phở', TODAY, 70_000]]);
+
+    const w = await t.web();
+    const [e] = (await w.history()).entries;
+    expect(e).toMatchObject({ description: 'phở', source: 'hsbc', status: 'excel', now: { amount: 70_000, category: 'other' } });
+    expect(e).not.toHaveProperty('chatId');
+    expect(brief(e)).toEqual([
+      ['category', 70_000, false], ['amount', 70_000, true], ['written', null, false], ['received', 50_000, true],
+    ]);
+
+    const r = await w.back(e.id, e.steps.at(-1).id);
+    expect(r).toEqual({ status: 200, body: { text: 'Đã quay lại bản này.' } });
+    expect(t.filled('food_8')).toEqual([['[hsbc] phở', TODAY, 50_000]]);
+    expect(t.filled('other_8')).toEqual([]);
+    expect(t.shown.get(101)!.text).toMatch(/✅ phở[\s\S]*50\.000đ[\s\S]*Tổng chi T8\s+50\.000đ/);
+    expect([...t.shown.values()].at(-1)!.text).toBe('⏪ phở quay lại bản trước: 70.000đ · Linh tinh → 50.000đ · Ăn uống sinh hoạt');
+    const [now] = (await w.history()).entries;
+    expect(now.now).toEqual({ amount: 50_000, category: 'food' });
+    expect(brief(now)[0]).toEqual(['reverted', 50_000, false]);
+    // Nút dưới tin ✅ và /undo vẫn trỏ đúng khoản.
+    await t.say('/undo');
+    expect(t.filled('food_8')).toEqual([]);
+  });
+
+  it('chỉ khác số tiền → sửa tại chỗ, không thêm hay xoá dòng', async () => {
+    const t = setup();
+    await t.say('/food phở 50k');
+    await t.press('Sửa tiền');
+    await t.say('70k');
+    const w = await t.web();
+    const [e] = (await w.history()).entries;
+    t.graph.length = 0;
+    await w.back(e.id, e.steps.at(-1).id);
+    expect(t.filled()).toEqual([['phở', TODAY, 50_000]]);
+    expect(t.graph.some((g) => g.method === 'DELETE' || g.path.endsWith('/rows/add'))).toBe(false);
+  });
+
+  it('khoản đã hoàn tác → lấy lại được bản bất kỳ; bấm hai lần vẫn một dòng; lịch sử nối tiếp', async () => {
+    const t = setup();
+    await t.say('/food phở 50k');
+    await t.press('Sửa tiền');
+    await t.say('70k');
+    await t.press('Hoàn tác', 101);
+    expect(t.filled()).toEqual([]);
+    const w = await t.web();
+    const [e] = (await w.history()).entries;
+    expect(e.status).toBe('undone');
+    expect(brief(e)).toEqual([
+      ['undone', null, false], ['amount', 70_000, true], ['written', null, false], ['received', 50_000, true],
+    ]);
+    const step = e.steps.at(-1).id;
+    const rs = await Promise.all([w.back(e.id, step), w.back(e.id, step)]);
+    // Lượt sau thấy khoản đã được lấy lại rồi, hoặc bị chặn vì trùng mã: đằng nào cũng một dòng.
+    expect(rs.some((r) => r.status === 200)).toBe(true);
+    expect(t.filled()).toEqual([['phở', TODAY, 50_000]]);
+    expect(t.waiting()).toBe(0);
+    const { entries } = await w.history();
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ status: 'excel', now: { amount: 50_000 } });
+    // Hoàn tác lần nữa rồi lấy lại lần nữa vẫn được.
+    await t.press('Hoàn tác');
+    const again = (await w.history()).entries[0];
+    await w.back(again.id, again.steps.find((s: any) => s.back).id);
+    expect(t.filled()).toHaveLength(1);
+  });
+
+  it('khoản còn chờ → sửa trong hàng đợi, vào Excel đúng bản đã chọn', async () => {
+    const t = setup();
+    t.state.down = true;
+    await t.say('/food phở 50k');
+    await t.press('Sửa tiền');
+    await t.say('70k');
+    const w = await t.web();
+    const [e] = (await w.history()).entries;
+    expect(e.status).toBe('waiting');
+    expect((await w.back(e.id, e.steps.at(-1).id)).status).toBe(200);
+    t.state.down = false;
+    await t.cron();
+    expect(t.filled()).toEqual([['phở', TODAY, 50_000]]);
+  });
+
+  it('dòng đã bị sửa tay trong Excel → không đụng vào file, trang báo rõ', async () => {
+    const t = setup();
+    await t.say('/food phở 50k');
+    await t.press('Sửa tiền');
+    await t.say('70k');
+    t.tables.food_8![0]![2] = 71_000;
+    const w = await t.web();
+    const [e] = (await w.history()).entries;
+    const r = await w.back(e.id, e.steps.at(-1).id);
+    expect(r).toEqual({ status: 409, body: { error: 'Không tìm thấy dòng trong Excel.' } });
+    expect(t.filled()).toEqual([['phở', TODAY, 71_000]]);
+  });
+
+  it('OneDrive báo lỗi dù dòng mới đã vào → trang bảo mở Excel xem, không chỉ nói chưa sửa được', async () => {
+    const t = setup();
+    await t.say('/food phở 50k');
+    await t.press('Đổi nhóm');
+    await t.press('Linh tinh', 101);
+    const w = await t.web();
+    const [e] = (await w.history()).entries;
+    t.state.add = 'ambiguous';
+    const r = await w.back(e.id, e.steps.at(-1).id);
+    expect(r.status).toBe(409);
+    expect(r.body.error).toContain('mở Excel xem khoản này đã đổi chưa');
+  });
+
+  it('chưa đăng nhập, id bịa, bước không quay lại được → từ chối, Excel và nhật ký không đổi', async () => {
+    const t = setup();
+    await t.say('/food phở 50k');
+    const w = await t.web();
+    const [e] = (await w.history()).entries;
+    const written = e.steps[0].id;
+    expect(await w.anonymous()).toBe(401);
+    expect(await w.anonymous({ id: e.id, step: e.steps[1].id })).toBe(401);
+    const before = t.events().length;
+    for (const [id, step] of [["w-' OR 1=1", 1], [e.id, '1'], [e.id, 1.5], [null, 1]]) {
+      expect((await w.back(id, step)).status).toBe(400);
+    }
+    for (const [id, step] of [[e.id, written], [e.id, 9999], ['w-00000000', e.steps[1].id]]) {
+      expect((await w.back(id, step)).status).toBe(409);
+    }
+    for (const q of ['?before=1%20OR%201', '?id=x', '?id=w-00000000']) expect((await w.history(q)).error).toBeTruthy();
+    expect(await w.history(`?id=${e.id}`)).toEqual(e);
+    expect(t.events()).toHaveLength(before);
+    expect(t.filled()).toEqual([['phở', TODAY, 50_000]]);
+  });
+
+  it('lỗi OneDrive hiện số lần, không lộ chi tiết; loại thao tác lạ bị bỏ qua', async () => {
+    const t = setup();
+    t.state.down = true;
+    await t.say('/food phở 50k');
+    await t.cron();
+    t.sqlite.exec("INSERT INTO entry_event (entry_id, chat_id, action, detail, created_at) SELECT entry_id, 111, 'excel_edited', '{}', 1 FROM entry_event LIMIT 1");
+    const w = await t.web();
+    const page = await w.history();
+    expect(page.entries[0].steps.map((s: any) => [s.action, s.times])).toEqual([['failed', 2], ['received', undefined]]);
+    expect(JSON.stringify(page)).not.toContain('bận');
+  });
+
+  it('nhiều khoản → chia trang, không sót không lặp', async () => {
+    const t = setup();
+    t.state.down = true;
+    for (let i = 0; i < 11; i++) await t.say(`/food món${i} 50k`);
+    const w = await t.web();
+    const first = await w.history();
+    const second = await w.history(`?before=${first.next}`);
+    expect(first.entries).toHaveLength(8);
+    expect(second.next).toBeNull();
+    expect([...first.entries, ...second.entries].map((e: any) => e.description))
+      .toEqual(Array.from({ length: 11 }, (_, i) => `món${10 - i}`));
   });
 });

@@ -8,6 +8,7 @@ import { findRowIndex } from '../graph/find-row';
 import type { RowValues } from '../graph/sheet';
 import { computeTotals, type Totals } from '../graph/totals';
 import { appendRow, fixDateFormat, readSheet, readTableRows } from '../graph/workbook';
+import { changeStatements } from '../ledger';
 import { loadNote } from '../note';
 import { toExcelSerial, vnToday } from '../parse/date';
 import { expandShortcodes, type ParsedEntry } from '../parse/message';
@@ -79,10 +80,12 @@ export const recordOf = (id: string, chatId: number, messageId: number, e: Exact
  */
 export async function acceptEntry(
   env: Env, chatId: number, e: ExactEntry, webId?: string,
+  /** Mã của khoản đã hoàn tác đang được lấy lại, để lịch sử của nó nối tiếp. */
+  restoredId?: string,
 ): Promise<{ status: 'saved'; tell: () => Promise<void> } | { status: 'duplicate' } | { status: 'lost' }> {
-  const entryId = newEntryId();
+  const entryId = restoredId ?? newEntryId();
   try {
-    if (!await enqueue(env.DB, chatId, { ...e, entryId }, webId)) return { status: 'duplicate' };
+    if (!await enqueue(env.DB, chatId, { ...e, entryId }, webId, restoredId ? 'restored' : 'received')) return { status: 'duplicate' };
   } catch (err) {
     console.error('khong luu duoc khoan:', err);
     await sendMessage(env, chatId, `❌ Chưa lưu được khoản này, bạn gõ lại giúp:\n${describeEntry(e)}`)
@@ -175,7 +178,10 @@ async function moveToExcel(env: Env, it: Queued): Promise<void> {
         && o.entry.before !== undefined && !o.entry.written && o.entry.date.y === y
         && destinationOf(o.entry).sheet === sheet
         && JSON.stringify(buildRow(o.entry)) === JSON.stringify(values));
-      await markWritten(env.DB, it, { sheet, table, index, values, twins });
+      // Bảng khoản lỗi thì vẫn phải đánh dấu đã ghi; lần so Excel sau tự bổ sung.
+      const ledger = await changeStatements(env.DB, entry.entryId!, { to: { category: entry.category, values } })
+        .catch((err) => { console.error('chua cap nhat duoc bang khoan:', err); return []; });
+      await markWritten(env.DB, it, { sheet, table, index, values, twins }, ledger);
       marked = true;
     });
   }

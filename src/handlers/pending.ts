@@ -1,14 +1,15 @@
 import { CATEGORIES, sheetName } from '../config';
 import type { Env } from '../env';
 import { addRow } from '../graph/month';
-import { OTHER_BLOCK, SPEND_BLOCKS, type RowValues, type SheetData, cellAt, colOffset } from '../graph/sheet';
+import { SPEND_BLOCKS, type RowValues, type SheetData, cellAt, colOffset } from '../graph/sheet';
 import { addToSummary } from '../graph/summary';
 import { readRange, readSheet } from '../graph/workbook';
+import { readCopy } from '../ledger';
 import { type Queued, listQueued } from '../queue';
 import { buildRow } from './write';
 
 /** Cột đầu của mọi khối khoản trên sheet: hai khối chi, rồi thu nhập / đầu tư / tiết kiệm (I:K). */
-const BLOCKS = [...SPEND_BLOCKS, OTHER_BLOCK];
+const BLOCKS = [...SPEND_BLOCKS, 8];
 
 /** Số dòng trên sheet giống hệt ba ô này. Mô tả so dạng chữ vì Excel đổi "100" thành số. */
 export function countRows(sheet: SheetData, [description, serial, amount]: RowValues): number {
@@ -32,15 +33,25 @@ function isIn(sheet: SheetData, { entry }: Queued, hasRows: boolean): boolean {
 }
 
 /**
- * Sheet của một tháng, CỘNG THÊM các khoản đã nhận mà chưa vào Excel: mọi con số người dùng xem
+ * Sheet của một tháng, lấy từ bản chép trong D1 nên không phải chờ OneDrive; bản chép chưa có hoặc
+ * quá cũ thì đọc thẳng Excel. CỘNG THÊM các khoản đã nhận mà chưa vào Excel: mọi con số người dùng xem
  * đều tính cả chúng. Không dùng cho lượt ghi, vốn cần đúng nội dung file.
+ * `range`: phần cần tới nếu phải đọc Excel; bản chép luôn là cả sheet.
  */
 export async function readMonthSheet(
   env: Env, y: number, m: number, range?: string,
 ): Promise<SheetData> {
   const pending = async () => (await listQueued(env.DB))
     .filter(({ entry: { date } }) => date.y === y && date.m === m);
-  const read = () => (range ? readRange(env, y, sheetName(m), range) : readSheet(env, y, sheetName(m)));
+  let hasRows = true;
+  const read = async () => {
+    const copy = await readCopy(env.DB, y, m).catch((err) => {
+      console.error('chua doc duoc ban chep:', err);
+      return null;
+    });
+    hasRows = copy !== null || !range;
+    return copy ?? (range ? readRange(env, y, sheetName(m), range) : readSheet(env, y, sheetName(m)));
+  };
 
   const before = await pending();
   let sheet = await read();
@@ -51,13 +62,13 @@ export async function readMonthSheet(
     after = await pending();
   }
 
-  const missing = after.filter((q) => !isIn(sheet, q, !range));
+  const missing = after.filter((q) => !isIn(sheet, q, hasRows));
   if (!missing.length) return sheet;
   const full: SheetData = { ...sheet, values: sheet.values.map((row) => [...row]) };
   for (const { entry } of missing) {
     const { label, spend } = CATEGORIES[entry.category];
     addToSummary(full, label, entry.amount, spend);
-    if (!range) addRow(full, label, buildRow(entry), spend);
+    if (hasRows) addRow(full, label, buildRow(entry), spend);
   }
   return full;
 }
