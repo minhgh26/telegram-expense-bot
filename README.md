@@ -136,6 +136,8 @@ bằng **Chrome**, đăng nhập, rồi menu ⋮ > **Thêm vào màn hình chín
   AI đọc ảnh và điền sẵn số tiền, ngày, nhóm, còn mô tả là nguyên văn nội dung chuyển khoản; nhóm thì AI luôn chọn sẵn, theo thói quen của bạn nếu từng ghi mô tả đó. Ô nào không chắc thì trang nêu tên để bạn tự nhập. Trang không
   bao giờ tự lưu. Trên máy tính thì dán hoặc kéo ảnh vào trang. Nút Chia sẻ chỉ có trên Android, sau khi thêm trang
   vào màn hình chính bằng Chrome; đã thêm từ trước khi có tính năng này thì xoá biểu tượng rồi thêm lại. Tối đa 40 ảnh một ngày.
+- **Khoản đã ghi:** ở phần Tháng này. Chạm vào một khoản để xem nó đã sửa gì, lúc nào, rồi về lại một bản trước, hoặc
+  lấy lại khoản đã hoàn tác. Chỉ có khoản ghi từ 26/12/2026, và không thấy phần bạn sửa tay trong Excel.
 - **Tháng này:** tổng chi, so cùng kỳ tháng trước, chi theo nhóm, số chưa trả và hạn của thẻ, ví.
 
 **Bảo mật.** Không có mật khẩu: chỉ tài khoản Telegram được phép mới lấy được mã, mã dùng một lần và

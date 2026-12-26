@@ -16,6 +16,10 @@ không có batch chung được với OneDrive: dòng nhật ký ghi ngay sau kh
 Không dựng lại trạng thái từ nhật ký. Người dùng còn sửa tay trong Excel, nên nhật ký không bao giờ là
 toàn bộ sự thật; nó để tra xem bot đã làm gì.
 
+Trang web đọc nhật ký để hiện lịch sử từng khoản và các **bản** của nó. Khi quay lại một bản, số tiền và nhóm cũ lấy
+từ nhật ký, nhưng dòng cần sửa vẫn phải khớp trong Excel; không khớp (đã sửa tay) thì bot không đụng vào file.
+Khoản đã hoàn tác thì vào lại hàng đợi với đúng mã cũ. Mã chống trùng gắn với bước hoàn tác, nên bấm hai lần vẫn một dòng.
+
 ## Không trùng, không mất
 
 Lượt chạy nền có thể bị Cloudflare cắt bất kỳ lúc nào (30 giây sau khi trả lời), và OneDrive có thể báo

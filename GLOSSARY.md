@@ -106,7 +106,11 @@ _Tránh_: outbox, queue; "hàng đợi ghi lại" — tên từ thời chỉ kho
 
 **Nhật ký thao tác**:
 Danh sách chỉ thêm, ghi lại từng việc bot làm với một khoản: nhận, bắt đầu ghi, đã vào Excel, lỗi,
-sửa tiền, đổi nhóm, hoàn tác, và các chỗ **sửa tay** bot nhận ra. Để tra cứu, không dùng để dựng lại sổ.
+sửa tiền, đổi nhóm, hoàn tác, quay lại bản trước, lấy lại, và các chỗ **sửa tay** bot nhận ra. Để tra cứu, không dùng để dựng lại sổ.
+
+**Bản** (của khoản):
+Số tiền và nhóm của khoản sau một lần ghi hay sửa. Trang web cho **quay lại** một bản trước, và **lấy lại** khoản đã
+hoàn tác. Quay lại cũng là một thao tác mới trong nhật ký, không xoá bước nào.
 
 **Bản chép**:
 Bản sao trong D1 của các sheet tháng, để các lệnh xem và trang web khỏi chờ OneDrive. Excel vẫn là sổ chính;

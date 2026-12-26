@@ -25,7 +25,7 @@ function setup() {
   const sqlite = new DatabaseSync(':memory:');
   for (const f of readdirSync('migrations').sort()) {
     // Trên cloud không chạy được migration: bot phải tự tạo các bảng này.
-    if (!/^001[13]/.test(f)) sqlite.exec(readFileSync(`migrations/${f}`, 'utf8'));
+    if (!/^001[123]/.test(f)) sqlite.exec(readFileSync(`migrations/${f}`, 'utf8'));
   }
   sqlite.prepare('INSERT INTO ms_token VALUES (1, ?, ?, ?)').run('R', 'AT', NOW + 365 * 86_400_000);
   const queries: { sql: string; args: unknown[] }[] = [];
@@ -211,6 +211,19 @@ describe('bot tự đổi Excel', () => {
     expect(t.reports()).toEqual([]);
     expect(t.idOf('phở')).toBe(id);
     expect(await month()).toMatch(/Ăn uống sinh hoạt\s+80\.000đ/);
+  });
+
+  it('quay lại bản trước, đổi cả nhóm lẫn số tiền → bảng khoản khớp Excel, không báo nhầm', async () => {
+    const t = await synced();
+    await t.say('/food phở 50k');
+    const id = t.idOf('phở');
+    const { revertEntry } = await import('../src/handlers/edit');
+    expect((await revertEntry(t.env, CHAT, id, { amount: 20_000, category: 'other' })).ok).toBe(true);
+    expect(t.expenses()).toContainEqual(['other', 'phở', 20_000]);
+    expect(t.idOf('phở')).toBe(id);
+    await t.minutes(30);
+    expect(t.reports()).toEqual([]);
+    expect(t.events()).toEqual([]);
   });
 
   it('OneDrive trả bản cũ chưa có khoản vừa ghi → khoản không biến mất, không báo nhầm', async () => {
