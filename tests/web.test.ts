@@ -415,6 +415,18 @@ describe('ghi khoản từ trang web', () => {
     expect(sqlite.prepare('SELECT * FROM outbox').all()).toHaveLength(0);
   });
 
+  it('mã viết tắt bung ra thành công thức → ghi nguyên mã, không ghi công thức', async () => {
+    const { call, signIn, state } = setup();
+    const cookie = await signIn();
+    const fetched = globalThis.fetch;
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => (url.includes('/range(address=')
+      ? new Response(JSON.stringify({ address: 'Note!A1:Z50', values: [['', '', '', '', 'ZZ', '=1+1']] }))
+      : fetched(url, init)));
+    vi.setSystemTime(Date.now() + DAY / 2);
+    await call('/web/api/entry', { cookie, body: entry({ description: 'zz' }) });
+    expect(state.rows[0]![0]).toBe('zz');
+  });
+
   it('không ghi được, không giữ được, Telegram cũng hỏng → báo lỗi, bấm Lưu lại vẫn ghi được', async () => {
     const { call, signIn, state, env } = setup();
     const cookie = await signIn();

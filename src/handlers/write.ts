@@ -17,6 +17,7 @@ import {
 import { editButtons, editMessage, sendMessage } from '../telegram/api';
 import { confirmation, entryLine, esc } from '../telegram/format';
 import { entryKeyboard } from './entry-buttons';
+import { FORMULA } from '../web/entry';
 import { countRows } from './pending';
 import { tidyTable } from './tidy';
 
@@ -133,7 +134,9 @@ async function moveToExcel(env: Env, it: Queued): Promise<void> {
   if (entry.unexpanded) {
     const note = await loadNote(env);
     if (!note.unavailable) {
-      entry.description = expandShortcodes(entry.description, note.shortcodes);
+      const full = expandShortcodes(entry.description, note.shortcodes);
+      // Trang web đã chặn công thức lúc nhận, nhưng khi đó mã chưa bung. Bung ra công thức thì giữ nguyên mã.
+      if (!FORMULA.test(full)) entry.description = full;
       delete entry.unexpanded;
     }
   }
