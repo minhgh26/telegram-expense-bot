@@ -12,7 +12,7 @@ import { computeTotals } from '../graph/totals';
 import {
   appendRow, deleteRow, fixDateFormat, readSheet, readTableRows, updateAmount, updateRow,
 } from '../graph/workbook';
-import { countOthers, noteHandEdit, recordChange, replacementOf } from '../ledger';
+import { countOthers, noteHandEdit, recordChange, replacementOf, unreadSince } from '../ledger';
 import { parseAmount } from '../parse/amount';
 import { type Version, sameVersion, versionInExcel, versionOf } from '../history';
 import { type EntryEvent, type Queued, changeQueued, dropQueued, eventStatement, findQueued } from '../queue';
@@ -91,6 +91,9 @@ export async function whyNotRestore(
     return `Có thể khoản này vẫn còn trong Excel, ở ${sheetName(other.month)}: ${other.description} · `
       + `${formatVND(other.amount)}. Bot chưa ghi lại để tránh trùng. Nếu đó là khoản khác, bạn ghi khoản này như một khoản mới.`;
   }
+  if (await unreadSince(env.DB, byHand.date.y, step)) {
+    return 'Bot đang đọc lại cả file Excel để chắc dòng này không bị dời sang tháng khác. Bạn bấm lại sau khoảng 10 phút.';
+  }
   try {
     const there = await withExcel(env, WEB_WAIT_MS, async (excel) =>
       await locateRow(excel, recordOf(id, chatId, 0, byHand)) !== null);
@@ -151,8 +154,8 @@ async function changeLocked(
     await putEntry(env.DB, r);
     await sendMessage(
       env, chatId,
-      `⚠️ Không thấy dòng nào khớp khoản ${labelOf(entryOf(r))} trong Excel. Nếu bạn vừa sửa tay thì `
-      + 'chờ khoảng 5 phút cho bot nhận ra rồi bấm lại. Bot không đụng gì vào file.',
+      `⚠️ Không thấy dòng nào khớp khoản ${labelOf(entryOf(r))} trong Excel. Có thể dòng đã bị `
+      + 'xoá hoặc vừa được sửa tay. Vừa sửa thì chờ khoảng 5 phút rồi bấm lại. Bot không đụng gì vào file.',
     );
     return 'Không tìm thấy dòng trong Excel.';
   } catch (err) {
