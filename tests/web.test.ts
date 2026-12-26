@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 // @ts-expect-error: như trên. SQLite có sẵn trong Node.
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { d1Of } from './d1';
 import type { Env } from '../src/env';
 import worker from '../src/index';
 import { CLIENT_JS, SW_JS } from '../src/web/client';
@@ -23,14 +24,8 @@ function setup({ migrated = true } = {}) {
     sqlite.exec(readFileSync(`migrations/${f}`, 'utf8'));
   }
   sqlite.prepare('INSERT INTO ms_token VALUES (1, ?, ?, ?)').run('RT', 'AT', NOW + 365 * DAY);
-  const statement = (sql: string, args: unknown[]) => ({
-    bind: (...a: unknown[]) => statement(sql, a),
-    first: async () => sqlite.prepare(sql).get(...args) ?? null,
-    all: async () => ({ results: sqlite.prepare(sql).all(...args) }),
-    run: async () => ({ meta: { changes: Number(sqlite.prepare(sql).run(...args).changes) } }),
-  });
   const env = {
-    DB: { prepare: (sql: string) => statement(sql, []) } as unknown as D1Database,
+    DB: d1Of(sqlite),
     MS_CLIENT_ID: 'CID', DRIVE_ITEM_ID: 'FILE-ID-BI-MAT', TELEGRAM_BOT_TOKEN: 'BOT',
     TELEGRAM_SECRET: 'S', ALLOWED_CHAT_ID: `${CHAT},${OTHER}`,
   } as Env;
@@ -366,7 +361,7 @@ describe('ghi khoản từ trang web', () => {
     const { call, signIn, state } = setup();
     const cookie = await signIn();
     const r = await call('/web/api/entry', { cookie, body: entry({ amount: '40', source: 'hsbc' }) });
-    expect(await r.json()).toEqual({ status: 'written' });
+    expect(await r.json()).toEqual({ status: 'saved' });
     expect(state.rows[0]).toEqual(['[hsbc] ăn trưa', 46244, 40000]);
     expect(state.replies.some((m) => m.chat === CHAT && m.text.includes('✅'))).toBe(true);
   });
@@ -397,9 +392,26 @@ describe('ghi khoản từ trang web', () => {
     const { call, signIn, state, sqlite } = setup();
     const cookie = await signIn();
     state.graphDown = true;
-    expect(await (await call('/web/api/entry', { cookie, body: entry() })).json()).toEqual({ status: 'queued' });
+    expect(await (await call('/web/api/entry', { cookie, body: entry() })).json()).toEqual({ status: 'saved' });
     expect(sqlite.prepare('SELECT * FROM outbox').all()).toHaveLength(1);
     expect(await (await call('/web/api/month', { cookie })).text()).not.toContain('FILE-ID-BI-MAT');
+  });
+
+  it('trả lời trình duyệt khi chưa có lệnh OneDrive nào; flush ghi nốt khoản còn chờ', async () => {
+    const { call, signIn, state, env, sqlite } = setup();
+    const cookie = await signIn();
+    const fetched = vi.mocked(fetch);
+    fetched.mockClear();
+    const r = await worker.fetch(new Request(`${ORIGIN}/web/api/entry`, {
+      method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGIN, cookie }, body: JSON.stringify(entry()),
+    }), env, { waitUntil: () => {} } as unknown as ExecutionContext);
+    expect(await r.json()).toEqual({ status: 'saved' });
+    expect(fetched.mock.calls.some(([u]) => String(u).includes('graph.microsoft'))).toBe(false);
+
+    // Lượt chạy nền có thể chưa xong hoặc đã bị cắt: gọi flush vẫn chỉ ra một dòng.
+    expect(await (await call('/web/api/flush', { cookie, body: {} })).json()).toEqual({ left: 0 });
+    expect(state.rows.filter((x) => x[0])).toHaveLength(1);
+    expect(sqlite.prepare('SELECT * FROM outbox').all()).toHaveLength(0);
   });
 
   it('không ghi được, không giữ được, Telegram cũng hỏng → báo lỗi, bấm Lưu lại vẫn ghi được', async () => {
@@ -416,7 +428,7 @@ describe('ghi khoản từ trang web', () => {
     expect((await call('/web/api/entry', { cookie, body })).status).toBe(503);
     env.DB.prepare = prepare;
     vi.stubGlobal('fetch', fetchOk);
-    expect(await (await call('/web/api/entry', { cookie, body })).json()).toEqual({ status: 'written' });
+    expect(await (await call('/web/api/entry', { cookie, body })).json()).toEqual({ status: 'saved' });
     expect(state.rows.filter((x) => x[0])).toHaveLength(1);
   });
 

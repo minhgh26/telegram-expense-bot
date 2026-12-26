@@ -4,6 +4,7 @@ import {
   stopAwaitingAmount,
 } from '../db';
 import type { Env } from '../env';
+import { withExcel } from '../graph/excel';
 import { findRowIndex } from '../graph/find-row';
 import type { RowValues } from '../graph/sheet';
 import { isSortedByDate } from '../graph/tidy-plan';
@@ -12,25 +13,26 @@ import {
   appendRow, deleteRow, fixDateFormat, readSheet, readTableRows, updateAmount,
 } from '../graph/workbook';
 import { parseAmount } from '../parse/amount';
+import { type Queued, changeQueued, dropQueued, eventStatement, findQueued } from '../queue';
 import { answerCallback, editButtons, editMessage, sendMessage } from '../telegram/api';
 import { esc, formatVND } from '../telegram/format';
 import { attachEntryButtons, canMoveTo, categoryKeyboard, entryKeyboard } from './entry-buttons';
 import { tidyTable } from './tidy';
-import { buildRow, confirmationOf, destinationOf, type ExactEntry } from './write';
+import {
+  buildRow, confirmationOf, destinationOf, type ExactEntry, processQueued, recordOf, savedText,
+} from './write';
 
 const STALE_READ_RETRY_MS = 2000;
 const GONE = 'Khoản này đã hoàn tác hoặc đang được sửa.';
+const BUSY = 'Bot đang ghi khoản khác vào Excel, bạn thử lại sau ít giây.';
+/** Chờ khoản đang ghi dở xong rồi mới sửa. Đủ cho một lượt ghi chậm nhất từng đo (24 giây). */
+export const EDIT_WAIT_MS = 25_000;
 
 const entryOf = (r: EntryRecord) => JSON.parse(r.entryJson) as ExactEntry;
 const labelOf = (e: ExactEntry) => `${esc(e.description)} · ${formatVND(e.amount)}`;
 
 /** Bản ghi của cùng khoản đó sau khi sửa. */
-const recordOf = (r: EntryRecord, e: ExactEntry): EntryRecord => ({
-  ...r,
-  tableName: destinationOf(e).table,
-  valuesJson: JSON.stringify(buildRow(e)),
-  entryJson: JSON.stringify(e),
-});
+const after = (r: EntryRecord, e: ExactEntry) => recordOf(r.id, r.chatId, r.messageId, e);
 
 /**
  * Chỉ số dòng của khoản, `null` nếu không có dòng nào khớp. Bot luôn sắp bảng theo ngày
@@ -51,19 +53,43 @@ async function locateRow(env: Env, r: EntryRecord): Promise<number | null> {
  * rồi chạy `change`. `change` gọi `touching()` ngay trước lệnh đầu tiên làm đổi file, và tự lưu lại
  * khoản khi xong. Hỏng giữa chừng thì khoản cũ được trả lại để nút còn dùng được.
  *
+ * Khoản chưa vào Excel thì `waiting` sửa ngay trong hàng đợi, không cần OneDrive. Cả hai chạy khi giữ
+ * khoá, nên khoản không thể vào Excel trong lúc đang được sửa.
+ *
  * Trả về câu báo ngắn cho nút vừa bấm.
  */
 async function changeEntry(
   env: Env, chatId: number, id: string,
-  change: (r: EntryRecord, index: number, touching: () => void) => Promise<string>,
+  waiting: (r: EntryRecord, it: Queued) => Promise<string>,
+  change: (excel: Env, r: EntryRecord, index: number, touching: () => void) => Promise<string>,
 ): Promise<string> {
+  return await withExcel(env, EDIT_WAIT_MS, (excel) => changeLocked(excel, chatId, id, waiting, change)) ?? BUSY;
+}
+
+async function changeLocked(
+  env: Env, chatId: number, id: string,
+  waiting: Parameters<typeof changeEntry>[3], change: Parameters<typeof changeEntry>[4],
+): Promise<string> {
+  const it = await findQueued(env.DB, chatId, id);
+  // Lượt ghi trước đứt giữa chừng nên chưa rõ dòng đã vào Excel chưa: ghi cho xong rồi mới sửa.
+  if (it && it.entry.before !== undefined && await processQueued(env, it) !== 'written') {
+    return 'OneDrive đang lỗi, chưa sửa được. Bạn bấm lại sau ít phút.';
+  }
   const r = await claimEntry(env.DB, chatId, id);
   if (!r) return GONE;
+  if (it && it.entry.before === undefined) {
+    try {
+      return await waiting(r, it);
+    } catch (err) {
+      await putEntry(env.DB, r);
+      throw err;
+    }
+  }
 
   let touched = false;
   try {
     const index = await locateRow(env, r);
-    if (index !== null) return await change(r, index, () => { touched = true; });
+    if (index !== null) return await change(env, r, index, () => { touched = true; });
     await putEntry(env.DB, r);
     await sendMessage(
       env, chatId,
@@ -73,7 +99,9 @@ async function changeEntry(
     return 'Không tìm thấy dòng trong Excel.';
   } catch (err) {
     console.error('sua khoan that bai:', r.tableName, err);
-    await putEntry(env.DB, r);
+    await putEntry(env.DB, r, {
+      entryId: r.id, chatId, action: 'edit_failed', detail: { touched, error: String(err).slice(0, 500) },
+    });
     await sendMessage(
       env, chatId,
       touched
@@ -91,24 +119,48 @@ const quietly = async (việc: string, job: Promise<unknown>): Promise<void> => 
   try { await job; } catch (err) { console.error(`đã sửa Excel, lỗi ${việc}:`, err); }
 };
 
+const undoneText = (e: ExactEntry) => `↩️ Đã hoàn tác: ${labelOf(e)} → ${CATEGORIES[e.category].label}`;
+
+/** Khoản còn trong hàng đợi vừa đổi nội dung: lưu, rồi cho tin 📝 hiện nội dung mới. */
+async function saveWaiting(
+  env: Env, r: EntryRecord, it: Queued, e: ExactEntry, action: 'amount' | 'category', detail: unknown,
+): Promise<void> {
+  Object.assign(it.entry, e);
+  await changeQueued(env.DB, it, action, detail);
+  await putEntry(env.DB, after(r, e));
+  await editMessage(env, r.chatId, r.messageId, savedText(e), entryKeyboard(r.id));
+}
+
 const undoEntry = (env: Env, chatId: number, id: string) =>
-  changeEntry(env, chatId, id, async (r, index, touching) => {
+  changeEntry(env, chatId, id, async (r, it) => {
+    await dropQueued(env.DB, it, 'undone', { where: 'queue' });
+    await editMessage(env, chatId, r.messageId, undoneText(it.entry));
+    return 'Đã hoàn tác.';
+  }, async (env, r, index, touching) => {
     const e = entryOf(r);
     touching();
     await deleteRow(env, e.date.y, r.tableName, index);
     await quietly('cập nhật /undo', moveLastWrite(env.DB, chatId, r, null));
-    await quietly('sửa tin ✅', editMessage(
-      env, chatId, r.messageId,
-      `↩️ Đã hoàn tác: ${labelOf(e)} → ${CATEGORIES[e.category].label}`,
-    ));
+    await quietly('ghi nhật ký', eventStatement(env.DB, {
+      entryId: r.id, chatId, action: 'undone', detail: { where: 'excel', table: r.tableName },
+    }).run());
+    await quietly('sửa tin ✅', editMessage(env, chatId, r.messageId, undoneText(e)));
     return 'Đã hoàn tác.';
   });
 
+const amountText = (e: ExactEntry, amount: number) =>
+  `✏️ Đã sửa ${esc(e.description)}: ${formatVND(e.amount)} → ${formatVND(amount)}`;
+
 const changeAmount = (env: Env, chatId: number, id: string, amount: number) =>
-  changeEntry(env, chatId, id, async (r, index, touching) => {
+  changeEntry(env, chatId, id, async (r, it) => {
+    const old = entryOf(r);
+    await saveWaiting(env, r, it, { ...old, amount }, 'amount', { from: old.amount, to: amount });
+    await sendMessage(env, chatId, amountText(old, amount));
+    return 'Đã sửa số tiền.';
+  }, async (env, r, index, touching) => {
     const old = entryOf(r);
     const e: ExactEntry = { ...old, amount };
-    const next = recordOf(r, e);
+    const next = after(r, e);
     // Đọc TRƯỚC khi sửa rồi tự cộng phần chênh, cùng lý do với `performWrite`.
     const before = await readSheet(env, e.date.y, destinationOf(e).sheet);
     const { label, spend } = CATEGORIES[e.category];
@@ -118,27 +170,34 @@ const changeAmount = (env: Env, chatId: number, id: string, amount: number) =>
 
     touching();
     await updateAmount(env, e.date.y, r.tableName, index, amount);
-    await quietly('lưu khoản đã sửa', putEntry(env.DB, next));
+    await quietly('lưu khoản đã sửa', putEntry(env.DB, next, {
+      entryId: r.id, chatId, action: 'amount', detail: { from: old.amount, to: amount },
+    }));
     await quietly('cập nhật /undo', moveLastWrite(env.DB, chatId, r, next));
     await quietly('sửa tin ✅', editMessage(
       env, chatId, r.messageId, confirmationOf(e, totals), entryKeyboard(r.id),
     ));
-    await quietly('báo đã sửa', sendMessage(
-      env, chatId,
-      `✏️ Đã sửa ${esc(e.description)}: ${formatVND(old.amount)} → ${formatVND(amount)}`,
-    ));
+    await quietly('báo đã sửa', sendMessage(env, chatId, amountText(old, amount)));
     return 'Đã sửa số tiền.';
   });
 
 const changeCategory = (env: Env, chatId: number, id: string, to: CategoryKey) =>
-  changeEntry(env, chatId, id, async (r, index, touching) => {
+  changeEntry(env, chatId, id, async (r, it) => {
+    const old = entryOf(r);
+    if (!canMoveTo(old, to)) {
+      await putEntry(env.DB, r);
+      return 'Không chuyển được sang nhóm này.';
+    }
+    await saveWaiting(env, r, it, { ...old, category: to }, 'category', { from: old.category, to });
+    return `Đã chuyển sang ${CATEGORIES[to].label}.`;
+  }, async (env, r, index, touching) => {
     const old = entryOf(r);
     if (!canMoveTo(old, to)) {
       await putEntry(env.DB, r);
       return 'Không chuyển được sang nhóm này.';
     }
     const e: ExactEntry = { ...old, category: to };
-    const next = recordOf(r, e);
+    const next = after(r, e);
     const values = buildRow(e);
     const { label, spend } = CATEGORIES[to];
     const before = await readSheet(env, e.date.y, destinationOf(e).sheet);
@@ -159,6 +218,9 @@ const changeCategory = (env: Env, chatId: number, id: string, to: CategoryKey) =
       console.error('chua xoa duoc dong cu:', r.tableName, err);
     }
 
+    await quietly('ghi nhật ký', eventStatement(env.DB, {
+      entryId: r.id, chatId, action: 'category', detail: { from: old.category, to, oldRowRemoved: removed },
+    }).run());
     await quietly('đổi định dạng ngày', fixDateFormat(env, e.date.y, next.tableName, added));
     await quietly('cập nhật /undo', moveLastWrite(env.DB, chatId, r, next));
     await quietly('sửa tin ✅', editMessage(env, chatId, r.messageId, confirmationOf(e, totals)));
@@ -243,6 +305,7 @@ export async function handleNewAmount(env: Env, chatId: number, text: string): P
     return true;
   }
   const outcome = await changeAmount(env, chatId, id, amount.amount);
-  if (outcome === GONE) await sendMessage(env, chatId, `⚠️ ${GONE}`);
+  if (outcome === BUSY) await awaitAmount(env.DB, chatId, id);
+  if (outcome === GONE || outcome === BUSY) await sendMessage(env, chatId, `⚠️ ${outcome}`);
   return true;
 }

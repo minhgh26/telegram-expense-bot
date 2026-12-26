@@ -236,7 +236,7 @@ thì gõ đầy đủ (`VPBank`) hoặc viết khác đi. Mã viết tắt tên 
                                     │
                                     └──▶  🗄️ Cloudflare D1
                                           refresh token · con trỏ undo
-                                          khoản chờ · hàng đợi ghi lại
+                                          hàng đợi ghi · nhật ký thao tác
 ```
 
 Không có bộ phận nào chạy trên máy cá nhân. Excel được ghi bởi chính engine của
@@ -251,7 +251,11 @@ khi dọn — dòng trống thừa thì bạn tự xoá tay. Chỉ bảng vừa 
 kế tiếp vào nó. Dọn lỗi thì bot gửi một tin `⚠️` riêng; khoản vẫn đã nằm trong file và không
 bị ghi lại. `/undo` tìm khoản theo nội dung nên vẫn xoá đúng khoản dù nó đã đổi chỗ.
 
-**Ghi một khoản = 3 lệnh gọi Graph:** thêm dòng, vá định dạng ô ngày, đọc tổng.
+**Lưu trước, ghi Excel sau.** Bot lưu khoản vào D1 rồi trả lời ngay `📝 Đã lưu`, sau đó mới chuyển
+sang Excel; xong thì chính tin đó đổi thành `✅` kèm tổng. Khoản chưa vào Excel vẫn được tính trong các
+lệnh xem và vẫn hoàn tác, sửa được. Mọi thao tác ghi nằm trong bảng `entry_event`. Xem `docs/adr/0005`.
+
+**Chuyển một khoản sang Excel:** đọc tổng, thêm dòng, vá định dạng ô ngày, trong một phiên Excel chung.
 Bước vá định dạng là cần thiết — `rows/add` không kế thừa định dạng cột Ngày, không vá
 thì ô hiện số serial thô `46242`. Xem `docs/SPIKE-RESULT.md`. Dọn bảng tốn thêm tối thiểu
 hai lệnh (sắp + đọc), chạy sau tin xác nhận.
@@ -276,8 +280,8 @@ App là public client thật (không có client secret nào trên Azure để m�
 ### Đừng mở file gốc bằng Excel desktop khi đang dùng bot
 
 Excel desktop khoá file khi mở, Graph sẽ ghi thất bại. Khoản chi **không bị mất** —
-bot đưa vào hàng đợi và cron thử lại mỗi 5 phút — nhưng bạn nhận `⏳ OneDrive đang lỗi`
-thay vì xác nhận ngay. Sau 20 lần thử (gần 2 giờ) bot báo `❌` kèm đúng khoản chưa ghi được rồi
+bot đưa vào hàng đợi và cron thử lại mỗi 5 phút — nhưng tin `📝` đổi thành `⏳ OneDrive đang lỗi`
+thay vì `✅`. Sau 20 lần thử (gần 2 giờ) bot báo `❌` kèm đúng khoản chưa ghi được rồi
 thôi thử. `/undo` lúc khoản còn chờ thì bỏ khoản đó khỏi hàng đợi. Xem file thì dùng Excel Online hoặc app điện thoại.
 
 ### Mỗi năm một file

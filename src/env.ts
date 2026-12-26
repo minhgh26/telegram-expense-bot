@@ -10,6 +10,8 @@ export interface Env {
   TELEGRAM_BOT_TOKEN: string;
   TELEGRAM_SECRET: string;
   ALLOWED_CHAT_ID: string;
+  /** Chỉ có trong `withExcel`: phiên Excel đang mở của từng file, `null` = không mở được. */
+  EXCEL_SESSIONS?: Map<string, string | null>;
 }
 
 /**

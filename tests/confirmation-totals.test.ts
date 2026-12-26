@@ -1,5 +1,10 @@
+// @ts-expect-error: dự án không cài @types/node.
+import { readFileSync, readdirSync } from 'node:fs';
+// @ts-expect-error: như trên. SQLite có sẵn trong Node.
+import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import worker from '../src/index';
+import { d1Of } from './d1';
 import type { Env } from '../src/env';
 import { toExcelSerial } from '../src/parse/date';
 
@@ -48,60 +53,20 @@ interface FakeDbOpts {
   failSql?: string;
 }
 
-/** D1 giả: đủ cho token còn hạn, khoản chờ nút, hàng đợi ghi lại, và dòng ghi gần nhất cho /undo. Mọi câu lệnh được ghi lại. */
-function fakeDb(opts: FakeDbOpts = {}) {
-  const queries: Query[] = [];
-  let lastWrite: Record<string, unknown> | null = null;
-  const first = (sql: string, args: unknown[]) => {
-    if (sql.includes('ms_token')) {
-      return { refresh_token: 'R', access_token: 'AT', expires_at: NOW + 3_600_000 };
-    }
-    if (sql.includes('pending_amount') && opts.pending && args[0] === opts.pending.id) {
-      return {
-        id: opts.pending.id, chat_id: CHAT, created_at: NOW,
-        payload_json: JSON.stringify(opts.pending.payload),
-      };
-    }
-    if (sql.startsWith('SELECT id FROM outbox')) {
-      return (opts.outbox ?? []).find((o) => o.id === args[0]) ?? null;
-    }
-    if (sql.startsWith('SELECT') && sql.includes('FROM last_write')) return lastWrite;
-    return null;
-  };
-  // Cột `last_write` ghi theo đúng thứ tự bind của setLastWrite: chat, sheet, table, row, values, created.
-  const remember = (sql: string, args: unknown[]) => {
-    if (sql.includes('INTO last_write')) {
-      lastWrite = {
-        sheet: args[1], table_name: args[2], row_index: args[3], values_json: args[4],
-      };
-    }
-    if (sql.includes('DELETE FROM last_write')) lastWrite = null;
-  };
-  // Lỗi D1 ném ở lúc chạy (run), và chỉ khi câu đó được chạy thành công mới nhớ trạng thái.
-  const exec = (sql: string, args: unknown[]) => {
-    if (opts.failSql && sql.includes(opts.failSql)) throw new Error('D1 boom');
-    remember(sql, args);
-    return { meta: { changes: 1 } };
-  };
-  const outboxRows = () => (opts.outbox ?? []).map((o) => ({
-    id: o.id, chat_id: CHAT, payload_json: JSON.stringify(o.payload), attempts: 0,
-  }));
-  const db = {
-    prepare: (sql: string) => ({
-      first: async () => { queries.push({ sql, args: [] }); return first(sql, []); },
-      run: async () => { queries.push({ sql, args: [] }); return { meta: { changes: 1 } }; },
-      all: async () => ({ results: outboxRows() }),
-      bind: (...args: unknown[]) => {
-        queries.push({ sql, args });
-        return {
-          first: async () => first(sql, args),
-          run: async () => exec(sql, args),
-          all: async () => ({ results: outboxRows() }),
-        };
-      },
-    }),
-  } as unknown as D1Database;
-  return { db, queries };
+/** D1 thật trên SQLite, token còn hạn. Mọi câu lệnh được ghi lại. */
+function fakeDb(opts: FakeDbOpts & { queries?: Query[] } = {}) {
+  const sqlite = new DatabaseSync(':memory:');
+  for (const f of readdirSync('migrations').sort()) sqlite.exec(readFileSync(`migrations/${f}`, 'utf8'));
+  sqlite.prepare('INSERT INTO ms_token VALUES (1, ?, ?, ?)').run('R', 'AT', NOW + 3_600_000);
+  if (opts.pending) {
+    sqlite.prepare('INSERT INTO pending_amount VALUES (?, ?, ?, ?)')
+      .run(opts.pending.id, CHAT, JSON.stringify(opts.pending.payload), NOW);
+  }
+  for (const o of opts.outbox ?? []) {
+    sqlite.prepare('INSERT INTO outbox (id, chat_id, payload_json, created_at) VALUES (?, ?, ?, ?)')
+      .run(o.id, CHAT, JSON.stringify(o.payload), NOW);
+  }
+  return { db: d1Of(sqlite, opts), queued: () => sqlite.prepare('SELECT * FROM outbox').all().length as number };
 }
 
 function envWith(db: D1Database): Env {
@@ -339,7 +304,7 @@ describe('OneDrive lỗi ở bước đọc trước khi ghi', () => {
     await post(envWith(fake.db), message('/food phở 50k'));
 
     expect(writtenRows(sent)).toHaveLength(0);
-    expect(fake.queries.some((q) => q.sql.includes('INTO outbox'))).toBe(true);
+    expect(fake.queued()).toBe(1);
     expect(sentTexts(sent).some((t) => t.startsWith('⏳'))).toBe(true);
   });
 
@@ -362,7 +327,7 @@ describe('OneDrive lỗi ở bước đọc trước khi ghi', () => {
     });
 
     expect(writtenRows(sent)).toHaveLength(0);
-    expect(fake.queries.some((q) => q.sql.includes('INTO outbox'))).toBe(true);
+    expect(fake.queued()).toBe(1);
     expect(sentTexts(sent).some((t) => t.startsWith('⏳'))).toBe(true);
   });
 });
@@ -375,7 +340,7 @@ describe('khoản đã vào Excel rồi thì lỗi sau đó không được ghi 
     await post(envWith(fake.db), message('/food phở 50k'));
 
     expect(writtenRows(sent)).toHaveLength(1);
-    expect(fake.queries.some((q) => q.sql.includes('INTO outbox'))).toBe(false);
+    expect(fake.queued()).toBe(0);
     expect(sentTexts(sent).some((t) => t.startsWith('⏳'))).toBe(false);
     expect(sentTexts(sent).some((t) => t.startsWith('✅'))).toBe(true);
   });
@@ -399,7 +364,7 @@ describe('khoản đã vào Excel rồi thì lỗi sau đó không được ghi 
     });
 
     expect(writtenRows(sent)).toHaveLength(1);
-    expect(fake.queries.some((q) => q.sql.includes('INTO outbox'))).toBe(false);
+    expect(fake.queued()).toBe(0);
     expect(sentTexts(sent).some((t) => t.startsWith('⏳'))).toBe(false);
     expect(sentTexts(sent).some((t) => t.startsWith('✅'))).toBe(true);
   });
@@ -455,7 +420,7 @@ describe('/undo sau khi ghi', () => {
     await post(envWith(fake.db), message('/food phở 50k'));
 
     expect(writtenRows(sent)).toHaveLength(0);
-    expect(fake.queries.some((q) => q.sql.includes('INTO outbox'))).toBe(true);
+    expect(fake.queued()).toBe(1);
     expect(sentTexts(sent).some((t) => t.startsWith('⏳'))).toBe(true);
   });
 });

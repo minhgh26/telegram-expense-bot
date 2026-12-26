@@ -9,10 +9,10 @@ import { handleMonth, handleToday } from './handlers/query';
 import { handleReauth } from './handlers/reauth';
 import { handleLogoutButton, handleWebCommand } from './handlers/web';
 import { handleUndo } from './handlers/undo';
-import { type ExactEntry, writeOrQueue } from './handlers/write';
+import { type ExactEntry, acceptMessage } from './handlers/write';
 import { handleYear } from './handlers/year';
 import { parseMessage } from './parse/message';
-import { loadNote } from './note';
+import { loadNote, noteAtHand } from './note';
 import { sendMessage } from './telegram/api';
 import { helpText } from './telegram/format';
 
@@ -82,7 +82,7 @@ export async function handleUpdate(
   // Chữ không có lệnh chỉ có nghĩa khi vừa bấm "Sửa tiền": nó là số tiền mới.
   if (!text.startsWith('/') && await handleNewAmount(env, chatId, text)) return;
 
-  const note = await loadNote(env);
+  const note = noteAtHand();
   const parsed = parseMessage(
     text, Date.now(), note.shortcodes, (year) => hasWorkbook(env, year),
   );
@@ -101,5 +101,5 @@ export async function handleUpdate(
   const exact: ExactEntry = {
     ...entry, amount: entry.amount.amount,
   };
-  await writeOrQueue(env, chatId, exact);
+  await acceptMessage(env, chatId, exact);
 }

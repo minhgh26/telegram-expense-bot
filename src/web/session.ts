@@ -171,14 +171,3 @@ export async function closeAllSessions(db: D1Database): Promise<number> {
   await db.prepare('DELETE FROM web_device').run();
   return (await db.prepare('DELETE FROM web_session').run()).meta.changes;
 }
-
-/** `false` = lần bấm Lưu này đã được nhận trước đó. */
-export async function claimEntryId(db: D1Database, id: string): Promise<boolean> {
-  const r = await db.prepare('INSERT OR IGNORE INTO web_entry (id, created_at) VALUES (?, ?)')
-    .bind(id, Date.now()).run();
-  return r.meta.changes > 0;
-}
-
-export async function releaseEntryId(db: D1Database, id: string): Promise<void> {
-  await db.prepare('DELETE FROM web_entry WHERE id = ?').bind(id).run();
-}

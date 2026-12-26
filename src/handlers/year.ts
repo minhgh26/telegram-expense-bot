@@ -1,8 +1,7 @@
-import { sheetName } from '../config';
 import type { Env } from '../env';
 import { AuthExpiredError } from '../graph/auth';
 import type { SheetData } from '../graph/sheet';
-import { readSheet } from '../graph/workbook';
+import { readMonthSheet } from './pending';
 import { hasWorkbook, missingWorkbookText } from '../graph/workbook-year';
 import { summarizeYear } from '../graph/year';
 import { vnToday } from '../parse/date';
@@ -38,7 +37,7 @@ export async function handleYear(env: Env, chatId: number, args: string): Promis
   let authExpired = false;
   const read = async (batch: number[]) => {
     const results = await Promise.allSettled(
-      batch.map((m) => readSheet(env, year, sheetName(m))));
+      batch.map((m) => readMonthSheet(env, year, m)));
     results.forEach((r, i) => {
       const month = batch[i]!;
       if (r.status === 'fulfilled') { sheets.push({ month, sheet: r.value }); return; }

@@ -1,3 +1,4 @@
+import { type EntryEvent, eventStatement } from './queue';
 import { DEFERRED_SOURCES, type DeferredSource } from './config';
 
 export interface StoredToken { refreshToken: string; accessToken: string | null; expiresAt: number }
@@ -50,18 +51,9 @@ export async function clearAccessToken(db: D1Database): Promise<void> {
   ).run();
 }
 
-export async function setLastWrite(db: D1Database, chatId: number, w: LastWrite): Promise<void> {
-  await db.prepare(
-    `INSERT INTO last_write (chat_id, sheet, table_name, row_index, values_json, created_at)
-     VALUES (?, ?, ?, ?, ?, ?)
-     ON CONFLICT(chat_id) DO UPDATE SET sheet = excluded.sheet, table_name = excluded.table_name,
-       row_index = excluded.row_index, values_json = excluded.values_json,
-       created_at = excluded.created_at`,
-  ).bind(chatId, w.sheet, w.tableName, w.rowIndex, w.valuesJson, Date.now()).run();
-}
-
-export async function clearLastWrite(db: D1Database, chatId: number): Promise<void> {
-  await db.prepare('DELETE FROM last_write WHERE chat_id = ?').bind(chatId).run();
+/** Bỏ bản ghi /undo của các khoản nhận từ `upTo` trở về trước; khoản nhận sau đó thì giữ. */
+export async function clearLastWrite(db: D1Database, chatId: number, upTo: number): Promise<void> {
+  await db.prepare('DELETE FROM last_write WHERE chat_id = ? AND created_at <= ?').bind(chatId, upTo).run();
 }
 
 /**
@@ -85,7 +77,7 @@ export async function takeLastWrite(db: D1Database, chatId: number): Promise<Tak
     sheet: string; table_name: string; row_index: number; values_json: string; created_at: number;
   }>();
   if (!r) return null;
-  await clearLastWrite(db, chatId);
+  await clearLastWrite(db, chatId, r.created_at);
   return {
     sheet: r.sheet, tableName: r.table_name,
     rowIndex: r.row_index, valuesJson: r.values_json, createdAt: r.created_at,
@@ -129,10 +121,13 @@ export const newEntryId = (): string => ENTRY_PREFIX + crypto.randomUUID().slice
 const toRecord = (r: { payload_json: string } | null): EntryRecord | null =>
   (r ? JSON.parse(r.payload_json) as EntryRecord : null);
 
-export async function putEntry(db: D1Database, r: EntryRecord): Promise<void> {
-  await db.prepare(
-    'INSERT OR REPLACE INTO pending_amount (id, chat_id, payload_json, created_at) VALUES (?, ?, ?, ?)',
-  ).bind(r.id, r.chatId, JSON.stringify(r), Date.now()).run();
+const entryStatement = (db: D1Database, r: EntryRecord) => db.prepare(
+  'INSERT OR REPLACE INTO pending_amount (id, chat_id, payload_json, created_at) VALUES (?, ?, ?, ?)',
+).bind(r.id, r.chatId, JSON.stringify(r), Date.now());
+
+/** `event`: thao tác vừa làm với khoản, ghi vào nhật ký trong cùng batch. */
+export async function putEntry(db: D1Database, r: EntryRecord, event?: EntryEvent): Promise<void> {
+  await db.batch([entryStatement(db, r), ...(event ? [eventStatement(db, event)] : [])]);
 }
 
 export async function getEntry(
@@ -203,72 +198,6 @@ export async function moveLastWrite(
       .bind(next.tableName, next.valuesJson, ...key)
     : db.prepare(`DELETE FROM last_write ${where}`).bind(...key)
   ).run();
-}
-
-export async function enqueue(db: D1Database, chatId: number, payloadJson: string): Promise<void> {
-  await db.prepare(
-    'INSERT INTO outbox (chat_id, payload_json, created_at) VALUES (?, ?, ?)',
-  ).bind(chatId, payloadJson, Date.now()).run();
-}
-
-/** Quá số lần này thì bot báo người dùng một lần rồi thôi thử. */
-export const MAX_ATTEMPTS = 20;
-
-export async function dueOutbox(db: D1Database, limit: number) {
-  const { results } = await db.prepare(
-    'SELECT id, chat_id, payload_json, attempts FROM outbox WHERE attempts < ? ORDER BY id LIMIT ?',
-  ).bind(MAX_ATTEMPTS, limit).all<{ id: number; chat_id: number; payload_json: string; attempts: number }>();
-  return results.map((r) => ({
-    id: r.id, chatId: r.chat_id, payloadJson: r.payload_json, attempts: r.attempts,
-  }));
-}
-
-/** Số khoản còn được thử ghi lại, của mọi tài khoản. */
-export async function countOutbox(db: D1Database): Promise<number> {
-  const r = await db.prepare('SELECT COUNT(*) AS n FROM outbox WHERE attempts < ?')
-    .bind(MAX_ATTEMPTS).first<{ n: number }>();
-  return r?.n ?? 0;
-}
-
-export async function isQueued(db: D1Database, id: number): Promise<boolean> {
-  return (await db.prepare('SELECT id FROM outbox WHERE id = ?').bind(id).first()) !== null;
-}
-
-/**
- * Lấy ra khỏi hàng đợi khoản mới nhất của chat, CHỈ KHI nó mới hơn khoản ghi vào Excel
- * gần nhất — lúc đó nó mới là "khoản gần nhất" mà /undo nói tới.
- */
-export async function takeNewestQueued(db: D1Database, chatId: number): Promise<string | null> {
-  const r = await db.prepare(
-    `DELETE FROM outbox WHERE id = (
-       SELECT id FROM outbox WHERE chat_id = ? AND attempts < ?
-          AND created_at > COALESCE((SELECT created_at FROM last_write WHERE chat_id = ?), 0)
-        ORDER BY id DESC LIMIT 1
-     ) RETURNING payload_json`,
-  ).bind(chatId, MAX_ATTEMPTS, chatId).first<{ payload_json: string }>();
-  return r?.payload_json ?? null;
-}
-
-export async function dropOutbox(db: D1Database, id: number): Promise<void> {
-  await db.prepare('DELETE FROM outbox WHERE id = ?').bind(id).run();
-}
-
-export async function bumpOutbox(db: D1Database, id: number, err: string): Promise<void> {
-  await db.prepare('UPDATE outbox SET attempts = attempts + 1, last_error = ? WHERE id = ?')
-    .bind(err.slice(0, 500), id).run();
-}
-
-export async function logWrite(
-  db: D1Database,
-  r: {
-    tableName: string; rowIndex: number; description: string;
-    amount: number; dateSerial: number;
-  },
-): Promise<void> {
-  await db.prepare(
-    `INSERT INTO write_log (table_name, row_index, description, amount, date_serial, created_at)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-  ).bind(r.tableName, r.rowIndex, r.description, r.amount, r.dateSerial, Date.now()).run();
 }
 
 export interface PendingAuth { codeVerifier: string; state: string; expiresAt: number; chatId: number | null }

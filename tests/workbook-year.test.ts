@@ -1,4 +1,9 @@
+// @ts-expect-error: dự án không cài @types/node.
+import { readFileSync, readdirSync } from 'node:fs';
+// @ts-expect-error: như trên. SQLite có sẵn trong Node.
+import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { d1Of } from './d1';
 import type { Env } from '../src/env';
 import worker from '../src/index';
 import { toExcelSerial } from '../src/parse/date';
@@ -9,20 +14,16 @@ interface GraphCall { method: string; url: string; body: string }
 function setup(withFile2027 = true, lastWrite: object | null = null) {
   const graph: GraphCall[] = [];
   const sent: string[] = [];
-  const row = (sql: string) => {
-    if (sql.includes('ms_token')) {
-      return { refresh_token: 'R', access_token: 'A', expires_at: Date.now() + 3_600_000 };
-    }
-    return sql.includes('last_write') ? lastWrite : null;
-  };
-  const stmt = (sql: string) => ({
-    bind: () => stmt(sql),
-    run: async () => ({ meta: { changes: 1 } }),
-    first: async () => row(sql),
-    all: async () => ({ results: [] }),
-  });
+  const sqlite = new DatabaseSync(':memory:');
+  for (const f of readdirSync('migrations').sort()) sqlite.exec(readFileSync(`migrations/${f}`, 'utf8'));
+  sqlite.prepare('INSERT INTO ms_token VALUES (1, ?, ?, ?)').run('R', 'A', Date.now() + 3_600_000);
+  if (lastWrite) {
+    const w = lastWrite as Record<string, any>;
+    sqlite.prepare('INSERT INTO last_write VALUES (1, ?, ?, ?, ?, ?)')
+      .run(w.sheet, w.table_name, w.row_index, w.values_json, w.created_at ?? 1);
+  }
   const env = {
-    DB: { prepare: stmt } as unknown as D1Database,
+    DB: d1Of(sqlite),
     MS_CLIENT_ID: 'C', TELEGRAM_BOT_TOKEN: 'B', TELEGRAM_SECRET: 'S', ALLOWED_CHAT_ID: '1',
     DRIVE_ITEM_ID: 'FILE26',
     ...(withFile2027 ? { DRIVE_ITEM_ID_2027: 'FILE27' } : {}),
@@ -75,7 +76,7 @@ describe('00:05 ngày 1/1/2027', () => {
     await send(`/food ${day} ăn tối 40k`);
     expect(new Set(added(graph))).toEqual(new Set(['FILE26 food_12']));
     expect(sent[0]).toContain('· 31/12/2026 →');
-    expect(sent[0]).toContain('Tổng chi T12/2026');
+    expect(sent.join('\n')).toContain('Tổng chi T12/2026');
   });
 
   it('/undo khoản của 31/12 → xoá trong file 2026', async () => {

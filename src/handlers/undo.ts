@@ -1,24 +1,43 @@
 import {
-  claimEntryByContent, restoreLastWrite, takeLastWrite, takeNewestQueued,
+  claimEntry, claimEntryByContent, restoreLastWrite, takeLastWrite,
 } from '../db';
 import type { Env } from '../env';
+import { withExcel } from '../graph/excel';
 import { findRowIndex } from '../graph/find-row';
 import type { RowValues } from '../graph/sheet';
 import { deleteRow, readTableRows } from '../graph/workbook';
 import { serialYear } from '../parse/date';
-import { decodeStoredEntry } from '../parse/message';
-import { editButtons, sendMessage } from '../telegram/api';
+import { dropQueued, eventStatement, newestQueued } from '../queue';
+import { editButtons, editMessage, sendMessage } from '../telegram/api';
 import { esc, formatVND } from '../telegram/format';
+import { EDIT_WAIT_MS } from './edit';
 import { failureText } from './failure';
-import { describeEntry, type ExactEntry } from './write';
+import { describeEntry, processQueued } from './write';
 
 export async function handleUndo(env: Env, chatId: number): Promise<void> {
-  // Khoản gần nhất có thể còn nằm trong hàng đợi ghi lại. Không xét nó trước thì /undo xoá
-  // nhầm khoản cũ hơn trong Excel, còn khoản người dùng muốn bỏ vẫn được ghi sau đó.
-  const queued = await takeNewestQueued(env.DB, chatId);
-  if (queued !== null) {
-    const entry = decodeStoredEntry<ExactEntry>(queued);
-    await sendMessage(env, chatId, `↩️ Đã bỏ khoản đang chờ ghi: ${describeEntry(entry)}`);
+  // Giữ khoá để không có khoản nào đang được ghi dở trong lúc quyết định bỏ khoản nào.
+  const done = await withExcel(env, EDIT_WAIT_MS, async (excel) => { await undo(excel, chatId); return true; });
+  if (!done) await sendMessage(env, chatId, '⏳ Bot đang ghi khoản khác vào Excel. Gửi lại /undo sau ít giây.');
+}
+
+async function undo(env: Env, chatId: number): Promise<void> {
+  // Khoản gần nhất có thể chưa vào Excel. Không xét nó trước thì /undo xoá nhầm khoản cũ hơn
+  // trong Excel, còn khoản người dùng muốn bỏ vẫn được ghi sau đó.
+  const queued = await newestQueued(env.DB, chatId);
+  if (queued && queued.entry.before === undefined) {
+    const line = describeEntry(queued.entry);
+    await dropQueued(env.DB, queued, 'undone', { where: 'queue' });
+    await sendMessage(env, chatId, `↩️ Đã bỏ khoản đang chờ ghi: ${line}`);
+    const r = queued.entry.entryId && await claimEntry(env.DB, chatId, queued.entry.entryId);
+    if (r) await editMessage(env, chatId, r.messageId, `↩️ Đã hoàn tác: ${line}`);
+    return;
+  }
+  // Lượt ghi trước đứt giữa chừng nên chưa rõ dòng đã vào Excel chưa: ghi cho xong rồi mới xoá.
+  if (queued && await processQueued(env, queued) !== 'written') {
+    await sendMessage(
+      env, chatId,
+      `⚠️ OneDrive đang lỗi nên chưa hoàn tác được: ${describeEntry(queued.entry)}. Gửi lại /undo sau ít phút.`,
+    );
     return;
   }
 
@@ -70,5 +89,9 @@ export async function handleUndo(env: Env, chatId: number): Promise<void> {
 
   // Gỡ nút dưới tin ✅ của khoản vừa xoá: còn nút thì bấm tiếp sẽ sửa nhầm khoản giống hệt.
   const entry = await claimEntryByContent(env.DB, chatId, last.tableName, last.valuesJson);
+  await eventStatement(env.DB, {
+    entryId: entry?.id ?? null, chatId, action: 'undone',
+    detail: { where: 'excel', table: last.tableName, values: expected },
+  }).run();
   if (entry) await editButtons(env, chatId, entry.messageId);
 }

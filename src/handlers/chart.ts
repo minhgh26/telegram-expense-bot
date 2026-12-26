@@ -1,11 +1,10 @@
-import { sheetName } from '../config';
 import type { Env } from '../env';
 import { categoryChart, yearChart } from '../chart/charts';
 import type { Canvas } from '../chart/canvas';
 import { encodePng } from '../chart/png';
 import { AuthExpiredError } from '../graph/auth';
 import { readSummary } from '../graph/summary';
-import { readRange } from '../graph/workbook';
+import { readMonthSheet } from './pending';
 import { hasWorkbook, missingWorkbookText } from '../graph/workbook-year';
 import { type ChartQuery, parseChartQuery } from '../parse/chart';
 import { type VNDate, vnToday } from '../parse/date';
@@ -18,7 +17,7 @@ import { failureText } from './failure';
 const SUMMARY_RANGE = 'M1:O200';
 
 const readMonth = async (env: Env, y: number, m: number) =>
-  readSummary(await readRange(env, y, sheetName(m), SUMMARY_RANGE));
+  readSummary(await readMonthSheet(env, y, m, SUMMARY_RANGE));
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 

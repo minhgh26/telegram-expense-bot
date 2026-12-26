@@ -298,9 +298,29 @@ async function pump() {
   if (offline) retryTimer = setTimeout(pump, 15000);
   renderTray();
   if (wrote && $('login').hidden) {
-    loadFrequent();
     if (wide.matches) loadMonth();
+    flush();
   }
+}
+
+/** Khoản đã lưu ở máy chủ. Trang còn mở thì nhờ máy chủ chuyển vào Excel ngay; hỏng thì thôi, bot tự làm sau. */
+let flushing = false;
+let flushAgain = false;
+async function flush() {
+  if (flushing) { flushAgain = true; return; }
+  flushing = true;
+  let left = Infinity;
+  try {
+    do {
+      flushAgain = false;
+      const before = left;
+      ({ left } = await api('flush', {}, { keepalive: false }));
+      if (left >= before) break;
+    } while ($('login').hidden && (left || flushAgain));
+  } catch (err) { console.error(err); }
+  flushing = false;
+  if (flushAgain && $('login').hidden) return flush();
+  if ($('login').hidden) loadFrequent();
 }
 addEventListener('online', pump);
 addEventListener('beforeunload', (e) => { if (having('wait', 'send', 'ask', 'fail').length) e.preventDefault(); });
@@ -355,12 +375,10 @@ let room = 0;
 /** Lời báo khi không có khoản nào phải xem. */
 function trayText(waiting) {
   if (offline && waiting.length) return 'Mất mạng, ' + waiting.length + ' khoản chờ gửi';
-  if (waiting.length) return 'Đang ghi ' + waiting[0].entry.description;
+  if (waiting.length) return 'Đang lưu ' + waiting[0].entry.description;
   const done = having('done');
-  const held = done.filter((j) => j.result === 'queued').length;
-  if (held) return 'OneDrive lỗi, bot giữ ' + held + ' khoản và tự ghi lại sau';
   if (done.some((j) => j.result === 'duplicate')) return 'Máy chủ đã nhận từ trước. Xem tin ✅ trong Telegram.';
-  return 'Đã ghi xong';
+  return 'Đã lưu';
 }
 
 const amountOf = (e) => (typeof e.amount === 'number' ? money(e.amount) : e.amount);
@@ -435,7 +453,7 @@ function renderTray() {
     $('tray-list').replaceChildren(...(showAll ? rest : []).map((job) => el('li', '',
       ...(stuck.includes(job) ? stuckLine(job) : [badgeOf(job), what(job, amountOf(job.entry)), el('small', '', 'chờ')]))));
     if (!left.length) {
-      const plain = having('done').every((j) => j.result === 'written');
+      const plain = having('done').every((j) => j.result === 'saved');
       clearTimer = setTimeout(() => { jobs = []; renderTray(); }, plain ? 2000 : 8000);
     }
   }

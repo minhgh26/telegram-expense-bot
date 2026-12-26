@@ -27,14 +27,16 @@ export interface SummaryTable {
   others: [label: string, amount: number][];
 }
 
-/** Đọc bảng tổng hợp M:O của sheet tháng. */
-export function readSummary(sheet: SheetData): SummaryTable {
+type Line = [label: string, amount: number, at: number];
+
+/** Các dòng của bảng tổng hợp, nhãn nhóm chi đã chuẩn hoá, kèm vị trí dòng trên sheet. */
+function summaryLines(sheet: SheetData): { spend: Line[]; total: Line | null; others: Line[] } {
   const off = colOffset(sheet.address);
-  const rows: [string, number][] = [];
-  for (const row of sheet.values) {
+  const rows: Line[] = [];
+  sheet.values.forEach((row, at) => {
     const v = num(cellAt(row, VALUE_COL, off));
-    if (v !== null) rows.push([text(cellAt(row, LABEL_COL, off)), v]);
-  }
+    if (v !== null) rows.push([text(cellAt(row, LABEL_COL, off)), v, at]);
+  });
 
   const totalAt = rows.findIndex(([label]) => label === TOTAL_LABEL);
   const isOther = (label: string) => LABELS.has(label) && !SPEND_LABELS.includes(label);
@@ -45,8 +47,26 @@ export function readSummary(sheet: SheetData): SummaryTable {
   const names = resolveSpendNames(spend.map(([label]) => label));
 
   return {
-    spend: spend.map(([, v], i) => [names[i]!, v]),
-    total: totalAt === -1 ? 0 : rows[totalAt]![1],
+    spend: spend.map(([, v, at], i) => [names[i]!, v, at]),
+    total: totalAt === -1 ? null : rows[totalAt]!,
     others: rows.filter(([label]) => isOther(label)),
   };
+}
+
+const pair = ([label, amount]: Line): [string, number] => [label, amount];
+
+/** Đọc bảng tổng hợp M:O của sheet tháng. */
+export function readSummary(sheet: SheetData): SummaryTable {
+  const { spend, total, others } = summaryLines(sheet);
+  return { spend: spend.map(pair), total: total?.[1] ?? 0, others: others.map(pair) };
+}
+
+/** Cộng một khoản chưa có trong file vào bảng tổng hợp của bản sheet đã đọc. Sửa thẳng vào `sheet`. */
+export function addToSummary(sheet: SheetData, label: string, amount: number, spend: boolean): void {
+  const col = VALUE_COL - colOffset(sheet.address);
+  const lines = summaryLines(sheet);
+  const line = [...lines.spend, ...lines.others].find(([l]) => l === label);
+  for (const l of [line, spend ? lines.total : null]) {
+    if (l) sheet.values[l[2]]![col] = l[1] + amount;
+  }
 }
