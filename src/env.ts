@@ -1,6 +1,6 @@
 export interface Env {
   DB: D1Database;
-  /** Workers AI, chỉ để so nghĩa hai mô tả. Thiếu thì bot vẫn chạy, chỉ bỏ bước đó. */
+  /** Workers AI: so nghĩa hai mô tả, đọc ảnh biên lai. Thiếu thì bot vẫn chạy, chỉ bỏ hai việc đó. */
   AI?: Ai;
   MS_CLIENT_ID: string;
   /** File của năm `WORKBOOK_YEAR`. */

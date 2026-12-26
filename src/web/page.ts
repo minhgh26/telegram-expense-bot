@@ -4,7 +4,7 @@ import { DEFERRED_ALLOWED } from '../parse/message';
 const THEME = '#0b5d63';
 
 /** Nét vẽ 24×24 của từng nhóm và của thanh dưới cùng. */
-const ICONS: Record<CategoryKey | 'add' | 'chart' | 'pen' | 'left' | 'right', string> = {
+const ICONS: Record<CategoryKey | 'close' | 'add' | 'chart' | 'pen' | 'left' | 'right', string> = {
   food: 'M3 11h18a9 9 0 0 1-18 0zM8 21h8M9 7.5c0-1.6 1-1.6 1-3.2M14 7.5c0-1.6 1-1.6 1-3.2',
   eat_out: 'M7 3v18M4 3v5a3 3 0 0 0 6 0V3M17 21V3c-2.4 1-4 4-4 7.5V14h4',
   transport: 'M4 17v-5l1.8-5.2A2 2 0 0 1 7.7 5.5h8.6a2 2 0 0 1 1.9 1.3L20 12v5zM4 12h16M6 17v2.5M18 17v2.5M7.5 14.5h.01M16.5 14.5h.01',
@@ -15,6 +15,7 @@ const ICONS: Record<CategoryKey | 'add' | 'chart' | 'pen' | 'left' | 'right', st
   invest: 'M3 17l6-6 4 4 8-8M15.5 7H21v5.5',
   saving: 'M5 6c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6',
   add: 'M12 5v14M5 12h14',
+  close: 'M6.5 6.5l11 11M17.5 6.5l-11 11',
   left: 'M14.5 6l-6 6 6 6',
   right: 'M9.5 6l6 6-6 6',
   pen: 'M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 3L8 18.5zM14.5 6l3 3',
@@ -65,7 +66,8 @@ export const HTML = `<!doctype html>
   <form id="entry-form" autocomplete="off">
     <section class="hero duo">
       <div class="slip"><label class="cell"><i aria-hidden="true">₫</i><input id="amount" class="line" aria-label="Số tiền, 40 là 40k" maxlength="20" autocapitalize="off" spellcheck="false" placeholder="Số tiền" required></label>
-      <label class="cell">${icon('pen')}<input id="description" class="line" aria-label="Mô tả" maxlength="120" autocapitalize="none" placeholder="Mô tả" required></label></div>
+      <label class="cell">${icon('pen')}<input id="description" class="line" aria-label="Mô tả" maxlength="120" autocapitalize="none" placeholder="Mô tả" required><button type="button" id="description-clear" tabindex="-1" aria-label="Xoá mô tả" title="Xoá mô tả">${icon('close')}</button></label></div>
+      <div id="photo" hidden><button type="button" id="photo-thumb" aria-label="Xem ảnh cỡ lớn"><canvas width="88" height="88"></canvas></button><p id="photo-note" role="status"></p><button type="button" id="photo-again">Đọc lại</button><button type="button" id="photo-drop" aria-label="Bỏ ảnh">${icon('close')}</button></div>
     </section>
     <section id="frequent" aria-label="Khoản hay ghi, bấm để điền vào ô, ấn giữ để đổi vị trí hoặc xoá" hidden>
       <div id="frequent-list" class="quick"></div>
@@ -106,11 +108,15 @@ export const HTML = `<!doctype html>
 <div class="cal-week" aria-hidden="true">${['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((d) => `<span>${d}</span>`).join('')}</div>
 <div id="cal-days"></div>
 </div>
+<div id="photo-big" popover role="dialog" aria-label="Ảnh đang ghi, bấm để đóng"><canvas></canvas></div>
 <template id="bin"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="lid" d="M4.5 6.5h15M9.5 6.5V4h5v2.5"/><path d="M6.5 9.5 7.4 20h9.2l.9-10.5M10.4 12.5v4.5M13.6 12.5v4.5"/></svg></template>
 <nav id="tabs" hidden><a href="#ghi" id="tab-ghi">${icon('add')}Ghi khoản</a><a href="#thang" id="tab-thang">${icon('chart')}Tháng này</a></nav>
 </body>
 </html>
 `;
+
+/** Nơi Android gửi ảnh tới khi người dùng bấm Chia sẻ rồi chọn Chi tiêu. sw.js chặn lại ngay trên máy. */
+export const SHARE_PATH = '/web/chia-se';
 
 export const MANIFEST = JSON.stringify({
   id: '/web', name: 'Chi tiêu', short_name: 'Chi tiêu', lang: 'vi',
@@ -119,6 +125,10 @@ export const MANIFEST = JSON.stringify({
   icons: [192, 512].map((n) => ({
     src: `/web/icon-${n}.png`, sizes: `${n}x${n}`, type: 'image/png', purpose: 'any maskable',
   })),
+  share_target: {
+    action: SHARE_PATH, method: 'POST', enctype: 'multipart/form-data',
+    params: { files: [{ name: 'anh', accept: ['image/*'] }] },
+  },
   shortcuts: [['Ghi khoản', 'ghi'], ['Xem tháng này', 'thang']].map(([name, hash]) => ({
     name, url: `/web#${hash}`, icons: [{ src: '/web/icon-192.png', sizes: '192x192' }],
   })),
@@ -162,6 +172,22 @@ body:has(>#login:not([hidden])){padding:0}
 #amount{font-weight:700}
 #code{background:rgb(255 255 255/.15);border-radius:12px;height:54px;padding:0 14px;letter-spacing:.04em}
 #code:focus{box-shadow:0 0 0 2px var(--on)}
+
+#description-clear{flex:none;display:grid;place-items:center;width:40px;height:44px;margin:0 -10px 0 -6px;padding:0;background:none;box-shadow:none;color:var(--muted)}
+#description-clear svg{width:20px;height:20px;padding:0;background:none;color:inherit}
+#description:placeholder-shown+button{display:none}
+#photo{display:flex;align-items:center;gap:10px;height:44px;margin-top:10px}
+#photo button{flex:none;min-height:0;height:44px;box-shadow:none;background:rgb(255 255 255/.16);color:var(--on)}
+#photo-thumb{width:44px;padding:0;overflow:hidden}
+#photo-thumb canvas{display:block;width:44px;height:44px}
+#photo-note{flex:1;font-size:14px;line-height:1.25}
+#photo.busy #photo-note{animation:wait 1.2s ease-in-out infinite alternate}
+@keyframes wait{to{opacity:.55}}
+#photo-again{padding:0 14px;font-size:14px;font-weight:600}
+#photo #photo-drop{display:grid;place-items:center;width:44px;padding:0;background:none}
+#photo-big{padding:0;border:0;border-radius:16px;overflow:hidden;background:none;max-width:none;max-height:none}
+#photo-big::backdrop{background:rgb(6 24 26/.7)}
+#photo-big canvas{display:block;max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px)}
 
 button{min-height:44px;border:0;border-radius:12px;background:var(--card);box-shadow:var(--shade);padding:8px 18px;cursor:pointer}
 button:active{transform:scale(.98)}
@@ -297,7 +323,7 @@ nav a[aria-current]{color:color-mix(in srgb,var(--brand2),#fff var(--lift));font
 #tray .more{display:flex;align-items:center;justify-content:center;gap:5px;width:44px;min-height:28px;padding:0;background:color-mix(in srgb,var(--c) 14%,var(--card));color:color-mix(in srgb,var(--c),var(--ink) 25%);box-shadow:none}
 #tray .more::after{content:"";width:6px;height:6px;margin-top:3px;border:solid currentColor;border-width:2px 0 0 2px;transform:rotate(45deg)}
 #tray .more.open::after{margin-top:-3px;transform:rotate(225deg)}
-@media(prefers-reduced-motion:reduce){#save,.cell::after,.pick span,.tiles svg,.tiles span::before,nav a{transition:none!important}#tray .mark{animation:none!important}#tray .track i{transition:none}#tray .binned,#tray .binned .lid{animation:none}}
+@media(prefers-reduced-motion:reduce){#save,.cell::after,.pick span,.tiles svg,.tiles span::before,nav a{transition:none!important}#tray .mark{animation:none!important}#tray .track i{transition:none}#tray .binned,#tray .binned .lid,#photo.busy #photo-note{animation:none}}
 #toast{position:fixed;z-index:1;left:14px;right:14px;top:calc(12px + env(safe-area-inset-top));max-width:492px;margin:0 auto;padding:14px 16px;border-radius:14px;background:var(--ink);color:var(--bg);box-shadow:0 8px 28px rgb(0 0 0/.28)}
 #toast:has(button){display:flex;align-items:center;gap:12px}
 #toast button{flex:none;margin-left:auto;min-height:36px;padding:0 14px;background:color-mix(in srgb,var(--bg) 18%,var(--ink));color:inherit;box-shadow:none;font-weight:600}

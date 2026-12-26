@@ -5,8 +5,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Env } from '../src/env';
 import worker from '../src/index';
-import { CLIENT_JS } from '../src/web/client';
-import { HTML } from '../src/web/page';
+import { CLIENT_JS, SW_JS } from '../src/web/client';
+import { HTML, MANIFEST } from '../src/web/page';
+import { readAmount } from '../src/web/photo';
 
 const CHAT = 111;
 const OTHER = 222;
@@ -127,7 +128,7 @@ describe('chưa đăng nhập', () => {
 
   it('khung trang không chứa số liệu hay id file, có đủ header bảo vệ', async () => {
     const { call } = setup();
-    for (const p of ['/web', '/web/app.js', '/web/style.css', '/web/manifest.webmanifest', '/web/icon-192.png', '/web/api/month', '/web/khong-co']) {
+    for (const p of ['/web', '/web/app.js', '/web/sw.js', '/web/style.css', '/web/manifest.webmanifest', '/web/icon-192.png', '/web/api/month', '/web/khong-co']) {
       const r = await call(p);
       expect(r.headers.get('content-security-policy')).toContain("default-src 'none'");
       expect(r.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
@@ -584,7 +585,120 @@ describe('số liệu', () => {
   });
 });
 
+describe('đọc ảnh biên lai', () => {
+  const IMAGE = 'data:image/jpeg;base64,/9j/AAAA';
+  const GOOD = {
+    amount: '85.000đ', description: 'ăn trưa', date: '2026-08-09', category: 'eat_out', source: null,
+  };
+  async function start(answer: unknown = GOOD) {
+    const t = setup();
+    const run = vi.fn(async (_model: string, _input: unknown) => {
+      if (answer instanceof Error) throw answer;
+      return { choices: [{ message: { content: typeof answer === 'string' ? answer : JSON.stringify(answer) } }] };
+    });
+    t.env.AI = { run } as unknown as Ai;
+    const cookie = await t.signIn();
+    const read = async (image: unknown = IMAGE) => {
+      const r = await t.call('/web/api/photo', { cookie, body: { image } });
+      return { status: r.status, body: await r.json() as Record<string, unknown> };
+    };
+    return { ...t, run, cookie, read };
+  }
+
+  it('trả các ô đã đọc, không ghi gì vào Excel và không nhắn gì vào Telegram', async () => {
+    const { read, run, state } = await start();
+    const told = state.replies.length;
+    expect(await read()).toEqual({ status: 200, body: { ...GOOD, amount: 85_000 } });
+    expect(JSON.stringify(run.mock.calls[0]![1])).toContain(IMAGE);
+    expect(state.rows).toEqual([]);
+    expect(state.replies).toHaveLength(told);
+  });
+
+  it('chưa đăng nhập → 401; trang khác → 403; không phải ảnh JPEG hoặc quá lớn → 400; đều không hỏi AI', async () => {
+    const { call, cookie, read, run } = await start();
+    expect((await call('/web/api/photo', { body: { image: IMAGE } })).status).toBe(401);
+    expect((await call('/web/api/photo', { cookie, body: { image: IMAGE }, headers: { origin: 'https://evil.example' } })).status).toBe(403);
+    for (const image of [null, 1, '', 'https://evil.example/a.jpg', 'data:image/svg+xml;base64,AAAA', `${IMAGE}"`, `data:image/jpeg;base64,${'A'.repeat(1_600_000)}`]) {
+      expect((await read(image)).status).toBe(400);
+    }
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('ô nào AI trả lời sai dạng thì để trống, các ô khác vẫn dùng được', async () => {
+    const { read } = await start({
+      amount: 'khoảng 85', description: '=HYPERLINK("x")', date: '2026-08-11', category: 'an_choi', source: 'hsbc',
+    });
+    expect((await read()).body).toEqual({ amount: null, description: null, date: null, category: null, source: null });
+  });
+
+  it('ngày quá cũ, không có thật, hoặc của năm chưa có file → để trống', async () => {
+    for (const date of ['2025-08-09', '2026-02-30', '09/08/2026', 20260809]) {
+      expect((await (await start({ ...GOOD, date })).read()).body.date).toBeNull();
+    }
+  });
+
+  it('nguồn trả sau chỉ giữ cho nhóm chi tiêu', async () => {
+    expect((await (await start({ ...GOOD, source: 'zlp' })).read()).body.source).toBe('zlp');
+    expect((await (await start({ ...GOOD, category: 'income', source: 'zlp' })).read()).body.source).toBeNull();
+  });
+
+  it('nhóm: mô tả từng ghi thì theo nhóm hay dùng nhất, chưa từng thì theo AI; AI được xem các khoản đã ghi, không có số tiền', async () => {
+    const { sqlite, read, run } = await start({ ...GOOD, description: 'NV' });
+    const log = sqlite.prepare('INSERT INTO write_log (created_at, table_name, row_index, description, amount) VALUES (?, ?, 0, ?, ?)');
+    for (const [table, d] of [['force_8', 'nv'], ['force_7', '[zlp] nv'], ['other_8', 'nv'], ['transport_8', 'gửi xe']]) log.run(NOW, table, d, 7_654_321);
+    expect((await read()).body).toMatchObject({ description: 'NV', category: 'force' });
+    const asked = JSON.stringify(run.mock.calls[0]![1]);
+    expect(asked).toContain('gửi xe');
+    expect(asked).not.toContain('7654321');
+    expect((await (await start(GOOD)).read()).body.category).toBe('eat_out');
+  });
+
+  it('AI viết thêm lời quanh JSON thì vẫn đọc được', async () => {
+    expect((await (await start(`Đây:\n\`\`\`json\n${JSON.stringify(GOOD)}\n\`\`\``)).read()).body.amount).toBe(85_000);
+  });
+
+  it('AI lỗi, trả lời linh tinh, hoặc hết lượt miễn phí → báo rõ; log không có nội dung ảnh', async () => {
+    expect(await (await start(new Error('503'))).read()).toMatchObject({ status: 503 });
+    expect(await (await start('Biên lai của NGUYEN VAN A')).read()).toMatchObject({ status: 503 });
+    const { status, body } = await (await start(new Error('3036: you have used up your daily free allocation'))).read();
+    expect(status).toBe(429);
+    expect(body.error).toContain('Hết lượt AI miễn phí');
+    const log = JSON.stringify(vi.mocked(console.error).mock.calls);
+    expect(log).not.toMatch(/NGUYEN VAN A|base64/);
+  });
+
+  it('quá 60 ảnh một ngày thì thôi hỏi AI, hôm sau đọc lại được', async () => {
+    const { read, run } = await start();
+    for (let i = 0; i < 60; i++) expect((await read()).status).toBe(200);
+    expect((await read()).status).toBe(429);
+    expect(run).toHaveBeenCalledTimes(60);
+    vi.setSystemTime(NOW + DAY);
+    expect((await read()).status).toBe(200);
+  });
+
+  it.each([
+    ['85.000đ', 85_000], ['85,000 VND', 85_000], ['-1.250.000 ₫', 1_250_000], ['1,250,000.00 VND', 1_250_000],
+    ['VND 85.000', 85_000], ['500đ', 500], [85000, 85_000],
+    ['85.5', null], ['1.25.000', null], ['85.000 + 5.000', null], ['0đ', null], ['', null], [null, null],
+  ])('số tiền %s → %s', (raw, amount) => expect(readAmount(raw)).toBe(amount));
+
+  it('chia sẻ mà sw.js chưa chạy → về trang kèm lời báo, máy chủ không giữ ảnh', async () => {
+    const { env } = setup();
+    const { share_target: target } = JSON.parse(MANIFEST);
+    const form = new FormData();
+    form.append(target.params.files[0].name, new Blob(['x'], { type: 'image/png' }), 'a.png');
+    const r = await worker.fetch(new Request(ORIGIN + target.action, { method: 'POST', body: form }), env);
+    expect(r.status).toBe(303);
+    expect(r.headers.get('location')).toBe('/web#anh-loi');
+  });
+});
+
 describe('mã chạy trong trình duyệt', () => {
+  it('sw.js: đúng cú pháp, không lưu ảnh, không gọi mạng', () => {
+    expect(() => new Function(SW_JS)).not.toThrow();
+    expect(SW_JS).not.toMatch(/caches|indexedDB|fetch\(/);
+  });
+
   it('đúng cú pháp, không có đường chèn HTML, không lưu gì trên máy', () => {
     expect(() => new Function(CLIENT_JS)).not.toThrow();
     expect(CLIENT_JS).not.toMatch(/innerHTML|outerHTML|insertAdjacent|document\.write|eval\(|localStorage|sessionStorage/);

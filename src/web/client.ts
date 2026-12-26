@@ -1,3 +1,5 @@
+import { SHARE_PATH } from './page';
+
 /**
  * Mã chạy trong trình duyệt, gửi nguyên văn ở /web/app.js. Nằm trong một chuỗi vì cách deploy của
  * dự án chỉ có một module. Không dùng dấu ` và ${ ở trong.
@@ -19,14 +21,14 @@ const el = (tag, cls, ...kids) => {
   return e;
 };
 
-async function api(path, body) {
+async function api(path, body, more) {
   let res;
   // Mạng chập chờn có thể treo mãi không báo lỗi, làm kẹt các khoản đang chờ phía sau.
   const signal = AbortSignal.timeout(60000);
   try {
     res = await fetch('/web/api/' + path, body === undefined ? { signal } : {
       // keepalive: đóng trang ngay sau khi bấm thì yêu cầu vẫn đi tới nơi.
-      signal, keepalive: true, method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+      signal, keepalive: true, method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), ...more,
     });
   } catch {
     throw Object.assign(new Error(OFFLINE), { offline: true });
@@ -64,6 +66,7 @@ function clearNumbers() {
 
 function showLogin() {
   clearNumbers();
+  if ($('photo-big').matches(':popover-open')) $('photo-big').hidePopover();
   for (const id of ['add', 'month', 'tabs']) $(id).hidden = true;
   $('login').hidden = false;
   renderTray();
@@ -90,7 +93,7 @@ $('login-form').addEventListener('submit', async (e) => {
 $('logout').addEventListener('click', async () => {
   const left = having('wait', 'send', 'ask', 'fail').length;
   if (left && !confirm('Còn ' + left + ' khoản chưa ghi xong. Đăng xuất sẽ bỏ các khoản đó. Vẫn đăng xuất?')) return;
-  try { await api('logout', {}); jobs = []; showLogin(); } catch (err) { toast(err.message); }
+  try { await api('logout', {}); jobs = []; dropPhoto(); $('amount').value = $('description').value = ''; showLogin(); } catch (err) { toast(err.message); }
 });
 
 // ── Ghi khoản ──────────────────────────────────────────────
@@ -148,6 +151,11 @@ function showDay() {
   document.querySelector('#day-other+span em').textContent = other
     ? ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][new Date(Date.UTC(y, m - 1, d)).getUTCDay()] + ' ' + d + '/' + m
     : 'Ngày khác';
+}
+function pickDate(iso) {
+  pick('day', ['0', '1'].find((back) => vnDate(Number(back)) === iso) || 'other');
+  $('date').value = iso;
+  showDay();
 }
 $('entry-form').addEventListener('change', () => { syncSources(); showDay(); });
 
@@ -327,10 +335,7 @@ function edit(job) {
   $('description').value = e.description;
   pick('category', e.category);
   pick('source', e.source);
-  const day = ['0', '1'].find((back) => vnDate(Number(back)) === e.date) || 'other';
-  pick('day', day);
-  $('date').value = e.date;
-  showDay();
+  pickDate(e.date);
   syncSources();
   remove(job);
   location.hash = '#ghi';
@@ -441,6 +446,11 @@ function renderTray() {
   document.documentElement.style.setProperty('--tray', room + 'px');
 }
 
+$('description-clear').addEventListener('click', () => {
+  $('description').value = '';
+  $('description').focus();
+});
+
 /** Khoản đang nằm trong các ô nhập. */
 const typed = () => ({
   amount: $('amount').value.trim(),
@@ -455,6 +465,7 @@ $('entry-form').addEventListener('submit', (e) => {
   const day = picked('day').value;
   const typing = document.activeElement.classList.contains('line');
   enqueue(typed());
+  dropPhoto();
   $('amount').value = '';
   $('description').value = '';
   // "Ngày khác" thì giữ cả ngày đã chọn, để ghi bù nhiều khoản của một ngày cũ.
@@ -465,16 +476,142 @@ $('entry-form').addEventListener('submit', (e) => {
   if (typing || wide.matches) $('amount').focus();
 });
 
+/** Số đồng viết như người dùng gõ. Dưới 1.000đ phải kèm "k", vì số trần nhỏ được hiểu là nghìn. */
+const asTyped = (n) => (n < 1000 ? n / 1000 + 'k' : brief(n));
+
 /** Điền sẵn khoản hay ghi, chưa lưu: người dùng còn chọn ngày rồi mới bấm Lưu. Ngày đang chọn giữ nguyên. */
 function fill(f) {
-  // Dưới 1.000đ phải kèm "k", vì số trần nhỏ được hiểu là nghìn.
-  $('amount').value = f.amount < 1000 ? f.amount / 1000 + 'k' : brief(f.amount);
+  $('amount').value = asTyped(f.amount);
   $('description').value = f.description;
   pick('category', f.category);
   syncSources();
   pick('source', f.source);
   animatePicks();
   for (const id of ['amount', 'description']) motion($(id), [{}, { scale: 1.04, offset: .4 }, {}], 300);
+}
+
+// ── Ảnh biên lai ───────────────────────────────────────────
+// Ảnh tới bằng nút Chia sẻ của app khác (qua sw.js), dán, hoặc kéo vào trang. AI đọc rồi điền vào ô, không
+// bao giờ tự lưu. Ảnh chỉ nằm trong bộ nhớ của trang, mất khi lưu, khi bỏ, hoặc khi đóng trang.
+const PHOTO_SIDE = 1600;
+let photo = null;
+
+function photoNote(text, state) {
+  $('photo').className = state;
+  $('photo-note').textContent = text;
+  $('photo-again').hidden = state !== 'retry';
+}
+
+/** Vẽ lại ảnh cho nhỏ đi. Việc này cũng bỏ luôn vị trí chụp và thông tin máy nằm trong file. */
+function drawPhoto(bitmap) {
+  const { width: w, height: h } = bitmap;
+  const big = $('photo-big').firstElementChild;
+  const scale = Math.min(1, PHOTO_SIDE / Math.max(w, h));
+  big.width = Math.max(1, Math.round(w * scale));
+  big.height = Math.max(1, Math.round(h * scale));
+  const paint = big.getContext('2d');
+  paint.fillStyle = '#fff';
+  paint.fillRect(0, 0, big.width, big.height);
+  paint.drawImage(bitmap, 0, 0, big.width, big.height);
+  const thumb = $('photo-thumb').firstElementChild;
+  const side = Math.min(w, h);
+  thumb.getContext('2d').drawImage(bitmap, (w - side) / 2, (h - side) / 2, side, side, 0, 0, thumb.width, thumb.height);
+  return big.toDataURL('image/jpeg', 0.85);
+}
+
+async function takePhoto(file) {
+  // Ô còn chữ của khoản khác mà điền chồng lên thì thành số tiền của ảnh này, mô tả của khoản kia.
+  if ($('amount').value || $('description').value) { toast('Lưu hoặc xoá khoản đang nhập trước đã.'); return; }
+  let bitmap;
+  try { bitmap = await createImageBitmap(file); } catch { toast('Không mở được ảnh này.'); return; }
+  dropPhoto();
+  photo = { image: drawPhoto(bitmap), sent: false };
+  bitmap.close();
+  $('photo').hidden = false;
+  photoNote('Chờ đăng nhập để đọc ảnh', '');
+  readPhoto();
+}
+
+async function readPhoto() {
+  if (!photo || photo.sent || !$('login').hidden) return;
+  const mine = photo;
+  mine.sent = true;
+  photoNote('Đang đọc ảnh…', 'busy');
+  const before = typed();
+  try {
+    // Trình duyệt chỉ cho keepalive tới 64 KB, ảnh lớn hơn thế.
+    const r = await api('photo', { image: mine.image }, { keepalive: false });
+    if (photo === mine) fillFromPhoto(r, before);
+  } catch (err) {
+    if (photo !== mine) return;
+    mine.sent = false;
+    // Hết phiên: đăng nhập lại xong thì start() đọc tiếp.
+    if (!$('login').hidden) photoNote('Chờ đăng nhập để đọc ảnh', '');
+    else photoNote(err.offline ? 'Mất mạng, chưa đọc được ảnh.' : err.message, err.offline || err.status === 503 ? 'retry' : '');
+  }
+}
+
+/** Chỉ điền ô người dùng chưa đụng tới trong lúc chờ. Ô nào AI không chắc thì nêu tên ra. */
+function fillFromPhoto(r, before) {
+  const now = typed();
+  const same = (name) => now[name] === before[name];
+  const unsure = [];
+  const fillLine = (id, value, name) => {
+    if ($(id).value) return;
+    if (!value) { unsure.push(name); return; }
+    $(id).value = photo[id] = value;
+    motion($(id), [{}, { scale: 1.04, offset: .4 }, {}], 300);
+  };
+  fillLine('amount', r.amount && asTyped(r.amount), 'số tiền');
+  fillLine('description', r.description, 'mô tả');
+  if (same('category')) {
+    if (r.category) { pick('category', r.category); syncSources(); } else unsure.push('nhóm');
+    if (r.category && r.source && same('source')) pick('source', r.source);
+  }
+  if (same('date')) { if (r.date) pickDate(r.date); else unsure.push('ngày'); }
+  animatePicks();
+  photoNote(unsure.length ? 'Chưa rõ ' + unsure.join(', ') + '. Bạn xem lại giúp.' : 'Đã điền, nhóm do AI chọn. Xem lại rồi bấm Lưu.', '');
+}
+
+function dropPhoto() {
+  photo = null;
+  $('photo').hidden = true;
+  if ($('photo-big').matches(':popover-open')) $('photo-big').hidePopover();
+  for (const c of document.querySelectorAll('#photo canvas,#photo-big canvas')) c.getContext('2d').clearRect(0, 0, c.width, c.height);
+}
+
+$('photo-drop').addEventListener('click', () => {
+  // Bỏ ảnh thì bỏ luôn chữ lấy từ ảnh, trừ chữ người dùng đã sửa.
+  for (const id of ['amount', 'description']) if (photo && $(id).value === photo[id]) $(id).value = '';
+  dropPhoto();
+});
+$('photo-again').addEventListener('click', readPhoto);
+$('photo-thumb').addEventListener('click', () => $('photo-big').showPopover());
+$('photo-big').addEventListener('click', () => $('photo-big').hidePopover());
+
+const imageIn = (data) => [...data.files].find((f) => f.type.startsWith('image/'));
+addEventListener('paste', (e) => {
+  const file = $('login').hidden && imageIn(e.clipboardData);
+  if (file) { e.preventDefault(); takePhoto(file); }
+});
+// Thả trượt ra ngoài mà không chặn thì trình duyệt mở luôn file đó, mất trang đang nhập.
+addEventListener('dragover', (e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); });
+addEventListener('drop', (e) => {
+  if (!e.dataTransfer.files.length) return;
+  e.preventDefault();
+  if (!$('login').hidden) return;
+  const file = imageIn(e.dataTransfer);
+  if (file) takePhoto(file); else toast('Chỉ đọc được ảnh.');
+});
+
+const sw = navigator.serviceWorker;
+if (sw) {
+  sw.addEventListener('message', (e) => { if (e.data.image) takePhoto(e.data.image); });
+  sw.startMessages();
+  if (sw.controller) sw.controller.postMessage('lay-anh');
+  const url = '/web/sw.js';
+  const script = window.trustedTypes ? trustedTypes.createPolicy('sw', { createScriptURL: () => url }).createScriptURL('') : url;
+  sw.register(script, { scope: '/web' }).catch(console.error);
 }
 
 async function loadFrequent() {
@@ -789,11 +926,41 @@ async function start() {
   if (location.hash.startsWith('#ma-')) { showLogin(); return; }
   $('login').hidden = true;
   $('tabs').hidden = false;
+  const lost = location.hash === '#anh-loi';
+  if (lost) history.replaceState(null, '', '/web#ghi');
   route();
+  if (lost) toast('Chưa nhận được ảnh. Bạn chia sẻ lại lần nữa giúp.');
   pump();
+  readPhoto();
   await loadFrequent();
 }
 syncSources();
 start();
 }
+`;
+
+/**
+ * Service worker, chỉ làm một việc: nhận ảnh Android chia sẻ tới rồi đưa cho trang. Ảnh nằm trong bộ nhớ
+ * tối đa một phút, không ghi vào Cache hay ổ đĩa. Mọi yêu cầu khác đi thẳng ra mạng như không có nó.
+ */
+export const SW_JS = String.raw`'use strict';
+let image = null;
+let done = () => {};
+addEventListener('install', () => skipWaiting());
+addEventListener('activate', (e) => e.waitUntil(clients.claim()));
+addEventListener('fetch', (e) => {
+  if (e.request.method !== 'POST' || new URL(e.request.url).pathname !== '${SHARE_PATH}') return;
+  e.respondWith((async () => {
+    const file = await e.request.formData().then((form) => form.get('anh'), () => null);
+    image = file instanceof File ? file : null;
+    return Response.redirect('/web' + (image ? '#ghi' : '#anh-loi'), 303);
+  })());
+  // Giữ cho trình duyệt không tắt mã này trước khi trang kịp hỏi lấy ảnh.
+  e.waitUntil(new Promise((resolve) => { done = resolve; setTimeout(resolve, 60000); }).then(() => { image = null; }));
+});
+addEventListener('message', (e) => {
+  if (e.data !== 'lay-anh' || !image) return;
+  e.source.postMessage({ image });
+  done();
+});
 `;

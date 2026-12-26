@@ -8,12 +8,12 @@ import type { VNDate } from '../parse/date';
 import { DEFERRED_ALLOWED, expandShortcodes } from '../parse/message';
 import type { NoteConfig } from '../note';
 
-const MAX_DESCRIPTION = 120;
+export const MAX_DESCRIPTION = 120;
 const MAX_AMOUNT = 100_000_000_000;
 export const ENTRY_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 /** Excel hiểu ô bắt đầu bằng các ký tự này là công thức (hoặc nuốt mất dấu nháy đầu). */
-const FORMULA = /^[=+\-@']/;
+export const FORMULA = /^[=+\-@']/;
 
 export type EntryInput =
   | { ok: true; id: string; entry: ExactEntry }
@@ -21,7 +21,7 @@ export type EntryInput =
   | { ok: false; choices: [number, number] }
   | { ok: false; error: string };
 
-function parseIsoDate(s: string): VNDate | null {
+export function parseIsoDate(s: string): VNDate | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
   if (!m) return null;
   const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
@@ -109,6 +109,40 @@ type Quick = Omit<Frequent, 'id'>;
 const quickKey = (f: Quick) => JSON.stringify([f.category, f.source, f.description.toLowerCase(), f.amount]);
 const quickId = async (key: string) => (await sha256Base64Url(key)).slice(0, 16);
 
+interface LoggedRow { table_name: string; description: string | null; amount: number | null; n: number }
+
+/** Một dòng nhật ký ghi → khoản, `null` nếu dòng không đủ hoặc là của thứ khác. */
+function loggedEntry(r: LoggedRow): Quick | null {
+  // "food_12" → "food": cùng một khoản ở các tháng khác nhau thì gộp lại.
+  const category = r.table_name.replace(/_\d+$/, '');
+  const m = /^(?:\[(\w+)\]\s*)?(.*)$/s.exec(r.description ?? '')!;
+  const token = m[1]?.toLowerCase();
+  const source = token && isDeferredSource(token) ? token : null;
+  const description = m[2]!.trim();
+  if (!isCategory(category) || !description || !r.amount || (token && !source)) return null;
+  return { category, description, amount: r.amount, source };
+}
+
+const HABIT_DAYS = 365;
+
+/** Mỗi mô tả từng ghi trong một năm → nhóm hay dùng nhất cho nó. Mô tả ghi nhiều lần nhất đứng trước. */
+export async function categoryHabits(db: D1Database): Promise<Map<string, CategoryKey>> {
+  const { results } = await db.prepare(
+    `SELECT table_name, description, MAX(amount) AS amount, COUNT(*) AS n FROM write_log
+      WHERE created_at > ? GROUP BY table_name, description ORDER BY n DESC LIMIT 500`,
+  ).bind(Date.now() - HABIT_DAYS * 86_400_000).all<LoggedRow>();
+  const counts = new Map<string, Map<CategoryKey, number>>();
+  for (const r of results) {
+    const f = loggedEntry(r);
+    if (!f) continue;
+    const key = f.description.toLowerCase();
+    const byCategory = counts.get(key) ?? new Map<CategoryKey, number>();
+    byCategory.set(f.category, (byCategory.get(f.category) ?? 0) + r.n);
+    counts.set(key, byCategory);
+  }
+  return new Map([...counts].map(([key, c]) => [key, [...c].sort((a, b) => b[1] - a[1])[0]![0]]));
+}
+
 /** Thêm một khoản vào hàng ghi nhanh. Khoản từng bị xoá thì hiện lại. */
 export async function addQuick(
   db: D1Database, chatId: number, { category, source, description, amount }: ExactEntry,
@@ -152,18 +186,12 @@ export async function frequentEntries(db: D1Database, chatId: number): Promise<F
     `SELECT table_name, description, amount, COUNT(*) AS n FROM write_log
       WHERE created_at > ? GROUP BY table_name, description, amount ORDER BY n DESC LIMIT 300`,
   ).bind(Date.now() - FREQUENT_DAYS * 86_400_000)
-    .all<{ table_name: string; description: string | null; amount: number | null; n: number }>();
+    .all<LoggedRow>();
 
   const merged = new Map<string, Quick & { n: number }>();
   for (const r of results) {
-    // "food_12" → "food": cùng một khoản ở các tháng khác nhau thì gộp lại.
-    const category = r.table_name.replace(/_\d+$/, '');
-    const m = /^(?:\[(\w+)\]\s*)?(.*)$/s.exec(r.description ?? '')!;
-    const token = m[1]?.toLowerCase();
-    const source = token && isDeferredSource(token) ? token : null;
-    const description = m[2]!.trim();
-    if (!isCategory(category) || !description || !r.amount || (token && !source)) continue;
-    const f = { category, description, amount: r.amount, source };
+    const f = loggedEntry(r);
+    if (!f) continue;
     const key = quickKey(f);
     const seen = merged.get(key);
     if (seen) seen.n += r.n;

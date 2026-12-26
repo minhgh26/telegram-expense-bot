@@ -4,11 +4,12 @@ import { writeOrQueue } from '../handlers/write';
 import { loadNote } from '../note';
 import { sendMessage } from '../telegram/api';
 import { loginAlert, logoutAllButton } from '../telegram/web';
-import { CLIENT_JS } from './client';
+import { CLIENT_JS, SW_JS } from './client';
 import { addQuick, frequentEntries, hideQuick, readEntry, saveOrder } from './entry';
 import { ICON_192, ICON_512 } from './icons';
+import { MAX_PHOTO_BODY, readPhoto } from './photo';
 import { NoWorkbookError, dueOverview, monthOverview } from './overview';
-import { HTML, MANIFEST, STYLE_CSS } from './page';
+import { HTML, MANIFEST, SHARE_PATH, STYLE_CSS } from './page';
 import {
   EXPIRED_COOKIE, claimEntryId, closeSession, openSession, redeemCode, releaseEntryId, sessionChat,
 } from './session';
@@ -23,7 +24,9 @@ const SECURITY_HEADERS = {
   'content-security-policy': [
     "default-src 'none'", "script-src 'self'", "style-src 'self'", "img-src 'self'",
     "connect-src 'self'", "manifest-src 'self'", "base-uri 'none'", "form-action 'none'",
-    "frame-ancestors 'none'", "require-trusted-types-for 'script'", "trusted-types 'none'",
+    "frame-ancestors 'none'", "require-trusted-types-for 'script'",
+    // Trình duyệt đòi một policy để đăng ký sw.js. Chỉ app.js tạo được, một lần, và chỉ ra đúng đường dẫn đó.
+    'trusted-types sw',
   ].join('; '),
   'strict-transport-security': 'max-age=31536000',
   'x-content-type-options': 'nosniff',
@@ -51,6 +54,7 @@ const png = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeA
 const STATIC: Record<string, () => Response> = {
   '/web': () => reply(HTML, 'text/html; charset=utf-8'),
   '/web/app.js': () => reply(CLIENT_JS, 'text/javascript; charset=utf-8'),
+  '/web/sw.js': () => reply(SW_JS, 'text/javascript; charset=utf-8', 200, { 'service-worker-allowed': '/web' }),
   '/web/style.css': () => reply(STYLE_CSS, 'text/css; charset=utf-8'),
   '/web/manifest.webmanifest': () => reply(MANIFEST, 'application/manifest+json; charset=utf-8'),
   '/web/icon-192.png': () => reply(png(ICON_192), 'image/png'),
@@ -66,12 +70,12 @@ function sameOrigin(req: Request, url: URL): boolean {
   return req.method === 'GET' || req.headers.get('origin') === url.origin;
 }
 
-async function readBody(req: Request): Promise<Record<string, unknown> | null> {
+async function readBody(req: Request, max = MAX_BODY): Promise<Record<string, unknown> | null> {
   if (!/^application\/json\b/i.test(req.headers.get('content-type') ?? '')) return null;
-  if (Number(req.headers.get('content-length') ?? 0) > MAX_BODY) return null;
+  if (Number(req.headers.get('content-length') ?? 0) > max) return null;
   try {
     const text = await req.text();
-    if (text.length > MAX_BODY) return null;
+    if (text.length > max) return null;
     const body: unknown = JSON.parse(text);
     return typeof body === 'object' && body !== null && !Array.isArray(body)
       ? body as Record<string, unknown> : null;
@@ -136,6 +140,10 @@ export async function handleWeb(req: Request, env: Env, ctx?: ExecutionContext):
   }
 
   if (req.method === 'GET' && Object.hasOwn(STATIC, path)) return STATIC[path]!();
+  // Bình thường sw.js giữ ảnh lại ngay trên máy. Tới được đây là sw.js chưa chạy: bỏ ảnh, không đọc.
+  if (req.method === 'POST' && path === SHARE_PATH) {
+    return reply(null, 'text/plain', 303, { location: '/web#anh-loi' });
+  }
   if (!path.startsWith('/web/api/')) return reply('Không có trang này.', 'text/plain; charset=utf-8', 404);
   if (!sameOrigin(req, url)) return fail('Yêu cầu bị chặn.', 403);
 
@@ -162,6 +170,10 @@ export async function handleWeb(req: Request, env: Env, ctx?: ExecutionContext):
       case 'GET month': return json(await monthOverview(env));
       case 'GET due': return json(await dueOverview(env));
       case 'POST entry': return await saveEntry(env, req, chatId, ctx);
+      case 'POST photo': {
+        const r = await readPhoto(env, (await readBody(req, MAX_PHOTO_BODY))?.image);
+        return 'error' in r ? fail(r.error, r.status) : json(r);
+      }
       default: return fail('Không có chức năng này.', 404);
     }
   } catch (err) {
