@@ -58,7 +58,11 @@ function categoryBadge(label) {
 
 // ── Đăng nhập ──────────────────────────────────────────────
 function clearNumbers() {
-  for (const id of ['frequent-list', 'spend', 'others', 'due']) $(id).replaceChildren();
+  for (const id of ['frequent-list', 'spend', 'others', 'due', 'entries', 'past-steps']) $(id).replaceChildren();
+  $('history').hidden = true;
+  $('past-title').textContent = $('past-now').textContent = '';
+  if ($('past').matches(':popover-open')) $('past').hidePopover();
+  past = null;
   $('frequent').hidden = true;
   $('total').textContent = '…';
   $('compare').textContent = '';
@@ -320,7 +324,7 @@ async function flush() {
   } catch (err) { console.error(err); }
   flushing = false;
   if (flushAgain && $('login').hidden) return flush();
-  if ($('login').hidden) loadFrequent();
+  if ($('login').hidden) { loadFrequent(); if (!$('month').hidden) loadEntries(); }
 }
 addEventListener('online', pump);
 addEventListener('beforeunload', (e) => { if (having('wait', 'send', 'ask', 'fail').length) e.preventDefault(); });
@@ -874,6 +878,8 @@ async function loadMonth() {
   loading = true;
   again = false;
   $('reload').disabled = true;
+  // Chỉ đọc D1 nên hiện ngay, không phải chờ OneDrive.
+  loadEntries();
   try {
     // Lần lượt, không song song: hai lượt cùng làm mới quyền OneDrive thì một lượt hỏng.
     const m = await api('month');
@@ -912,6 +918,148 @@ async function loadMonth() {
   if (again && $('login').hidden) loadMonth();
 }
 $('reload').addEventListener('click', loadMonth);
+
+// ── Lịch sử của từng khoản ─────────────────────────────────
+// Mọi bước lấy từ nhật ký của bot. Trang chỉ gửi khoản nào, bước nào; số tiền và nhóm do máy chủ tự tra.
+let past = null;
+let entriesAsk = 0;
+let olderFrom = null;
+let reverting = false;
+const clock = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
+const timeOf = (at) => {
+  const p = Object.fromEntries(clock.formatToParts(at).map((x) => [x.type, x.value]));
+  return p.hour + ':' + p.minute + ' ' + p.day + '/' + p.month;
+};
+const groupName = (key) => nameOf('category-' + key);
+const versionName = (v) => money(v.amount) + ' · ' + groupName(v.category);
+const STATUS = { waiting: 'đang chờ vào Excel', undone: 'đã hoàn tác', lost: 'chưa vào Excel được' };
+
+function changeText(s) {
+  const parts = [];
+  if (s.before.amount !== s.after.amount) parts.push(money(s.before.amount) + ' → ' + money(s.after.amount));
+  if (s.before.category !== s.after.category) parts.push(groupName(s.before.category) + ' → ' + groupName(s.after.category));
+  return parts.join(', ');
+}
+function stepText(s) {
+  switch (s.action) {
+    case 'received': return 'Ghi khoản: ' + versionName(s.after);
+    case 'restored': return 'Lấy lại: ' + versionName(s.after);
+    case 'written': return 'Đã vào Excel';
+    case 'failed': return 'OneDrive lỗi' + (s.times > 1 ? ' ' + s.times + ' lần' : '') + ', bot giữ lại để thử tiếp';
+    case 'gave_up': return 'Bot thôi thử ghi vào Excel';
+    case 'amount': return 'Sửa tiền: ' + changeText(s);
+    case 'category': return 'Đổi nhóm: ' + changeText(s);
+    case 'reverted': return 'Quay lại bản trước: ' + changeText(s);
+    case 'undone': return 'Hoàn tác';
+    default: return 'Sửa bị lỗi, nên mở Excel kiểm tra';
+  }
+}
+
+function entryRow(e) {
+  const edits = e.steps.filter((s) => s.before).length;
+  const day = e.date.d + '/' + e.date.m;
+  const notes = [day, STATUS[e.status], edits && 'đã sửa ' + edits + ' lần'].filter(Boolean).join(' · ');
+  const b = el('button', e.status, categoryBadge(groupName(e.now.category)),
+    el('span', 'grow', el('b', '', e.description), el('small', '', notes)), el('span', 'sum', money(e.now.amount)));
+  b.type = 'button';
+  b.addEventListener('click', () => openPast(e));
+  const li = el('li', '', b);
+  li.dataset.id = e.id;
+  return li;
+}
+
+/** "more" = nối thêm các khoản cũ hơn; không thì làm mới các khoản gần nhất, khoản cũ đã mở ra vẫn giữ. */
+async function loadEntries(more) {
+  const mine = ++entriesAsk;
+  $('entries-more').disabled = true;
+  try {
+    const r = await api('history' + (more ? '?before=' + olderFrom : ''));
+    if (mine !== entriesAsk || !$('login').hidden) return;
+    const rows = r.entries.map(entryRow);
+    const ids = r.entries.map((e) => e.id);
+    const old = [...$('entries').children];
+    // Trang đầu mới không còn khoản nào chung với danh sách cũ thì ở giữa có thể thiếu khoản: bỏ danh sách cũ.
+    const kept = old.some((li) => ids.includes(li.dataset.id)) || more ? old.filter((li) => !ids.includes(li.dataset.id)) : [];
+    if (more || !kept.length) olderFrom = r.next;
+    $('entries').replaceChildren(...(more ? [...kept, ...rows] : [...rows, ...kept]));
+    if (!$('entries').children.length) $('entries').append(el('li', '', 'Chưa có khoản nào.'));
+    $('entries-more').hidden = !olderFrom;
+    $('history').hidden = false;
+    // Đang mở lịch sử của khoản nào thì cho nó theo bản mới nhất.
+    const open = past && !reverting && r.entries.find((e) => e.id === past.id);
+    if (open) drawPast(open);
+  } catch (err) {
+    if (more && $('login').hidden) toast(err.message); else console.error(err);
+  } finally {
+    if (mine === entriesAsk) $('entries-more').disabled = false;
+  }
+}
+$('entries-more').addEventListener('click', () => loadEntries(true));
+
+function pastNote(text, bad) {
+  $('past-note').className = bad ? 'bad' : '';
+  $('past-note').textContent = text;
+}
+function drawPast(e) {
+  past = e;
+  $('past-title').textContent = e.description;
+  $('past-now').textContent = [versionName(e.now), e.source && nameOf('source-' + e.source), STATUS[e.status]].filter(Boolean).join(' · ');
+  $('past-steps').replaceChildren(...e.steps.map((s) => {
+    const li = el('li', ['failed', 'gave_up', 'edit_failed'].includes(s.action) ? 'bad' : '',
+      el('div', 'grow', stepText(s), el('small', '', timeOf(s.at) + (s.before ? ' · thành ' + versionName(s.after) : ''))));
+    if (s.back) {
+      const undone = e.status === 'undone';
+      const b = action(undone ? 'Lấy lại' : 'Về bản này', () => goBack(s));
+      b.setAttribute('aria-label', (undone ? 'Lấy lại khoản với ' : 'Về bản ') + versionName(s.after));
+      b.disabled = reverting;
+      li.append(b);
+    }
+    return li;
+  }));
+}
+function openPast(e) {
+  if (!reverting) pastNote('');
+  drawPast(e);
+  $('past').showPopover();
+  $('past').scrollTop = 0;
+  motion($('past'), [{ opacity: 0, translate: wide.matches ? '0 10px' : '0 40px' }, {}], 220, { easing: 'ease-out' });
+}
+$('past-close').addEventListener('click', () => $('past').hidePopover());
+$('past').addEventListener('toggle', (e) => { if (e.newState === 'closed' && !reverting) past = null; });
+
+async function goBack(s) {
+  if (reverting) return;
+  reverting = true;
+  const { id, description } = past;
+  drawPast(past);
+  pastNote('Đang đổi, có thể mất nửa phút…');
+  $('past').scrollTop = 0;
+  let text;
+  let bad = false;
+  try {
+    ({ text } = await api('history-back', { id, step: s.id }));
+  } catch (err) {
+    bad = true;
+    text = err.offline ? 'Mất kết nối, chưa rõ đã đổi xong chưa. Bạn xem lại sau ít giây.' : err.message;
+  }
+  reverting = false;
+  if (!$('login').hidden) return;
+  if ($('past').matches(':popover-open') && past && past.id === id) pastNote(text, bad);
+  else { past = null; toast(description + ': ' + text); }
+  try {
+    const e = await api('history?id=' + id);
+    if (!$('login').hidden) return;
+    const row = document.querySelector('#entries [data-id="' + id + '"]');
+    if (row) row.replaceWith(entryRow(e));
+    if (past && past.id === id) drawPast(e);
+  } catch (err) {
+    console.error(err);
+    if (past && past.id === id && $('login').hidden) drawPast(past);
+  }
+  if (!$('login').hidden) return;
+  // Lấy lại khoản đã hoàn tác thì nó còn phải vào Excel.
+  if (!bad) { flush(); loadMonth(); }
+}
 
 // ── Chuyển trang ───────────────────────────────────────────
 /** Màn hình rộng thì hai trang nằm cạnh nhau, khớp với cỡ trong style.css. */
