@@ -4,7 +4,7 @@ import { DEFERRED_ALLOWED } from '../parse/message';
 const THEME = '#0b5d63';
 
 /** Nét vẽ 24×24 của từng nhóm và của thanh dưới cùng. */
-const ICONS: Record<CategoryKey | 'add' | 'chart' | 'pen', string> = {
+const ICONS: Record<CategoryKey | 'add' | 'chart' | 'pen' | 'left' | 'right', string> = {
   food: 'M3 11h18a9 9 0 0 1-18 0zM8 21h8M9 7.5c0-1.6 1-1.6 1-3.2M14 7.5c0-1.6 1-1.6 1-3.2',
   eat_out: 'M7 3v18M4 3v5a3 3 0 0 0 6 0V3M17 21V3c-2.4 1-4 4-4 7.5V14h4',
   transport: 'M4 17v-5l1.8-5.2A2 2 0 0 1 7.7 5.5h8.6a2 2 0 0 1 1.9 1.3L20 12v5zM4 12h16M6 17v2.5M18 17v2.5M7.5 14.5h.01M16.5 14.5h.01',
@@ -15,6 +15,8 @@ const ICONS: Record<CategoryKey | 'add' | 'chart' | 'pen', string> = {
   invest: 'M3 17l6-6 4 4 8-8M15.5 7H21v5.5',
   saving: 'M5 6c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6',
   add: 'M12 5v14M5 12h14',
+  left: 'M14.5 6l-6 6 6 6',
+  right: 'M9.5 6l6 6-6 6',
   pen: 'M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 3L8 18.5zM14.5 6l3 3',
   chart: 'M5 20v-9M12 20V4M19 20v-6',
 };
@@ -79,7 +81,7 @@ export const HTML = `<!doctype html>
 }</div></fieldset>
     <fieldset id="days"><legend>Ngày</legend><div class="segment">${
   radios('day', [['0', 'Hôm nay'], ['1', 'Hôm qua'], ['other', 'Ngày khác']])
-}<input type="date" id="date" aria-label="Chọn ngày khác"></div></fieldset>
+}<input type="hidden" id="date"></div></fieldset>
     <button class="main" id="save">Lưu</button>
   </form>
 </main>
@@ -99,6 +101,11 @@ export const HTML = `<!doctype html>
 <p id="toast" role="status" hidden></p>
 <div id="tray" hidden><div class="track"><i id="tray-bar"></i></div><div id="tray-line" role="status"></div><ul id="tray-list"></ul></div>
 <div id="trash" aria-hidden="true" hidden><span></span></div>
+<div id="cal" popover role="dialog" aria-labelledby="cal-title">
+<div class="cal-head"><button type="button" id="cal-prev" aria-label="Tháng trước">${icon('left')}</button><b id="cal-title" aria-live="polite"></b><button type="button" id="cal-next" aria-label="Tháng sau">${icon('right')}</button></div>
+<div class="cal-week" aria-hidden="true">${['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((d) => `<span>${d}</span>`).join('')}</div>
+<div id="cal-days"></div>
+</div>
 <template id="bin"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="lid" d="M4.5 6.5h15M9.5 6.5V4h5v2.5"/><path d="M6.5 9.5 7.4 20h9.2l.9-10.5M10.4 12.5v4.5M13.6 12.5v4.5"/></svg></template>
 <nav id="tabs" hidden><a href="#ghi" id="tab-ghi">${icon('add')}Ghi khoản</a><a href="#thang" id="tab-thang">${icon('chart')}Tháng này</a></nav>
 </body>
@@ -209,10 +216,19 @@ button:disabled{opacity:.55}
 #days{display:flex;align-items:center;gap:12px;margin-top:18px}
 #days legend{float:left;margin:0 0 0 2px}
 #days .segment{flex:1}
-#date{grid-area:1/3;z-index:1;width:100%;min-height:0;margin:0;padding:0 4px;border:0;border-radius:10px;font-size:13px;opacity:0;cursor:pointer}
-.pick:has(:checked)+#date.plain{opacity:1;background:var(--pill)}
-.pick:has(+#date){grid-area:1/3}
-.pick:has(+#date:focus-visible) span{outline:3px solid var(--brand2);outline-offset:2px}
+#cal{position:fixed;inset:auto 8px calc(8px + env(safe-area-inset-bottom));width:auto;max-width:420px;margin:0 auto;padding:12px 12px 14px;border:0;border-radius:22px;background:var(--card);color:var(--ink);box-shadow:0 0 0 1px var(--rule),0 12px 40px rgb(6 30 32/.28)}
+#cal::backdrop{background:rgb(6 24 26/.35)}
+.cal-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+.cal-head b{font-size:16px}
+.cal-head button{display:grid;place-items:center;width:42px;min-height:42px;padding:0;border-radius:50%;background:none;box-shadow:none;color:color-mix(in srgb,var(--brand2),#fff var(--lift))}
+.cal-head svg{width:22px;height:22px}
+.cal-week,#cal-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));justify-items:center}
+.cal-week{padding-bottom:4px;color:var(--muted);font-size:12px;font-weight:600}
+#cal-days button{width:42px;height:42px;min-height:0;padding:0;border-radius:50%;background:none;box-shadow:none;font-size:15px}
+#cal-days .later{color:var(--muted)}
+#cal-days .out{color:var(--muted);opacity:.5}
+#cal-days .today{color:color-mix(in srgb,var(--brand2),#fff var(--lift));font-weight:700;box-shadow:inset 0 0 0 1.5px currentColor}
+#cal-days [aria-current]{background:linear-gradient(140deg,var(--brand2),var(--brand));color:var(--on);font-weight:700;opacity:1;box-shadow:0 3px 10px rgb(11 93 99/.35)}
 /* Luôn chừa sẵn chỗ cho thanh khoản chờ một dòng (45px): thanh hiện hay ẩn thì nút Lưu vẫn đứng yên. */
 #save{margin-top:24px;transition:bottom .2s;position:sticky;bottom:calc(58px + max(45px,var(--tray,0px)) + env(safe-area-inset-bottom))}
 
@@ -298,7 +314,7 @@ section:not(.hero),fieldset{margin-top:14px}
 #save{margin-top:28px}
 }
 @media(min-width:560px){nav{border-radius:18px 18px 0 0}#add .hero,#month .hero{margin-top:14px;border-radius:22px}}
-@media(hover:hover){button:not(:disabled):hover,.tiles span:hover{filter:brightness(.96)}}
+@media(hover:hover){#cal button:not([aria-current]):hover{background:color-mix(in srgb,var(--brand2) 12%,var(--card));filter:none}button:not(:disabled):hover,.tiles span:hover{filter:brightness(.96)}}
 @media(min-width:900px){
 body{padding:0 0 max(45px,var(--tray,0px))}
 body:has(>#add:not([hidden])){display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:24px;align-items:start;max-width:1240px;margin:0 auto;padding:24px 24px calc(24px + max(45px,var(--tray,0px)))}
@@ -310,6 +326,9 @@ body:has(>#add:not([hidden])){display:grid;grid-template-columns:minmax(0,5fr) m
 #frequent{align-items:flex-start}
 #frequent-list{flex-wrap:wrap;overflow:visible;margin:0;padding:0}
 #trash{max-width:360px;bottom:16px}
+#cal{inset:auto;width:316px;margin:0;border-radius:18px}
+#cal::backdrop{background:none}
+#cal-days button{width:38px;height:38px}
 .tiles span{min-height:64px;font-size:14px}
 .segment span{min-height:44px}
 .five span{font-size:clamp(12px,1.15vw,14px)}

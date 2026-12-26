@@ -140,7 +140,7 @@ function syncSources() {
   animatePicks();
 }
 
-/** Nút "Ngày khác" kiêm luôn ô chọn ngày: đang chọn thì hiện chính ngày đó, vd. "CN 20/12". */
+/** Nút "Ngày khác" đang chọn thì hiện chính ngày đó, vd. "CN 20/12". */
 function showDay() {
   const other = picked('day').value === 'other';
   if (other && !$('date').value) $('date').value = vnDate(0);
@@ -151,19 +151,95 @@ function showDay() {
 }
 $('entry-form').addEventListener('change', () => { syncSources(); showDay(); });
 
-// Ô ngày trong suốt nằm đè lên nút "Ngày khác": chạm một lần là vừa chọn mục này vừa mở lịch của máy.
-$('date').addEventListener('click', () => {
-  if (picked('day').value !== 'other') {
-    $('date').value = vnDate(0);
-    pick('day', 'other');
-    animatePicks();
-    showDay();
-  }
-  // Điện thoại tự mở lịch khi chạm; trên máy tính phải gọi. Không gọi được thì hiện ô ngày ra để gõ.
-  if (matchMedia('(hover:hover)').matches) {
-    try { $('date').showPicker(); } catch { $('date').classList.add('plain'); }
-  }
+// ── Lịch chọn ngày ─────────────────────────────────────────
+// Lịch của trang, không dùng lịch của trình duyệt: mỗi máy một kiểu, không chỉnh được cho hợp với trang.
+// popover lo phần bấm ra ngoài hoặc Esc thì đóng. Đóng mà chưa chọn ngày thì không đổi gì.
+const cal = $('cal');
+const calFace = document.querySelector('#day-other+span');
+let calMonth = '';
+const utc = (iso) => new Date(iso + 'T00:00:00Z');
+const isoOf = (date) => date.toISOString().slice(0, 10);
+const addDays = (iso, n) => { const t = utc(iso); t.setUTCDate(t.getUTCDate() + n); return isoOf(t); };
+const addMonths = (month, n) => { const t = utc(month + '-01'); t.setUTCMonth(t.getUTCMonth() + n); return isoOf(t).slice(0, 7); };
+
+/** Luôn đủ 6 tuần để lịch không đổi chiều cao khi qua tháng khác. "day" là ngày phím Tab dừng lại. */
+function drawCal(month, day = month + '-01') {
+  const from = calMonth;
+  calMonth = month;
+  const [y, m] = month.split('-').map(Number);
+  $('cal-title').textContent = 'Tháng ' + m + ', ' + y;
+  const today = vnDate(0);
+  const chosen = typed().date;
+  const first = month + '-01';
+  const start = addDays(first, -((utc(first).getUTCDay() + 6) % 7));
+  $('cal-days').replaceChildren(...Array.from({ length: 42 }, (_, i) => {
+    const iso = addDays(start, i);
+    const b = el('button', (iso.slice(0, 7) === month ? '' : 'out ') + (iso > today ? 'later ' : '') + (iso === today ? 'today' : ''), String(Number(iso.slice(8))));
+    b.type = 'button';
+    b.dataset.date = iso;
+    b.tabIndex = iso === day ? 0 : -1;
+    b.setAttribute('aria-label', 'Ngày ' + iso.split('-').reverse().map(Number).join('/'));
+    if (iso === chosen) b.setAttribute('aria-current', 'date');
+    return b;
+  }));
+  if (from && from !== month) motion($('cal-days'), [{ opacity: 0, translate: (month > from ? 16 : -16) + 'px 0' }, {}], 200, { easing: 'ease-out' });
+}
+const focusDay = (iso) => cal.querySelector('[data-date="' + iso + '"]').focus();
+
+/** Máy tính: lịch nằm sát nút. Điện thoại: style.css đặt ở cuối màn hình, vừa tầm ngón cái. */
+function placeCal() {
+  cal.style.left = cal.style.top = '';
+  if (!wide.matches) return;
+  const at = calFace.getBoundingClientRect();
+  const below = at.bottom + 8;
+  const fits = below + cal.offsetHeight <= innerHeight - 8;
+  cal.style.left = Math.max(8, at.right - cal.offsetWidth) + 'px';
+  cal.style.top = (fits ? below : Math.max(8, at.top - cal.offsetHeight - 8)) + 'px';
+}
+
+function openCal(byKey) {
+  const chosen = typed().date;
+  // Cất bàn phím điện thoại đi, không thì lịch bị che.
+  document.activeElement.blur();
+  calMonth = '';
+  cal.showPopover();
+  drawCal(chosen.slice(0, 7), chosen);
+  placeCal();
+  if (byKey) focusDay(chosen);
+  motion(cal, [{ opacity: 0, translate: wide.matches ? '0 -8px' : '0 40px' }, {}], 220, { easing: 'ease-out' });
+}
+
+function chooseDay(iso) {
+  $('date').value = iso;
+  pick('day', ['0', '1'].find((back) => vnDate(Number(back)) === iso) || 'other');
+  cal.hidePopover();
+  animatePicks();
+  showDay();
+}
+
+let calWasOpen = false;
+calFace.addEventListener('pointerdown', () => { calWasOpen = cal.matches(':popover-open'); });
+calFace.addEventListener('click', (e) => {
+  // Mục này chỉ được chọn khi đã có ngày. Bấm lại lúc lịch đang mở thì đóng.
+  e.preventDefault();
+  if (calWasOpen) cal.hidePopover(); else openCal();
+  calWasOpen = false;
 });
+$('day-other').addEventListener('keydown', (e) => {
+  if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); openCal(true); }
+});
+$('cal-prev').addEventListener('click', () => drawCal(addMonths(calMonth, -1)));
+$('cal-next').addEventListener('click', () => drawCal(addMonths(calMonth, 1)));
+$('cal-days').addEventListener('click', (e) => { if (e.target.dataset.date) chooseDay(e.target.dataset.date); });
+$('cal-days').addEventListener('keydown', (e) => {
+  const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key];
+  if (!step || !e.target.dataset.date) return;
+  e.preventDefault();
+  const iso = addDays(e.target.dataset.date, step);
+  drawCal(iso.slice(0, 7), iso);
+  focusDay(iso);
+});
+for (const type of ['resize', 'scroll']) addEventListener(type, () => { if (cal.matches(':popover-open')) placeCal(); });
 
 // ── Hàng chờ gửi ───────────────────────────────────────────
 // Bấm Lưu là xong phần người dùng; khoản được gửi ở nền, lần lượt từng khoản để hai lượt ghi không
