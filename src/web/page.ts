@@ -66,7 +66,7 @@ export const HTML = `<!doctype html>
   <form id="entry-form" autocomplete="off">
     <section class="hero duo">
       <div class="slip"><label class="cell"><i aria-hidden="true">₫</i><input id="amount" class="line" aria-label="Số tiền, 40 là 40k" maxlength="20" autocapitalize="off" spellcheck="false" placeholder="Số tiền" required></label>
-      <label class="cell">${icon('pen')}<input id="description" class="line" aria-label="Mô tả" maxlength="120" autocapitalize="none" placeholder="Mô tả" required></label></div>
+      <label class="cell">${icon('pen')}<input id="description" class="line" aria-label="Mô tả" maxlength="120" autocapitalize="none" placeholder="Mô tả" required><button type="button" id="description-clear" tabindex="-1" aria-label="Xoá mô tả" title="Xoá mô tả">${icon('close')}</button></label></div>
       <div id="photo" hidden><button type="button" id="photo-thumb" aria-label="Xem ảnh cỡ lớn"><canvas width="88" height="88"></canvas></button><p id="photo-note" role="status"></p><button type="button" id="photo-again">Đọc lại</button><button type="button" id="photo-drop" aria-label="Bỏ ảnh">${icon('close')}</button></div>
     </section>
     <section id="frequent" aria-label="Khoản hay ghi, bấm để điền vào ô, ấn giữ để đổi vị trí hoặc xoá" hidden>
@@ -173,6 +173,9 @@ body:has(>#login:not([hidden])){padding:0}
 #code{background:rgb(255 255 255/.15);border-radius:12px;height:54px;padding:0 14px;letter-spacing:.04em}
 #code:focus{box-shadow:0 0 0 2px var(--on)}
 
+#description-clear{flex:none;display:grid;place-items:center;width:40px;height:44px;margin:0 -10px 0 -6px;padding:0;background:none;box-shadow:none;color:var(--muted)}
+#description-clear svg{width:20px;height:20px;padding:0;background:none;color:inherit}
+#description:placeholder-shown+button{display:none}
 #photo{display:flex;align-items:center;gap:10px;height:44px;margin-top:10px}
 #photo button{flex:none;min-height:0;height:44px;box-shadow:none;background:rgb(255 255 255/.16);color:var(--on)}
 #photo-thumb{width:44px;padding:0;overflow:hidden}

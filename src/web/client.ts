@@ -66,6 +66,7 @@ function clearNumbers() {
 
 function showLogin() {
   clearNumbers();
+  if ($('photo-big').matches(':popover-open')) $('photo-big').hidePopover();
   for (const id of ['add', 'month', 'tabs']) $(id).hidden = true;
   $('login').hidden = false;
   renderTray();
@@ -92,7 +93,7 @@ $('login-form').addEventListener('submit', async (e) => {
 $('logout').addEventListener('click', async () => {
   const left = having('wait', 'send', 'ask', 'fail').length;
   if (left && !confirm('Còn ' + left + ' khoản chưa ghi xong. Đăng xuất sẽ bỏ các khoản đó. Vẫn đăng xuất?')) return;
-  try { await api('logout', {}); jobs = []; dropPhoto(); showLogin(); } catch (err) { toast(err.message); }
+  try { await api('logout', {}); jobs = []; dropPhoto(); $('amount').value = $('description').value = ''; showLogin(); } catch (err) { toast(err.message); }
 });
 
 // ── Ghi khoản ──────────────────────────────────────────────
@@ -444,6 +445,11 @@ function renderTray() {
   room = showAll && height ? Math.max(room, height) : height;
   document.documentElement.style.setProperty('--tray', room + 'px');
 }
+
+$('description-clear').addEventListener('click', () => {
+  $('description').value = '';
+  $('description').focus();
+});
 
 /** Khoản đang nằm trong các ô nhập. */
 const typed = () => ({
