@@ -133,7 +133,7 @@ bằng **Chrome**, đăng nhập, rồi menu ⋮ > **Thêm vào màn hình chín
   chưa đóng trang. Mỗi khoản ghi từ trang vẫn có tin ✅ trong
   Telegram, hoàn tác bằng nút dưới tin đó.
 - **Ghi từ ảnh:** ở biên lai của app ngân hàng (hoặc ảnh chụp màn hình), bấm **Chia sẻ** rồi chọn **Chi tiêu**.
-  AI đọc ảnh và điền sẵn số tiền, mô tả, ngày, nhóm; ô nào không chắc thì trang nêu tên để bạn tự nhập. Trang không
+  AI đọc ảnh và điền sẵn số tiền, ngày, nhóm, còn mô tả là nguyên văn nội dung chuyển khoản; ô nào không chắc thì trang nêu tên để bạn tự nhập. Trang không
   bao giờ tự lưu. Trên máy tính thì dán hoặc kéo ảnh vào trang. Nút Chia sẻ chỉ có trên Android, sau khi thêm trang
   vào màn hình chính bằng Chrome; đã thêm từ trước khi có tính năng này thì xoá biểu tượng rồi thêm lại. Tối đa 60 ảnh một ngày.
 - **Tháng này:** tổng chi, so cùng kỳ tháng trước, chi theo nhóm, số chưa trả và hạn của thẻ, ví.

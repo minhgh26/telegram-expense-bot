@@ -8,7 +8,7 @@ import type { VNDate } from '../parse/date';
 import { DEFERRED_ALLOWED, expandShortcodes } from '../parse/message';
 import type { NoteConfig } from '../note';
 
-const MAX_DESCRIPTION = 120;
+export const MAX_DESCRIPTION = 120;
 const MAX_AMOUNT = 100_000_000_000;
 export const ENTRY_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 

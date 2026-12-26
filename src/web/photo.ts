@@ -6,7 +6,7 @@ import type { Env } from '../env';
 import { hasWorkbook } from '../graph/workbook-year';
 import { toExcelSerial, vnToday } from '../parse/date';
 import { DEFERRED_ALLOWED } from '../parse/message';
-import { FORMULA, parseIsoDate } from './entry';
+import { FORMULA, MAX_DESCRIPTION, parseIsoDate } from './entry';
 
 /** Trang đã thu ảnh xuống cạnh dài 1600px, thường 100–300 KB. */
 export const MAX_PHOTO_BODY = 1_500_000;
@@ -17,7 +17,6 @@ const MAX_OUTPUT_TOKENS = 300;
  * neuron miễn phí mỗi ngày: trên gói Paid, vượt mức đó là bị tính tiền.
  */
 const MAX_PER_DAY = 60;
-const MAX_DESCRIPTION = 60;
 const MAX_AGE_DAYS = 366;
 
 /** `null` = không thấy hoặc không chắc: trang để người dùng tự nhập. */
@@ -35,7 +34,7 @@ const instructions = (today: string): string => [
   'Bạn đọc ảnh biên lai chuyển khoản, hoá đơn hoặc đơn hàng của người Việt (ZaloPay, Timo, MBBank, Shopee, Grab...) để ghi sổ chi tiêu.',
   'Chỉ trả lời một đối tượng JSON với đúng các khoá sau, không giải thích. Không thấy hoặc không chắc thì để null, không đoán.',
   '"amount": số tiền của giao dịch, chép nguyên văn dạng chữ như trong ảnh, ví dụ "85.000đ". Không lấy số dư, phí, hay số tiền giảm giá. Hoá đơn thì lấy tổng phải trả. Bỏ qua quảng cáo quanh biên lai.',
-  '"description": mua gì, 2 đến 6 chữ, tiếng Việt có dấu, chữ thường, ví dụ "ăn trưa". Lấy từ nội dung hoặc ghi chú chuyển khoản, viết lại cho đủ dấu. Nội dung là chữ viết tắt như "nv" thì chép nguyên. Không có nội dung, hoặc chỉ là "ABC chuyen tien", thì dùng tên cửa hàng. Không ghi tên người, số tài khoản hay mã giao dịch.',
+  '"description": chép nguyên văn nội dung (hoặc ghi chú, lời nhắn, mô tả) của giao dịch, giữ đúng từng chữ, không thêm dấu, không diễn giải, không rút gọn. Hoá đơn hay đơn hàng không có nội dung thì lấy tên cửa hàng hoặc món chính.',
   `"date": ngày giao dịch dạng YYYY-MM-DD. Ảnh ghi ngày trước tháng sau. Hôm nay là ${today}.`,
   `"category": một trong ${Object.entries(CATEGORIES).map(([k, c]) => `"${k}" (${c.label})`).join(', ')}. "food" là đồ ăn mua về nấu và đồ dùng trong nhà, "eat_out" là ăn uống ở quán. Nhận tiền vào thì là "income". Chuyển cho người thân, trả nợ, hay nội dung không nói rõ mua gì thì để null.`,
   `"source": ${Object.entries(DEFERRED_SOURCES).map(([k, s]) => `"${k}" (${s.label})`).join(', ')}, chỉ khi ảnh ghi rõ nguồn tiền là thẻ hay ví trả sau đó. Biên lai của app ZaloPay chưa đủ để kết luận là trả sau. Còn lại để null.`,
@@ -55,7 +54,6 @@ export function readAmount(raw: unknown): number | null {
 function readDescription(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
   const s = raw.normalize('NFC').replace(/[\p{C}\s]+/gu, ' ').trim();
-  // Dài hơn thế này là AI chép cả nội dung chuyển khoản, không phải mô tả.
   return s && s.length <= MAX_DESCRIPTION && !FORMULA.test(s) ? s : null;
 }
 
