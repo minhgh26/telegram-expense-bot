@@ -1,4 +1,4 @@
-import { askAi, isFreeTierUsedUp } from '../ai/ask';
+import { BACKUP_VISION_MODEL, type Part, askAi, failureReason, isFreeTierUsedUp } from '../ai/ask';
 import {
   CATEGORIES, type CategoryKey, DEFERRED_SOURCES, type DeferredSource, isCategory, isDeferredSource,
 } from '../config';
@@ -13,10 +13,12 @@ export const MAX_PHOTO_BODY = 1_500_000;
 const JPEG = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/;
 const MAX_OUTPUT_TOKENS = 300;
 /**
- * Một ảnh ước chừng 20–40 neuron. Chặn ở đây để ảnh không bao giờ dùng quá một phần nhỏ của 10.000
- * neuron miễn phí mỗi ngày: trên gói Paid, vượt mức đó là bị tính tiền.
+ * Một ảnh ước chừng 20–40 neuron, hỏi cả AI dự phòng thì tới khoảng 170. Chặn ở đây để ảnh không dùng hết
+ * 10.000 neuron miễn phí mỗi ngày: trên gói Paid, vượt mức đó là bị tính tiền.
  */
-const MAX_PER_DAY = 60;
+const MAX_PER_DAY = 40;
+/** AI chính chưa trả lời sau chừng này thì hỏi thêm AI dự phòng, ai xong trước lấy của người đó. */
+const BACKUP_AFTER_MS = 6_000;
 const MAX_AGE_DAYS = 366;
 /** Số khoản đã ghi đưa kèm cho AI làm mẫu, khoảng 5 neuron. */
 const MAX_EXAMPLES = 50;
@@ -100,6 +102,29 @@ async function takeTurn(db: D1Database): Promise<boolean> {
   return r !== null;
 }
 
+/** Hỏi AI chính; nó chậm, lỗi hoặc trả lời sai dạng thì hỏi thêm AI dự phòng. Cả hai hỏng thì ném AggregateError. */
+async function askBoth(env: Env, today: string, habits: Map<string, CategoryKey>, image: string): Promise<PhotoEntry> {
+  const text = instructions(today, habits);
+  const question: Part[] = [
+    { type: 'image_url', image_url: { url: image } },
+    { type: 'text', text: 'Đọc ảnh này.' },
+  ];
+  const parse = (answer: string): PhotoEntry => parsePhotoAnswer(env, answer, habits);
+  const main = askAi(env, text, question, MAX_OUTPUT_TOKENS).then(parse);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const mainIsSlow = new Promise<void>((resolve) => { timer = setTimeout(resolve, BACKUP_AFTER_MS); });
+  try {
+    const first = await Promise.race([main, mainIsSlow]).catch(() => undefined);
+    if (first) return first;
+  } finally {
+    clearTimeout(timer ?? null);
+  }
+  return Promise.any([
+    main,
+    askAi(env, text, question, MAX_OUTPUT_TOKENS, BACKUP_VISION_MODEL).then(parse),
+  ]);
+}
+
 /**
  * Hỏi AI trong ảnh có gì. Không ghi gì vào Excel, không lưu ảnh, và không đưa ảnh hay câu trả lời vào log:
  * biên lai có tên và số tài khoản.
@@ -110,22 +135,14 @@ export async function readPhoto(env: Env, image: unknown): Promise<PhotoResult> 
   const { y, m, d } = vnToday(Date.now());
   const today = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
   const habits = await categoryHabits(env.DB);
-  let answer: string;
   try {
-    answer = await askAi(env, instructions(today, habits), [
-      { type: 'image_url', image_url: { url: image } },
-      { type: 'text', text: 'Đọc ảnh này.' },
-    ], MAX_OUTPUT_TOKENS);
+    return await askBoth(env, today, habits, image);
   } catch (err) {
-    console.error('AI doc anh that bai:', err instanceof Error ? err.message.slice(0, 200) : 'không rõ');
-    return isFreeTierUsedUp(err)
-      ? { error: 'Hết lượt AI miễn phí hôm nay, bạn nhập tay giúp.', status: 429 }
-      : { error: 'AI đang lỗi, chưa đọc được ảnh.', status: 503 };
-  }
-  try {
-    return parsePhotoAnswer(env, answer, habits);
-  } catch {
-    console.error(`AI doc anh tra loi sai dang, dai ${answer.length} ky tu`);
-    return { error: 'AI chưa đọc được ảnh này.', status: 503 };
+    const errors: unknown[] = err instanceof AggregateError ? err.errors : [err];
+    if (errors.some((e) => !(e instanceof SyntaxError) && isFreeTierUsedUp(e))) return { error: 'Hết lượt AI miễn phí hôm nay, bạn nhập tay giúp.', status: 429 };
+    // Lỗi đọc JSON có thể trích câu trả lời, tức nội dung biên lai, nên chỉ ghi lý do chung.
+    const reasons = errors.map((e) => (e instanceof SyntaxError ? 'sai dạng' : failureReason(e))).join(', ');
+    console.error('AI doc anh that bai:', reasons);
+    return { error: `AI chưa đọc được ảnh này (${reasons}).`, status: 503 };
   }
 }

@@ -8,6 +8,7 @@ import type { Env } from '../src/env';
 import worker from '../src/index';
 import { CLIENT_JS, SW_JS } from '../src/web/client';
 import { HTML, MANIFEST } from '../src/web/page';
+import { failureReason } from '../src/ai/ask';
 import { readAmount } from '../src/web/photo';
 
 const CHAT = 111;
@@ -679,11 +680,70 @@ describe('đọc ảnh biên lai', () => {
     expect(log).not.toMatch(/NGUYEN VAN A|base64/);
   });
 
-  it('quá 60 ảnh một ngày thì thôi hỏi AI, hôm sau đọc lại được', async () => {
+  describe('AI dự phòng', () => {
+    const reply = (answer: unknown) => ({ choices: [{ message: { content: JSON.stringify(answer) } }] });
+    const never = () => new Promise<never>(() => {});
+    /** Gọi đọc ảnh rồi cho đồng hồ chạy `ms`. */
+    async function readAfter(t: Awaited<ReturnType<typeof start>>, ms: number) {
+      vi.useFakeTimers({ now: NOW, toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+      const r = t.read();
+      while (!t.run.mock.calls.length) await new Promise((next) => { setImmediate(next); });
+      await vi.advanceTimersByTimeAsync(ms);
+      return r;
+    }
+
+    it('AI chính trả lời ngay thì không hỏi AI dự phòng', async () => {
+      const t = await start();
+      expect((await t.read()).status).toBe(200);
+      expect(t.run).toHaveBeenCalledTimes(1);
+    });
+
+    it('AI chính treo → sau 6 giây AI dự phòng đọc thay, nhận đúng ảnh đó', async () => {
+      const t = await start();
+      t.run.mockImplementation(async (model) => (model.includes('gemma') ? never() : { response: JSON.stringify(GOOD) } as never));
+      expect(await readAfter(t, 6_100)).toEqual({ status: 200, body: { ...GOOD, amount: 85_000 } });
+      expect(JSON.stringify(t.run.mock.calls[1]![1])).toContain(IMAGE);
+    });
+
+    it('AI chính lỗi hoặc trả lời sai dạng → hỏi AI dự phòng ngay', async () => {
+      for (const bad of [() => { throw new Error('x'); }, async () => reply('không rõ')]) {
+        const t = await start();
+        t.run.mockImplementation(async (model) => (model.includes('gemma') ? bad() : reply(GOOD)));
+        expect((await t.read()).body.amount).toBe(85_000);
+      }
+    });
+
+    it('AI chính chậm hơn 6 giây nhưng vẫn xong trước → lấy của AI chính', async () => {
+      const t = await start();
+      t.run.mockImplementation(async (model) => {
+        if (!model.includes('gemma')) return never();
+        await new Promise((r) => { setTimeout(r, 8_000); });
+        return reply(GOOD);
+      });
+      expect((await readAfter(t, 8_100)).status).toBe(200);
+    });
+
+    it('cả hai hỏng → nêu lý do từng AI, không kèm nguyên văn lỗi', async () => {
+      const t = await start();
+      t.run.mockImplementation(async (model) => {
+        if (model.includes('gemma')) return never();
+        throw new Error('3040: Capacity temporarily exceeded for NGUYEN VAN A');
+      });
+      expect(await readAfter(t, 30_100)).toEqual({ status: 503, body: { error: 'AI chưa đọc được ảnh này (quá giờ, lỗi 3040).' } });
+      expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain('NGUYEN VAN A');
+    });
+  });
+
+  it.each([
+    ['3040: Capacity temporarily exceeded', 'lỗi 3040'], ['AiError: 5028: gone', 'lỗi 5028'],
+    ['InferenceUpstreamError: error code: 5007', 'lỗi 5007'], ['bad input: 9704 5678', 'lỗi lạ'],
+  ])('lý do của "%s" → %s', (message, reason) => expect(failureReason(new Error(message))).toBe(reason));
+
+  it('quá 40 ảnh một ngày thì thôi hỏi AI, hôm sau đọc lại được', async () => {
     const { read, run } = await start();
-    for (let i = 0; i < 60; i++) expect((await read()).status).toBe(200);
+    for (let i = 0; i < 40; i++) expect((await read()).status).toBe(200);
     expect((await read()).status).toBe(429);
-    expect(run).toHaveBeenCalledTimes(60);
+    expect(run).toHaveBeenCalledTimes(40);
     vi.setSystemTime(NOW + DAY);
     expect((await read()).status).toBe(200);
   });
