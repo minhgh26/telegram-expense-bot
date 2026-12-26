@@ -132,13 +132,18 @@ bằng **Chrome**, đăng nhập, rồi menu ⋮ > **Thêm vào màn hình chín
   báo từng khoản đang ghi, đã ghi hay cần xem lại. Mất mạng thì trang giữ khoản và tự gửi khi có mạng, miễn là
   chưa đóng trang. Mỗi khoản ghi từ trang vẫn có tin ✅ trong
   Telegram, hoàn tác bằng nút dưới tin đó.
+- **Ghi từ ảnh:** ở biên lai của app ngân hàng (hoặc ảnh chụp màn hình), bấm **Chia sẻ** rồi chọn **Chi tiêu**.
+  AI đọc ảnh và điền sẵn số tiền, mô tả, ngày, nhóm; ô nào không chắc thì trang nêu tên để bạn tự nhập. Trang không
+  bao giờ tự lưu. Trên máy tính thì dán hoặc kéo ảnh vào trang. Nút Chia sẻ chỉ có trên Android, sau khi thêm trang
+  vào màn hình chính bằng Chrome; đã thêm từ trước khi có tính năng này thì xoá biểu tượng rồi thêm lại. Tối đa 60 ảnh một ngày.
 - **Tháng này:** tổng chi, so cùng kỳ tháng trước, chi theo nhóm, số chưa trả và hạn của thẻ, ví.
 
 **Bảo mật.** Không có mật khẩu: chỉ tài khoản Telegram được phép mới lấy được mã, mã dùng một lần và
 hết hạn sau 5 phút. Mỗi lần có thiết bị đăng nhập, bot nhắn kèm nút đăng xuất tất cả; `/web thoat all` cũng
 làm việc đó. `/web ls` liệt kê thiết bị đang đăng nhập kèm vị trí ở lần dùng gần nhất (đoán theo mạng, có thể
 lệch thành phố). Phiên hết sau 7 ngày không dùng, lâu nhất 30 ngày. Trang không lưu số liệu trên máy.
-Lý do và các rủi ro còn lại: [ADR-0003](docs/adr/0003-dang-nhap-trang-web-bang-ma-telegram.md).
+Ảnh biên lai được gửi tới AI của Cloudflare để đọc; bot không lưu ảnh. Lý do và các rủi ro còn lại:
+[ADR-0003](docs/adr/0003-dang-nhap-trang-web-bang-ma-telegram.md), [ADR-0004](docs/adr/0004-doc-anh-bien-lai-bang-ai.md).
 
 ### Sao lưu và dòng nghi trùng
 

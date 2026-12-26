@@ -13,7 +13,7 @@ const MAX_AMOUNT = 100_000_000_000;
 export const ENTRY_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 /** Excel hiểu ô bắt đầu bằng các ký tự này là công thức (hoặc nuốt mất dấu nháy đầu). */
-const FORMULA = /^[=+\-@']/;
+export const FORMULA = /^[=+\-@']/;
 
 export type EntryInput =
   | { ok: true; id: string; entry: ExactEntry }
@@ -21,7 +21,7 @@ export type EntryInput =
   | { ok: false; choices: [number, number] }
   | { ok: false; error: string };
 
-function parseIsoDate(s: string): VNDate | null {
+export function parseIsoDate(s: string): VNDate | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
   if (!m) return null;
   const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
