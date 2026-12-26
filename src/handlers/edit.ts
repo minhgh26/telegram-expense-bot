@@ -13,7 +13,8 @@ import {
   appendRow, deleteRow, fixDateFormat, readSheet, readTableRows, updateAmount,
 } from '../graph/workbook';
 import { parseAmount } from '../parse/amount';
-import { type Queued, changeQueued, dropQueued, eventStatement, findQueued } from '../queue';
+import type { Version } from '../history';
+import { type EntryEvent, type Queued, changeQueued, dropQueued, eventStatement, findQueued } from '../queue';
 import { answerCallback, editButtons, editMessage, sendMessage } from '../telegram/api';
 import { esc, formatVND } from '../telegram/format';
 import { attachEntryButtons, canMoveTo, categoryKeyboard, entryKeyboard } from './entry-buttons';
@@ -123,7 +124,7 @@ const undoneText = (e: ExactEntry) => `↩️ Đã hoàn tác: ${labelOf(e)} →
 
 /** Khoản còn trong hàng đợi vừa đổi nội dung: lưu, rồi cho tin 📝 hiện nội dung mới. */
 async function saveWaiting(
-  env: Env, r: EntryRecord, it: Queued, e: ExactEntry, action: 'amount' | 'category', detail: unknown,
+  env: Env, r: EntryRecord, it: Queued, e: ExactEntry, action: 'amount' | 'category' | 'reverted', detail: unknown,
 ): Promise<void> {
   Object.assign(it.entry, e);
   await changeQueued(env.DB, it, action, detail);
@@ -151,6 +152,82 @@ const undoEntry = (env: Env, chatId: number, id: string) =>
 const amountText = (e: ExactEntry, amount: number) =>
   `✏️ Đã sửa ${esc(e.description)}: ${formatVND(e.amount)} → ${formatVND(amount)}`;
 
+const versionText = (e: Version) => `${formatVND(e.amount)} · ${CATEGORIES[e.category].label}`;
+
+/** Đổi số tiền ngay trên dòng của khoản trong Excel. */
+async function rewriteAmount(
+  env: Env, r: EntryRecord, index: number, touching: () => void, amount: number,
+  log: Pick<EntryEvent, 'action' | 'detail'>, told: string,
+): Promise<void> {
+  const { chatId } = r;
+  const old = entryOf(r);
+  const e: ExactEntry = { ...old, amount };
+  const next = after(r, e);
+  // Đọc TRƯỚC khi sửa rồi tự cộng phần chênh, cùng lý do với `performWrite`.
+  const before = await readSheet(env, e.date.y, destinationOf(e).sheet);
+  const { label, spend } = CATEGORIES[e.category];
+  const totals = computeTotals(
+    before, label, buildRow(e)[1], { amount: amount - old.amount, spend },
+  );
+
+  touching();
+  await updateAmount(env, e.date.y, r.tableName, index, amount);
+  await quietly('lưu khoản đã sửa', putEntry(env.DB, next, { entryId: r.id, chatId, ...log }));
+  await quietly('cập nhật /undo', moveLastWrite(env.DB, chatId, r, next));
+  await quietly('sửa tin ✅', editMessage(
+    env, chatId, r.messageId, confirmationOf(e, totals), entryKeyboard(r.id),
+  ));
+  await quietly('báo đã sửa', sendMessage(env, chatId, told));
+}
+
+/** Chuyển khoản sang bảng của nhóm khác; số tiền có thể đổi cùng lúc. */
+async function moveToCategory(
+  env: Env, r: EntryRecord, index: number, touching: () => void, to: Version,
+  log: { action: EntryEvent['action']; detail: object }, told?: string,
+): Promise<void> {
+  const { chatId } = r;
+  const old = entryOf(r);
+  const e: ExactEntry = { ...old, ...to };
+  const next = after(r, e);
+  const values = buildRow(e);
+  const { label, spend } = CATEGORIES[e.category];
+  const before = await readSheet(env, e.date.y, destinationOf(e).sheet);
+  const totals = computeTotals(before, label, values[1], { amount: e.amount, spend: false });
+  // Dòng cũ rời khỏi hai tổng chi, dòng mới vào. Cùng là nhóm chi và cùng số tiền thì không đổi.
+  const spendDelta = e.amount * Number(spend) - old.amount * Number(CATEGORIES[old.category].spend);
+  totals.today += spendDelta;
+  totals.monthSpend += spendDelta;
+
+  // Thêm trước, xoá sau: hỏng ở giữa thì khoản bị trùng (nhìn thấy, xoá được) chứ không mất.
+  touching();
+  const added = await appendRow(env, e.date.y, next.tableName, values);
+  let removed = true;
+  try {
+    await deleteRow(env, e.date.y, r.tableName, index);
+  } catch (err) {
+    removed = false;
+    console.error('chua xoa duoc dong cu:', r.tableName, err);
+  }
+
+  await quietly('ghi nhật ký', eventStatement(env.DB, {
+    entryId: r.id, chatId, action: log.action, detail: { ...log.detail, oldRowRemoved: removed },
+  }).run());
+  await quietly('đổi định dạng ngày', fixDateFormat(env, e.date.y, next.tableName, added));
+  await quietly('cập nhật /undo', moveLastWrite(env.DB, chatId, r, next));
+  await quietly('sửa tin ✅', editMessage(env, chatId, r.messageId, confirmationOf(e, totals)));
+  if (told) await quietly('báo đã sửa', sendMessage(env, chatId, told));
+  if (!removed) {
+    await quietly('cảnh báo dòng trùng', sendMessage(
+      env, chatId,
+      `⚠️ Đã thêm ${labelOf(e)} vào ${label} nhưng chưa chắc đã xoá được dòng cũ ở `
+      + `${CATEGORIES[old.category].label}. Bạn mở Excel, còn dòng cũ thì xoá tay giúp.`,
+    ));
+  }
+  // Nút hiện lại sau khi dọn xong, cùng lý do với `performWrite`.
+  await tidyTable(env, chatId, e.date.y, next.tableName);
+  await quietly('gắn lại nút', attachEntryButtons(env, next));
+}
+
 const changeAmount = (env: Env, chatId: number, id: string, amount: number) =>
   changeEntry(env, chatId, id, async (r, it) => {
     const old = entryOf(r);
@@ -159,25 +236,8 @@ const changeAmount = (env: Env, chatId: number, id: string, amount: number) =>
     return 'Đã sửa số tiền.';
   }, async (env, r, index, touching) => {
     const old = entryOf(r);
-    const e: ExactEntry = { ...old, amount };
-    const next = after(r, e);
-    // Đọc TRƯỚC khi sửa rồi tự cộng phần chênh, cùng lý do với `performWrite`.
-    const before = await readSheet(env, e.date.y, destinationOf(e).sheet);
-    const { label, spend } = CATEGORIES[e.category];
-    const totals = computeTotals(
-      before, label, buildRow(e)[1], { amount: amount - old.amount, spend },
-    );
-
-    touching();
-    await updateAmount(env, e.date.y, r.tableName, index, amount);
-    await quietly('lưu khoản đã sửa', putEntry(env.DB, next, {
-      entryId: r.id, chatId, action: 'amount', detail: { from: old.amount, to: amount },
-    }));
-    await quietly('cập nhật /undo', moveLastWrite(env.DB, chatId, r, next));
-    await quietly('sửa tin ✅', editMessage(
-      env, chatId, r.messageId, confirmationOf(e, totals), entryKeyboard(r.id),
-    ));
-    await quietly('báo đã sửa', sendMessage(env, chatId, amountText(old, amount)));
+    await rewriteAmount(env, r, index, touching, amount,
+      { action: 'amount', detail: { from: old.amount, to: amount } }, amountText(old, amount));
     return 'Đã sửa số tiền.';
   });
 
@@ -196,46 +256,47 @@ const changeCategory = (env: Env, chatId: number, id: string, to: CategoryKey) =
       await putEntry(env.DB, r);
       return 'Không chuyển được sang nhóm này.';
     }
-    const e: ExactEntry = { ...old, category: to };
-    const next = after(r, e);
-    const values = buildRow(e);
-    const { label, spend } = CATEGORIES[to];
-    const before = await readSheet(env, e.date.y, destinationOf(e).sheet);
-    const totals = computeTotals(before, label, values[1], { amount: e.amount, spend: false });
-    // Hai tổng chi chỉ đổi khi khoản đi từ nhóm chi sang nhóm không phải chi, hoặc ngược lại.
-    const spendDelta = e.amount * (Number(spend) - Number(CATEGORIES[old.category].spend));
-    totals.today += spendDelta;
-    totals.monthSpend += spendDelta;
-
-    // Thêm trước, xoá sau: hỏng ở giữa thì khoản bị trùng (nhìn thấy, xoá được) chứ không mất.
-    touching();
-    const added = await appendRow(env, e.date.y, next.tableName, values);
-    let removed = true;
-    try {
-      await deleteRow(env, e.date.y, r.tableName, index);
-    } catch (err) {
-      removed = false;
-      console.error('chua xoa duoc dong cu:', r.tableName, err);
-    }
-
-    await quietly('ghi nhật ký', eventStatement(env.DB, {
-      entryId: r.id, chatId, action: 'category', detail: { from: old.category, to, oldRowRemoved: removed },
-    }).run());
-    await quietly('đổi định dạng ngày', fixDateFormat(env, e.date.y, next.tableName, added));
-    await quietly('cập nhật /undo', moveLastWrite(env.DB, chatId, r, next));
-    await quietly('sửa tin ✅', editMessage(env, chatId, r.messageId, confirmationOf(e, totals)));
-    if (!removed) {
-      await quietly('cảnh báo dòng trùng', sendMessage(
-        env, chatId,
-        `⚠️ Đã thêm ${labelOf(e)} vào ${label} nhưng chưa chắc đã xoá được dòng cũ ở `
-        + `${CATEGORIES[old.category].label}. Bạn mở Excel, còn dòng cũ thì xoá tay giúp.`,
-      ));
-    }
-    // Nút hiện lại sau khi dọn xong, cùng lý do với `performWrite`.
-    await tidyTable(env, chatId, e.date.y, next.tableName);
-    await quietly('gắn lại nút', attachEntryButtons(env, next));
-    return `Đã chuyển sang ${label}.`;
+    await moveToCategory(env, r, index, touching, { amount: old.amount, category: to },
+      { action: 'category', detail: { from: old.category, to } });
+    return `Đã chuyển sang ${CATEGORIES[to].label}.`;
   });
+
+/** Đưa khoản về một bản trước đó của chính nó (bấm trên trang web). `ok: false` = chưa đổi, `text` nói vì sao. */
+export async function revertEntry(
+  env: Env, chatId: number, id: string, to: Version,
+): Promise<{ ok: boolean; text: string }> {
+  let ok = false;
+  const plan = (r: EntryRecord) => {
+    const old = entryOf(r);
+    const from: Version = { amount: old.amount, category: old.category };
+    return {
+      old, log: { action: 'reverted' as const, detail: { from, to } },
+      told: `⏪ ${esc(old.description)} quay lại bản trước: ${versionText(from)} → ${versionText(to)}`,
+      done: old.amount === to.amount && old.category === to.category,
+    };
+  };
+  const already = async (r: EntryRecord) => {
+    await putEntry(env.DB, r);
+    ok = true;
+    return 'Khoản đang đúng bản này rồi.';
+  };
+  const text = await changeEntry(env, chatId, id, async (r, it) => {
+    const { old, log, told, done } = plan(r);
+    if (done) return already(r);
+    await saveWaiting(env, r, it, { ...old, ...to }, log.action, log.detail);
+    ok = true;
+    await quietly('báo đã sửa', sendMessage(env, chatId, told));
+    return 'Đã quay lại bản này.';
+  }, async (env, r, index, touching) => {
+    const { old, log, told, done } = plan(r);
+    if (done) return already(r);
+    if (old.category === to.category) await rewriteAmount(env, r, index, touching, to.amount, log, told);
+    else await moveToCategory(env, r, index, touching, to, log, told);
+    ok = true;
+    return 'Đã quay lại bản này.';
+  });
+  return { ok, text };
+}
 
 /** Nút dưới tin ✅. `data` có dạng `e:<id>:<việc>[:<giá trị>]`. */
 export async function handleEntryButton(

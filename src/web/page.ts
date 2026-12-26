@@ -95,6 +95,7 @@ export const HTML = `<!doctype html>
     <p id="compare"></p>
   </section>
   <section class="card"><h2>Theo nhóm</h2><ul id="spend" class="bars"></ul></section>
+  <section class="card wide" id="history" hidden><h2>Khoản đã ghi</h2><ul id="entries"></ul><button type="button" id="entries-more" hidden>Xem thêm</button></section>
   <section class="card wide"><h2>Tiền vào và để dành</h2><div id="others" class="rows"></div></section>
   <section class="card"><h2>Thẻ và ví chưa trả</h2><ul id="due" class="dues"></ul></section>
   <section class="foot"><button id="reload" type="button">Tải lại</button><button id="logout" type="button">Đăng xuất</button></section>
@@ -107,6 +108,11 @@ export const HTML = `<!doctype html>
 <div class="cal-head"><button type="button" id="cal-prev" aria-label="Tháng trước">${icon('left')}</button><b id="cal-title" aria-live="polite"></b><button type="button" id="cal-next" aria-label="Tháng sau">${icon('right')}</button></div>
 <div class="cal-week" aria-hidden="true">${['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((d) => `<span>${d}</span>`).join('')}</div>
 <div id="cal-days"></div>
+</div>
+<div id="past" popover role="dialog" aria-labelledby="past-title">
+<div class="past-head"><div class="grow"><b id="past-title"></b><small id="past-now"></small></div><button type="button" id="past-close" aria-label="Đóng">${icon('close')}</button></div>
+<p id="past-note" role="status"></p>
+<ol id="past-steps"></ol>
 </div>
 <div id="photo-big" popover role="dialog" aria-label="Ảnh đang ghi, bấm để đóng"><canvas></canvas></div>
 <template id="bin"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="lid" d="M4.5 6.5h15M9.5 6.5V4h5v2.5"/><path d="M6.5 9.5 7.4 20h9.2l.9-10.5M10.4 12.5v4.5M13.6 12.5v4.5"/></svg></template>
@@ -144,7 +150,7 @@ export const STYLE_CSS = `
 html,body{margin:0;min-height:100%}
 body{background:var(--bg);color:var(--ink);font:16px/1.45 Roboto,system-ui,sans-serif;padding-bottom:calc(56px + max(45px,var(--tray,0px)) + env(safe-area-inset-bottom));-webkit-tap-highlight-color:transparent}
 main,nav{max-width:520px;margin:0 auto}
-h1,h2,p,ul,dl,dd,fieldset,em{margin:0;padding:0;border:0;font-style:normal;list-style:none}
+h1,h2,p,ul,ol,dl,dd,fieldset,em{margin:0;padding:0;border:0;font-style:normal;list-style:none}
 input,button{font:inherit;color:inherit}
 svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .hero{background:linear-gradient(135deg,var(--brand),var(--brand2));color:var(--on);border-radius:0 0 22px 22px;padding:calc(18px + env(safe-area-inset-top)) 20px 20px}
@@ -255,6 +261,29 @@ button:disabled{opacity:.55}
 #cal-days .out{color:var(--muted);opacity:.5}
 #cal-days .today{color:color-mix(in srgb,var(--brand2),#fff var(--lift));font-weight:700;box-shadow:inset 0 0 0 1.5px currentColor}
 #cal-days [aria-current]{background:linear-gradient(140deg,var(--brand2),var(--brand));color:var(--on);font-weight:700;opacity:1;box-shadow:0 3px 10px rgb(11 93 99/.35)}
+#entries li{padding:0}
+#entries li+li{border-top:1px solid var(--rule)}
+#entries button{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:6px 0;border-radius:0;background:none;box-shadow:none;text-align:left}
+#entries .grow b,#past-title{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+#entries small,#past small{display:block;color:var(--muted);font-size:13px}
+#entries .sum{flex:none;font-weight:600;font-variant-numeric:tabular-nums}
+#entries .undone .grow b,#entries .undone .sum{color:var(--muted);text-decoration:line-through}
+#entries-more{width:100%;margin-top:6px;background:var(--track);box-shadow:none;font-size:14px}
+#past{position:fixed;inset:auto 8px calc(8px + env(safe-area-inset-bottom));width:auto;max-width:504px;max-height:78vh;overflow-y:auto;overscroll-behavior:contain;margin:0 auto;padding:14px 16px 16px;border:0;border-radius:22px;background:var(--card);color:var(--ink);box-shadow:0 0 0 1px var(--rule),0 12px 40px rgb(6 30 32/.28)}
+#past::backdrop{background:rgb(6 24 26/.35)}
+.past-head{display:flex;align-items:center;gap:12px}
+#past-title{font-size:17px}
+#past-close{display:grid;place-items:center;flex:none;width:44px;padding:0;margin-right:-10px;background:none;box-shadow:none;color:var(--muted)}
+#past-note{margin:8px 0 0;padding:9px 12px;border-radius:12px;background:var(--track);font-size:14px}
+#past-note:empty{display:none}
+#past-note.bad{color:var(--bad);font-weight:600}
+#past-steps{margin-top:10px}
+#past-steps li{position:relative;display:flex;align-items:center;gap:10px;min-height:52px;padding:6px 0 6px 22px;font-size:15px;line-height:1.3}
+#past-steps li::before{content:"";position:absolute;left:3px;top:21px;width:9px;height:9px;border-radius:50%;background:color-mix(in srgb,var(--brand2),#fff var(--lift))}
+#past-steps li::after{content:"";position:absolute;left:7px;top:34px;bottom:-17px;width:1px;background:var(--rule)}
+#past-steps li:last-child::after{display:none}
+#past-steps .bad::before{background:var(--bad)}
+#past-steps button{flex:none;min-height:44px;padding:0 13px;border-radius:22px;box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--brand2) 45%,var(--card));color:color-mix(in srgb,var(--brand2),#fff var(--lift));font-size:14px;font-weight:600}
 /* Luôn chừa sẵn chỗ cho thanh khoản chờ một dòng (45px): thanh hiện hay ẩn thì nút Lưu vẫn đứng yên. */
 #save{margin-top:24px;transition:bottom .2s;position:sticky;bottom:calc(58px + max(45px,var(--tray,0px)) + env(safe-area-inset-bottom))}
 
@@ -354,6 +383,10 @@ body:has(>#add:not([hidden])){display:grid;grid-template-columns:minmax(0,5fr) m
 #trash{max-width:360px;bottom:16px}
 #cal{inset:auto;width:316px;margin:0;border-radius:18px}
 #cal::backdrop{background:none}
+#past{inset:0;width:460px;height:fit-content;margin:auto}
+#entries{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:28px}
+#entries li:nth-child(2){border-top:0}
+#entries-more{width:auto}
 #cal-days button{width:38px;height:38px}
 .tiles span{min-height:64px;font-size:14px}
 .segment span{min-height:44px}

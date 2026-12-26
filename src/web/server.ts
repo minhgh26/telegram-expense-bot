@@ -1,7 +1,9 @@
 import type { Env } from '../env';
 import { AuthExpiredError } from '../graph/auth';
+import { revertEntry } from '../handlers/edit';
 import { drainQueue, SOON, WHILE_CONNECTED } from '../handlers/outbox';
 import { acceptEntry } from '../handlers/write';
+import { type EntryHistory, entryHistory, listHistory, versionAt } from '../history';
 import { loadNote, noteAtHand } from '../note';
 import { countQueued } from '../queue';
 import { sendMessage } from '../telegram/api';
@@ -101,6 +103,12 @@ async function login(env: Env, req: Request): Promise<Response> {
   return json({ ok: true }, 200, { 'set-cookie': session.cookie });
 }
 
+/** Báo tin rồi chuyển khoản vào Excel, sau khi đã trả lời trình duyệt. */
+async function moveSoon(env: Env, ctx: ExecutionContext | undefined, tell: () => Promise<void>): Promise<void> {
+  const rest = tell().then(() => drainQueue(env, SOON)).catch((err) => console.error('drainQueue', err));
+  if (ctx) ctx.waitUntil(rest); else await rest;
+}
+
 async function saveEntry(
   env: Env, req: Request, chatId: number, ctx: ExecutionContext | undefined,
 ): Promise<Response> {
@@ -113,8 +121,7 @@ async function saveEntry(
   if (r.status === 'lost') return fail('Chưa lưu được khoản này. Bạn thử lại giúp.', 503);
   if (r.status === 'duplicate') return json({ status: 'duplicate' });
   // Đã nằm trong D1 nên trả lời luôn. Đóng trang ngay thì phần dưới vẫn chạy, không kịp thì cron ghi.
-  const rest = r.tell().then(() => drainQueue(env, SOON)).catch((err) => console.error('drainQueue', err));
-  if (ctx) ctx.waitUntil(rest); else await rest;
+  await moveSoon(env, ctx, r.tell);
   return json({ status: 'saved' });
 }
 
@@ -126,6 +133,49 @@ async function saveQuick(env: Env, req: Request, chatId: number): Promise<Respon
   if (!input.ok) return json('choices' in input ? { choices: input.choices } : { error: input.error }, 422);
   const r = await addQuick(env.DB, chatId, input.entry);
   return r === 'full' ? fail('Hàng này đầy rồi. Ấn giữ một khoản rồi kéo vào thùng rác để bớt đi.', 422) : json(r);
+}
+
+const HISTORY_ID = /^w-[0-9a-f]{8}$/;
+const publicHistory = ({ chatId: _chat, ...e }: EntryHistory) => e;
+
+/** `?id=` một khoản; `?before=` trang cũ hơn; không có gì thì các khoản mới nhất. */
+async function history(env: Env, query: URLSearchParams): Promise<Response> {
+  const id = query.get('id');
+  const before = query.get('before');
+  if ((id !== null && !HISTORY_ID.test(id)) || (before !== null && !/^\d{1,15}$/.test(before))) {
+    return fail('Yêu cầu không hợp lệ.', 400);
+  }
+  if (id !== null) {
+    const e = await entryHistory(env.DB, id);
+    return e ? json(publicHistory(e)) : fail('Không có khoản này.', 404);
+  }
+  const { entries, next } = await listHistory(env.DB, before === null ? null : Number(before));
+  return json({ entries: entries.map(publicHistory), next });
+}
+
+/**
+ * Quay lại một bản trước, hoặc lấy lại khoản đã hoàn tác. Trình duyệt chỉ nói khoản nào và bước nào; số tiền,
+ * nhóm và chat nhận tin đều lấy từ nhật ký.
+ */
+async function goBack(env: Env, req: Request, ctx: ExecutionContext | undefined): Promise<Response> {
+  const { id, step } = await readBody(req) ?? {};
+  if (typeof id !== 'string' || !HISTORY_ID.test(id) || !Number.isSafeInteger(step)) {
+    return fail('Yêu cầu không hợp lệ.', 400);
+  }
+  const target = await versionAt(env.DB, id, step as number);
+  if (!target) return fail('Khoản này vừa đổi. Bạn xem lại lịch sử rồi chọn lại giúp.', 409);
+  if (!target.undone) {
+    const change = revertEntry(env, target.chatId, id, target.to);
+    // Đóng trang giữa chừng thì việc sửa Excel vẫn chạy nốt.
+    ctx?.waitUntil(change.catch(() => {}));
+    const r = await change;
+    return r.ok ? json({ text: r.text }) : fail(r.text, 409);
+  }
+  // Mã theo bước hoàn tác: bấm hai lần, hay bấm trên hai máy, vẫn chỉ ra một dòng.
+  const r = await acceptEntry(env, target.chatId, target.undone.entry, `lay-lai:${target.undone.step}`, id);
+  if (r.status === 'lost') return fail('Chưa lấy lại được khoản này. Bạn thử lại giúp.', 503);
+  if (r.status === 'saved') await moveSoon(env, ctx, r.tell);
+  return json({ text: 'Đã lấy lại, đang chuyển vào Excel.' });
 }
 
 /** Cổng duy nhất của `/web`. Mọi đường dẫn có số liệu đều nằm sau `sessionChat`. */
@@ -167,6 +217,8 @@ export async function handleWeb(req: Request, env: Env, ctx?: ExecutionContext):
           ? json({ ok: true }) : fail('Yêu cầu không hợp lệ.', 400);
       }
       case 'GET month': return json(await monthOverview(env));
+      case 'GET history': return await history(env, url.searchParams);
+      case 'POST history-back': return await goBack(env, req, ctx);
       case 'GET due': return json(await dueOverview(env));
       case 'POST entry': return await saveEntry(env, req, chatId, ctx);
       // Trang còn mở thì giữ kết nối này để ghi nốt các khoản đang chờ, khỏi đợi cron.

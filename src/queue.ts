@@ -27,20 +27,23 @@ export interface Queued {
 
 export type EntryAction =
   | 'received' | 'writing' | 'written' | 'failed' | 'gave_up'
-  | 'amount' | 'category' | 'undone' | 'edit_failed';
+  | 'amount' | 'category' | 'undone' | 'edit_failed'
+  /** Từ trang web: quay lại bản trước, và lấy lại khoản đã hoàn tác. */
+  | 'reverted' | 'restored';
 
 export interface EntryEvent { entryId: string | null; chatId: number; action: EntryAction; detail?: unknown }
 
 /** Quá số lần này thì bot báo người dùng một lần rồi thôi thử. */
 export const MAX_ATTEMPTS = 20;
 
-/** Cùng câu lệnh với migrations/0011_entry_event.sql. */
+/** Cùng câu lệnh với migrations/0011_entry_event.sql và 0012_entry_event_index.sql. */
 const TABLES = [
   `CREATE TABLE IF NOT EXISTS entry_event (
      id INTEGER PRIMARY KEY AUTOINCREMENT, entry_id TEXT, chat_id INTEGER NOT NULL,
      action TEXT NOT NULL, detail TEXT, created_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS excel_lock (
      id INTEGER PRIMARY KEY CHECK (id = 1), owner TEXT NOT NULL, expires INTEGER NOT NULL)`,
+  'CREATE INDEX IF NOT EXISTS entry_event_by_entry ON entry_event (entry_id)',
 ];
 const ready = new WeakSet<D1Database>();
 
@@ -69,6 +72,7 @@ const remove = (db: D1Database, it: Queued) =>
  */
 export async function enqueue(
   db: D1Database, chatId: number, entry: QueuedEntry & { entryId: string }, webId?: string,
+  action: 'received' | 'restored' = 'received',
 ): Promise<boolean> {
   await ensureQueueTables(db);
   try {
@@ -76,7 +80,7 @@ export async function enqueue(
       ...(webId ? [db.prepare('INSERT INTO web_entry (id, created_at) VALUES (?, ?)').bind(webId, Date.now())] : []),
       db.prepare('INSERT INTO outbox (chat_id, payload_json, created_at) VALUES (?, ?, ?)')
         .bind(chatId, JSON.stringify(entry), Date.now()),
-      eventStatement(db, { entryId: entry.entryId, chatId, action: 'received', detail: entry }),
+      eventStatement(db, { entryId: entry.entryId, chatId, action, detail: entry }),
     ]);
     return true;
   } catch (err) {
