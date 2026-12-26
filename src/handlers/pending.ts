@@ -1,14 +1,14 @@
 import { CATEGORIES, sheetName } from '../config';
 import type { Env } from '../env';
-import { addSpendRow } from '../graph/month';
-import { SPEND_BLOCKS, type RowValues, type SheetData, cellAt, colOffset } from '../graph/sheet';
+import { addRow } from '../graph/month';
+import { OTHER_BLOCK, SPEND_BLOCKS, type RowValues, type SheetData, cellAt, colOffset } from '../graph/sheet';
 import { addToSummary } from '../graph/summary';
 import { readRange, readSheet } from '../graph/workbook';
 import { type Queued, listQueued } from '../queue';
 import { buildRow } from './write';
 
 /** Cột đầu của mọi khối khoản trên sheet: hai khối chi, rồi thu nhập / đầu tư / tiết kiệm (I:K). */
-const BLOCKS = [...SPEND_BLOCKS, 8];
+const BLOCKS = [...SPEND_BLOCKS, OTHER_BLOCK];
 
 /** Số dòng trên sheet giống hệt ba ô này. Mô tả so dạng chữ vì Excel đổi "100" thành số. */
 export function countRows(sheet: SheetData, [description, serial, amount]: RowValues): number {
@@ -57,7 +57,7 @@ export async function readMonthSheet(
   for (const { entry } of missing) {
     const { label, spend } = CATEGORIES[entry.category];
     addToSummary(full, label, entry.amount, spend);
-    if (spend && !range) addSpendRow(full, label, buildRow(entry));
+    if (!range) addRow(full, label, buildRow(entry), spend);
   }
   return full;
 }

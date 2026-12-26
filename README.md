@@ -39,7 +39,7 @@ Vị trí của ngày và mô tả linh hoạt — bot quét token, không đọ
 ### Lệnh khác
 
 `/undo` hoàn tác khoản gần nhất · `/today` chi tiêu hôm nay · `/thang` xem một tháng
-· `/han` số chưa trả của thẻ và ví · `/nam` tổng kết năm
+· `/han` số chưa trả của thẻ và ví · `/quy` kiểm quỹ · `/nam` tổng kết năm
 · `/web` trang web · `/saoluu` sao lưu và tìm dòng nghi trùng · `/reauth` cấp quyền lại OneDrive · `/help`
 
 ### Nút dưới tin ✅
@@ -94,6 +94,24 @@ Nguồn mới đặt được coi như đã trả hết đến cuối tháng tr�
 không được tính vào số chưa trả. Số tiền cộng từ các khoản mang nhãn của nguồn đó (khoản tiêu đúng
 ngày chốt thuộc kỳ vừa chốt), không gồm phí, lãi hay khoản chưa ghi, nên cần đối chiếu với app. Ngày
 29–31 ở tháng ngắn hơn được hiểu là ngày cuối tháng.
+
+### Kiểm quỹ
+
+| Gõ | Bot làm gì |
+|---|---|
+| `/quy timo 5tr2 mb 1tr zalo 300k` | lưu số dư thật, so với sổ và báo lệch |
+| `/quy 5tr2 1tr 300k` | như trên, theo thứ tự Timo, MBBank, ZaloPay |
+| `/quy tat` | thôi nhắc |
+
+Lần đầu là mốc. Từ lần sau, bot so **tổng** ba số dư với: tổng lần trước + thu nhập − chi trả ngay − đầu tư, tiết kiệm
+− tiền trả thẻ và ví. Vì chỉ so tổng nên khi ghi khoản không phải chọn tài khoản, và chuyển tiền giữa ba tài khoản
+không làm lệch. Khoản quẹt thẻ không trừ lúc tiêu; bot trừ khi bạn bấm **Đã trả hết** trong `/han`.
+
+Có lệch thì bot chỉ tối đa 3 chỗ nên xem lại: khoản đúng bằng số lệch, ngày chưa ghi khoản chi nào, ngày thiếu khoản
+thường có (cùng thứ đó có ở ít nhất 3 trong 4 tuần trước). Ghi bù xong bấm **Tính lại**, dùng được tới hết hôm sau. Nhập
+sai số dư thì gửi lại trong ngày. Bot nhắc lúc 20 giờ Chủ nhật, từ sau lần nhập đầu tiên.
+
+Bot không theo dõi tiền mặt: rút tiền ở ATM hiện ra như thiếu tiền, còn khoản chi bằng tiền mặt hiện ra như thừa tiền.
 
 ### Biểu đồ
 

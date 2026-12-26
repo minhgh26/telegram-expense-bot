@@ -95,6 +95,14 @@ bot không thấy được tiền rời tài khoản.
 Phần tổng chi không thuộc nguồn trả sau nào: tổng chi trừ tổng của bốn nguồn.
 _Tránh_: "tiền mặt" — nó gồm cả chuyển khoản và thẻ ghi nợ.
 
+**Kiểm quỹ**:
+So tổng số dư thật của Timo, MBBank, ZaloPay với số phải còn theo sổ kể từ lần kiểm trước. Chỉ so tổng, vì khoản
+không ghi trả từ tài khoản nào. Mỗi lần kiểm thành mốc cho lần sau, nên số lệch cũ không dồn sang kỳ mới.
+
+**Số lệch**:
+Số dư thật trừ số phải còn theo sổ. Âm là thiếu tiền (có thể quên ghi khoản chi), dương là thừa tiền.
+_Tránh_: "số tiền mất" — bot chỉ biết sổ và số dư khác nhau, không biết vì sao.
+
 **So cùng kỳ**:
 Phép so hai tháng khi một trong hai là tháng này: cả hai vế chỉ tính các khoản có ngày đến hết
 ngày hôm nay của tháng. Hai tháng đã qua thì so trọn tháng.

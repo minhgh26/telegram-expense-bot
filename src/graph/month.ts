@@ -1,7 +1,9 @@
 import {
   CATEGORIES, DEFERRED_SOURCES, type DeferredSource, isDeferredSource,
 } from '../config';
-import { type RowValues, SPEND_BLOCKS, type SheetData, cellAt, colOffset, num, text } from './sheet';
+import {
+  OTHER_BLOCK, type RowValues, SPEND_BLOCKS, type SheetData, cellAt, colOffset, num, text,
+} from './sheet';
 import { readSummary, resolveSpendNames } from './summary';
 
 /** Chi theo nhóm và tổng chi — hai vế của một phép so sánh. */
@@ -27,15 +29,25 @@ const add = <K>(map: Map<K, number>, key: K, amount: number) =>
 
 export interface SpendRow { category: string | null; description: string; date: number | null; amount: number }
 
+/** Mọi khoản chi trên sheet, kèm nhóm. */
+export const spendRows = (sheet: SheetData): SpendRow[] =>
+  blockRows(sheet, SPEND_BLOCKS, resolveSpendNames);
+
+/** Mọi khoản thu nhập, đầu tư, tiết kiệm trên sheet, kèm nhóm. */
+export const otherRows = (sheet: SheetData): SpendRow[] =>
+  blockRows(sheet, [OTHER_BLOCK], (names) => names);
+
 /**
- * Mọi khoản chi trên sheet, kèm nhóm. Các bảng nhóm xếp chồng nhau trong một khối cột: tên
+ * Các khoản trong những khối cột `blocks`. Các bảng nhóm xếp chồng nhau trong một khối cột: tên
  * nhóm là ô chữ đứng ngay trên dòng tiêu đề cột ("Mô tả", "Ngày", "số tiền").
  */
-export function spendRows(sheet: SheetData): SpendRow[] {
+function blockRows(
+  sheet: SheetData, blocks: readonly number[], resolve: (names: string[]) => string[],
+): SpendRow[] {
   const off = colOffset(sheet.address);
   const rows: SpendRow[] = [];
   const titles: string[] = [];
-  for (const c of SPEND_BLOCKS) {
+  for (const c of blocks) {
     let lastText = '';
     let category: string | null = null;
     for (const row of sheet.values) {
@@ -57,7 +69,7 @@ export function spendRows(sheet: SheetData): SpendRow[] {
       rows.push({ category, description, date: num(dateCell), amount });
     }
   }
-  const names = resolveSpendNames(titles);
+  const names = resolve(titles);
   const nameOf = new Map(titles.map((t, i) => [t, names[i]!]));
   return rows.map((r) => ({
     ...r, category: r.category === null ? null : nameOf.get(r.category)!,
@@ -67,11 +79,13 @@ export function spendRows(sheet: SheetData): SpendRow[] {
 /**
  * Thêm một khoản chưa có trong file vào bảng nhóm `label` của bản sheet đã đọc. Sửa thẳng vào `sheet`.
  * Chỉ đẩy ba ô của khối đó xuống, các khối bên cạnh đứng yên. Không thấy bảng nhóm thì thêm một bảng ở cuối.
+ * `spend` false = nhóm thu nhập, đầu tư, tiết kiệm, nằm ở khối I:K.
  */
-export function addSpendRow(sheet: SheetData, label: string, values: RowValues): void {
+export function addRow(sheet: SheetData, label: string, values: RowValues, spend: boolean): void {
   const off = colOffset(sheet.address);
+  const blocks: readonly number[] = spend ? SPEND_BLOCKS : [OTHER_BLOCK];
   const heads: { col: number; at: number; title: string }[] = [];
-  for (const c of SPEND_BLOCKS) {
+  for (const c of blocks) {
     let lastText = '';
     sheet.values.forEach((row, at) => {
       if (num(cellAt(row, c + 2, off)) !== null) return;
@@ -81,12 +95,15 @@ export function addSpendRow(sheet: SheetData, label: string, values: RowValues):
       } else if (first) lastText = first;
     });
   }
-  const width = Math.max(0, ...sheet.values.map((r) => r.length));
+  // Vùng đã đọc có thể hẹp hơn khối cần chèn: `splice` quá cuối dòng sẽ đặt nhầm cột.
+  const width = Math.max(blocks.at(-1)! - off + 3, ...sheet.values.map((r) => r.length));
+  for (const row of sheet.values) while (row.length < width) row.push('');
   const blank = () => Array<unknown>(width).fill('');
-  const names = resolveSpendNames(heads.map((h) => h.title));
+  const titles = heads.map((h) => h.title);
+  const names = spend ? resolveSpendNames(titles) : titles;
   let head = heads[names.indexOf(label)];
   if (!head) {
-    head = { col: SPEND_BLOCKS[0] - off, at: sheet.values.length + 1, title: label };
+    head = { col: blocks[0]! - off, at: sheet.values.length + 1, title: label };
     sheet.values.push(blank(), blank());
     sheet.values[head.at - 1]!.splice(head.col, 1, label);
     sheet.values[head.at]!.splice(head.col, 3, 'Mô tả', 'Ngày', 'số tiền');
@@ -99,7 +116,7 @@ export function addSpendRow(sheet: SheetData, label: string, values: RowValues):
 }
 
 /** Nguồn trả sau của một khoản, đọc từ tiền tố trong mô tả. */
-function sourceOf(r: SpendRow): DeferredSource | null {
+export function sourceOf(r: SpendRow): DeferredSource | null {
   const token = SOURCE_PREFIX.exec(r.description)?.[1]?.toLowerCase();
   return token && isDeferredSource(token) ? token : null;
 }
