@@ -132,7 +132,7 @@ function setup() {
 /** Lịch sử và quay lại bản trước như trang web gọi, bỏ qua đăng nhập. */
 async function historyOf(t: ReturnType<typeof setup>, id: string) {
   const { entryHistory, versionAt } = await import('../src/history');
-  const { revertEntry } = await import('../src/handlers/edit');
+  const { revertEntry, whyNotRestore } = await import('../src/handlers/edit');
   const { acceptEntry } = await import('../src/handlers/write');
   const e = (await entryHistory(t.env.DB, id))!;
   return {
@@ -140,6 +140,8 @@ async function historyOf(t: ReturnType<typeof setup>, id: string) {
     back: async (step: number) => {
       const v = (await versionAt(t.env.DB, id, step))!;
       if (!v.gone) return revertEntry(t.env, v.chatId, id, v.to);
+      const blocked = await whyNotRestore(t.env, v.chatId, id, v.gone);
+      if (blocked) return { status: 'blocked', text: blocked };
       return acceptEntry(t.env, v.chatId, v.gone.entry, `lay-lai:${v.gone.step}`, id);
     },
   };
@@ -233,7 +235,7 @@ describe('bot tự đổi Excel', () => {
     const t = await synced();
     await t.say('/food phở 50k');
     const id = t.idOf('phở');
-    const { revertEntry } = await import('../src/handlers/edit');
+    const { revertEntry, whyNotRestore } = await import('../src/handlers/edit');
     expect((await revertEntry(t.env, CHAT, id, {
       amount: 20_000, category: 'other', description: 'phở', source: null, date: { y: 2026, m: 8, d: 10 },
     })).ok).toBe(true);
@@ -394,7 +396,7 @@ describe('sửa tay trong lịch sử từng khoản', () => {
     // Bản chép theo kịp: không báo nhầm lần nữa.
     const n = t.reports().length;
     await t.minutes(30);
-    expect(t.events().filter((a) => a !== 'excel_reported')).toHaveLength(3);
+    expect(t.events().filter((a: string) => a !== 'excel_reported')).toHaveLength(3);
     expect(t.reports().length - n).toBeLessThanOrEqual(1);
     await t.say('/undo');
     expect(rows(t)).toEqual([['cơm', day(9), 30_000]]);
@@ -440,5 +442,60 @@ describe('sửa tay trong lịch sử từng khoản', () => {
     await t.minutes(8);
     h = await historyOf(t, id);
     expect(h.steps.filter((s) => s.back).map((s) => s.after!.description)).toEqual(['phở']);
+  });
+
+  it('sửa hai ô một lúc → bot tưởng mất dòng, nhưng không cho lấy lại thành hai dòng', async () => {
+    const { t, id } = await edited((r) => { r[0] = 'phở bò'; r[2] = 70_000; });
+    const h = await historyOf(t, id);
+    expect(h.status).toBe('removed');
+    expect(await h.back(h.steps.at(-1)!.id)).toMatchObject({
+      status: 'blocked', text: expect.stringContaining('Tháng 8: phở bò · 70.000đ'),
+    });
+    await t.minutes(2);
+    expect(rows(t)).toHaveLength(2);
+  });
+
+  it('xoá tay rồi Ctrl+Z, bot chưa kịp nhận ra → không ghi thêm dòng thứ hai', async () => {
+    const { t, id } = await edited((r, x) => { x.food_8!.splice(x.food_8!.indexOf(r), 1); });
+    t.byHand((x) => { x.food_8!.push(['[hsbc] phở', day(10), 50_000]); });
+    const h = await historyOf(t, id);
+    expect(await h.back(h.steps.at(-1)!.id)).toMatchObject({ status: 'blocked' });
+    await t.minutes(10);
+    expect(rows(t)).toHaveLength(2);
+    expect((await historyOf(t, id)).status).toBe('excel');
+  });
+
+  /** A 50k và B 70k cùng tên, cùng ngày. A đã bị sửa tay thành `to`, bot đã nhận ra. Trả về A. */
+  async function pair(to: number, b = 70_000) {
+    const t = await synced();
+    await t.say(`/food phở hsbc ${b / 1000}k`);
+    await t.say('/food phở hsbc 50k');
+    await t.minutes(8);
+    const mine = t.tables.food_8!.filter((r) => r[0] === '[hsbc] phở').at(-1)!;
+    expect(mine[2]).toBe(50_000);
+    t.byHand(() => { mine[2] = to; });
+    await t.minutes(8);
+    return { t, amounts: () => rows(t).filter((r: unknown[]) => r[0] === '[hsbc] phở').map((r: unknown[]) => r[2]).sort() };
+  }
+
+  it('sửa tay rồi trả lại như cũ, trùng khoản khác → Sửa tiền và /undo vẫn đúng khoản', async () => {
+    const { t, amounts } = await pair(70_000);
+    t.byHand((x) => { x.food_8!.filter((r) => r[2] === 70_000).at(-1)![2] = 50_000; });
+    await t.press('Sửa tiền');
+    await t.say('60k');
+    expect(amounts()).toEqual([60_000, 70_000]);
+    expect(t.expenses().map((r: any) => r[2]).sort()).toEqual(expect.arrayContaining([60_000, 70_000]));
+    await t.say('/undo');
+    expect(amounts()).toEqual([70_000]);
+  });
+
+  it('sửa tay lần nữa mà bot chưa nhận ra, còn khoản giống hệt bản cũ → không đụng khoản kia', async () => {
+    const { t, amounts } = await pair(80_000, 50_000);
+    t.byHand((x) => { x.food_8!.find((r) => r[2] === 80_000)![2] = 90_000; });
+    await t.press('Hoàn tác');
+    expect(amounts()).toEqual([50_000, 90_000]);
+    expect(t.sent.some((s) => s.includes('Không thấy dòng nào khớp'))).toBe(true);
+    await t.say('/undo');
+    expect(amounts()).toEqual([50_000, 90_000]);
   });
 });

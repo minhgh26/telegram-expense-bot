@@ -1,18 +1,18 @@
-import { CATEGORIES, type CategoryKey, DEFERRED_SOURCES, isCategory } from '../config';
+import { CATEGORIES, type CategoryKey, DEFERRED_SOURCES, isCategory, sheetName } from '../config';
 import {
   awaitAmount, awaitedEntryId, claimEntry, type EntryRecord, getEntry, moveLastWrite, putEntry,
   stopAwaitingAmount,
 } from '../db';
 import type { Env } from '../env';
 import { withExcel } from '../graph/excel';
-import { findRowIndex } from '../graph/find-row';
+import { findOwnRow } from '../graph/find-row';
 import type { RowValues } from '../graph/sheet';
 import { isSortedByDate } from '../graph/tidy-plan';
 import { computeTotals } from '../graph/totals';
 import {
   appendRow, deleteRow, fixDateFormat, readSheet, readTableRows, updateAmount, updateRow,
 } from '../graph/workbook';
-import { recordChange } from '../ledger';
+import { countOthers, noteHandEdit, recordChange, replacementOf } from '../ledger';
 import { parseAmount } from '../parse/amount';
 import { type Version, sameVersion, versionInExcel, versionOf } from '../history';
 import { type EntryEvent, type Queued, changeQueued, dropQueued, eventStatement, findQueued } from '../queue';
@@ -52,20 +52,54 @@ async function locateRow(env: Env, r: EntryRecord): Promise<number | null> {
     await new Promise((done) => setTimeout(done, STALE_READ_RETRY_MS));
     rows = await readTableRows(env, year, r.tableName);
   }
-  return findRowIndex(rows, JSON.parse(r.valuesJson) as RowValues);
+  return findOwnRow(rows, JSON.parse(r.valuesJson) as RowValues, await countOthers(env.DB, r.id, rowOf(entryOf(r))));
 }
 
 /**
- * Bản ghi của khoản kèm chỗ người dùng đã sửa tay trong Excel, nếu bot đã nhận ra: có nó thì các nút vẫn
- * tìm được dòng. `/undo` cũng được cho trỏ theo nội dung mới.
+ * Dòng của khoản kể cả khi đã bị sửa tay: tìm theo nội dung mới mà bot đã nhận ra, không có thì theo nội dung
+ * bot ghi (người dùng vừa sửa trả lại, hoặc bản chép cũ hơn). Trả về bản ghi mang đúng nội dung của dòng.
  */
-async function withHandEdits(env: Env, r: EntryRecord): Promise<EntryRecord> {
+async function locateEntry(env: Env, r: EntryRecord): Promise<{ r: EntryRecord; index: number } | null> {
   const e = entryOf(r);
   const now = await versionInExcel(env.DB, r.id);
-  if (!now || sameVersion(now, versionOf(e))) return r;
-  const next = after(r, { ...e, ...now });
-  await moveLastWrite(env.DB, r.chatId, r, next);
-  return next;
+  const edited = now && !sameVersion(now, versionOf(e)) ? after(r, { ...e, ...now }) : null;
+  if (edited) {
+    const index = await locateRow(env, edited);
+    if (index !== null) {
+      // Chỉ khi đã thấy dòng: /undo mà trỏ vào nội dung chưa thấy thì có thể xoá nhầm khoản khác.
+      await moveLastWrite(env.DB, r.chatId, r, edited);
+      return { r: edited, index };
+    }
+  }
+  const index = await locateRow(env, r);
+  if (index === null) return null;
+  // Bản chép còn giữ nội dung sửa tay lần trước: đưa nó về đúng dòng vừa thấy, rồi mới sửa tiếp.
+  if (edited) await noteHandEdit(env.DB, r.chatId, r.id, rowOf(entryOf(edited)), rowOf(e));
+  return { r, index };
+}
+
+/**
+ * Vì sao chưa lấy lại được khoản không còn trong Excel, `null` = lấy lại được. Dòng "bị xoá tay" có thể vẫn còn
+ * đó (vừa bấm Ctrl+Z, sửa hai ô một lúc, dời sang tháng khác): ghi lại thì khoản bị trùng và tổng bị cộng hai lần.
+ */
+export async function whyNotRestore(
+  env: Env, chatId: number, id: string, { byHand, step }: { byHand: ExactEntry | null; step: number },
+): Promise<string | null> {
+  if (!byHand) return null;
+  const other = await replacementOf(env.DB, step);
+  if (other) {
+    return `Có thể khoản này vẫn còn trong Excel, ở ${sheetName(other.month)}: ${other.description} · `
+      + `${formatVND(other.amount)}. Bot chưa ghi lại để tránh trùng. Nếu đó là khoản khác, bạn ghi khoản này như một khoản mới.`;
+  }
+  try {
+    const there = await withExcel(env, WEB_WAIT_MS, async (excel) =>
+      await locateRow(excel, recordOf(id, chatId, 0, byHand)) !== null);
+    if (there === null) return BUSY;
+    return there ? 'Dòng này đang có trong Excel rồi. Khoảng 5 phút nữa trang sẽ hiện đúng.' : null;
+  } catch (err) {
+    console.error('chua xem duoc dong da xoa tay:', err);
+    return 'Chưa đọc được Excel nên chưa lấy lại được. Bạn thử lại sau ít phút.';
+  }
 }
 
 /**
@@ -109,12 +143,11 @@ async function changeLocked(
 
   let touched = false;
   try {
-    const edited = await withHandEdits(env, r);
-    let index = await locateRow(env, edited);
-    if (index !== null) r = edited;
-    // Bản chép có thể cũ hơn bản ghi của khoản.
-    else if (edited !== r) index = await locateRow(env, r);
-    if (index !== null) return await change(env, r, index, () => { touched = true; });
+    const found = await locateEntry(env, r);
+    if (found) {
+      r = found.r;
+      return await change(env, r, found.index, () => { touched = true; });
+    }
     await putEntry(env.DB, r);
     await sendMessage(
       env, chatId,

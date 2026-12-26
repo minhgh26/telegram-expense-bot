@@ -5,6 +5,7 @@ import { sha256Base64Url } from './graph/pkce';
 import type { RowValues, SheetData } from './graph/sheet';
 import { addToSummary } from './graph/summary';
 import { fromExcelSerial, serialYear } from './parse/date';
+import { eventStatement } from './queue';
 
 /**
  * Bản chép của Excel trong D1 — xem docs/adr/0006. Excel vẫn là sổ chính.
@@ -113,6 +114,55 @@ export async function recordChange(
 ): Promise<void> {
   const statements = await changeStatements(db, entryId, change);
   if (statements.length) await db.batch(statements);
+}
+
+/** Số khoản KHÁC `entryId` mà bảng khoản đang nhớ với đúng nội dung này. */
+export async function countOthers(db: D1Database, entryId: string | null, r: LedgerRow): Promise<number> {
+  await ensureLedger(db);
+  const [description, serial, amount] = r.values;
+  const n = await db.prepare(
+    `SELECT COUNT(*) AS n FROM expense WHERE year = ? AND month = ? AND category = ?
+        AND description = ? AND serial = ? AND amount = ? AND entry_id IS NOT ?`,
+  ).bind(serialYear(serial), fromExcelSerial(serial).m, r.category, description.trim(), serial, amount, entryId)
+    .first<{ n: number }>();
+  return n!.n;
+}
+
+/**
+ * Chỗ sửa tay mà bot tự thấy khi đi tìm dòng của khoản, sớm hơn lần so định kỳ: đưa vào bản chép và nhật ký.
+ * `from` và `to` phải cùng một sheet.
+ */
+export async function noteHandEdit(
+  db: D1Database, chatId: number, entryId: string, from: LedgerRow, to: LedgerRow,
+): Promise<void> {
+  const place = ({ category, values: [description, serial, amount] }: LedgerRow): PlacedRow => ({
+    category, description: description.trim(), serial, amount, year: serialYear(serial), month: fromExcelSerial(serial).m,
+  });
+  await db.batch([
+    ...await changeStatements(db, entryId, { from, to }),
+    eventStatement(db, { entryId, chatId, action: 'excel_edited', detail: { from: place(from), to: place(to) } }),
+  ]);
+}
+
+const REPLACED_WITHIN_MS = 15 * MINUTE;
+
+/**
+ * Dòng lạ xuất hiện cùng lúc khoản này biến mất, còn trong Excel và giống nó ít nhất một ô. Sửa hai ô một lúc hay
+ * dời dòng sang sheet tháng khác thì lần so chỉ thấy "mất một dòng, thêm một dòng", nên đây có thể vẫn là khoản đó.
+ */
+export async function replacementOf(db: D1Database, removedStep: number): Promise<PlacedRow | null> {
+  await ensureLedger(db);
+  return db.prepare(
+    `SELECT e.category, e.description, e.serial, e.amount, e.year, e.month
+       FROM entry_event gone
+       JOIN entry_event a ON a.action = 'excel_added' AND a.entry_id LIKE 'x-%'
+        AND a.created_at BETWEEN gone.created_at - ?1 AND gone.created_at + ?1
+       JOIN expense e ON e.entry_id = a.entry_id
+      WHERE gone.id = ?2 AND gone.action = 'excel_removed'
+        AND (e.description = gone.detail->>'$.from.description' OR e.serial = gone.detail->>'$.from.serial'
+          OR e.amount = gone.detail->>'$.from.amount')
+      LIMIT 1`,
+  ).bind(REPLACED_WITHIN_MS, removedStep).first<PlacedRow>();
 }
 
 export interface BookState { ctag: string; settled: boolean }

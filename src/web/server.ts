@@ -1,6 +1,6 @@
 import type { Env } from '../env';
 import { AuthExpiredError } from '../graph/auth';
-import { revertEntry } from '../handlers/edit';
+import { revertEntry, whyNotRestore } from '../handlers/edit';
 import { drainQueue, SOON, WHILE_CONNECTED } from '../handlers/outbox';
 import { acceptEntry } from '../handlers/write';
 import { type EntryHistory, entryHistory, listHistory, versionAt } from '../history';
@@ -171,6 +171,8 @@ async function goBack(env: Env, req: Request, ctx: ExecutionContext | undefined)
     const r = await change;
     return r.ok ? json({ text: r.text }) : fail(r.text, 409);
   }
+  const blocked = await whyNotRestore(env, target.chatId, id, target.gone);
+  if (blocked) return fail(blocked, 409);
   // Mã theo bước đã bỏ khoản: bấm hai lần, hay bấm trên hai máy, vẫn chỉ ra một dòng.
   const r = await acceptEntry(env, target.chatId, target.gone.entry, `lay-lai:${target.gone.step}`, id);
   if (r.status === 'lost') return fail('Chưa lấy lại được khoản này. Bạn thử lại giúp.', 503);

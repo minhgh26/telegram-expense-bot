@@ -90,6 +90,7 @@ function replay(events: EventRow[]): { history: Omit<EntryHistory, 'id'>; entry:
     switch (e.action) {
       case 'received': case 'restored':
         status = 'waiting';
+        odd = false;
         step.after = before;
         break;
       case 'writing': case 'written':
@@ -142,7 +143,7 @@ function replay(events: EventRow[]): { history: Omit<EntryHistory, 'id'>; entry:
     if (['amount', 'category', 'reverted', 'excel_added', 'excel_edited'].includes(e.action)) {
       const after = versionOf(entry);
       Object.assign(step, { before, after });
-      if (odd || (e.action.startsWith('excel_') && FORMULA.test(after.description))) unusable.add(step);
+      if (odd || FORMULA.test(after.description)) unusable.add(step);
     }
     steps.push(step);
   }
@@ -206,7 +207,11 @@ export async function entryHistory(db: D1Database, id: string): Promise<EntryHis
 export async function versionAt(db: D1Database, id: string, step: number): Promise<{
   chatId: number; to: Version;
   /** Có khi khoản không còn trong Excel: khoản để ghi lại, và bước đã bỏ nó đi. */
-  gone: { entry: ExactEntry; step: number } | null;
+  gone: {
+    entry: ExactEntry; step: number;
+    /** Có khi dòng bị xoá tay: nội dung của nó lúc bị xoá. */
+    byHand: ExactEntry | null;
+  } | null;
 } | null> {
   const r = replay(await eventsOf(db, id));
   const to = r?.history.steps.find((s) => s.id === step && s.back)?.after;
@@ -215,6 +220,8 @@ export async function versionAt(db: D1Database, id: string, step: number): Promi
   return {
     chatId: r.history.chatId, to,
     gone: r.history.status === 'undone' || r.history.status === 'removed'
-      ? { entry: { ...r.entry, ...to }, step: drop!.id } : null,
+      ? {
+        entry: { ...r.entry, ...to }, step: drop!.id, byHand: r.history.status === 'removed' ? r.entry : null,
+      } : null,
   };
 }
