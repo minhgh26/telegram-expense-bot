@@ -710,6 +710,7 @@ function drawSlips() {
   const big = slip.big || slip.small;
   if ($('slip-pic').firstChild !== big) $('slip-pic').replaceChildren(...(big ? [big] : []));
   $('slip-pic').hidden = !slip.image;
+  $('slip-pic').style.setProperty('--tall', slip.big ? slip.big.height / slip.big.width : 2);
   for (const s of slips) if (s.big && !s.local && s !== slip && s !== nextSlip(slip)) s.big = null;
   loadBig(slip).then(() => { if (slip === slipNow()) loadBig(nextSlip(slip)); });
 
@@ -740,13 +741,15 @@ function drawSlips() {
   $('slip-sources').hidden = !('deferred' in $('category-' + e.category).dataset);
   fillOnce('slip-sources', slip.id + e.source, () => [...document.querySelectorAll('input[name=source]')].map(({ id, value }) => {
     const b = action('', () => editSlip(slip, { source: value || null }));
-    if (value) b.append(el('i', 'dot ' + value));
-    b.append(nameOf(id));
+    b.append(el('i', 'dot ' + value), nameOf(id));
     b.setAttribute('aria-pressed', value === (e.source || ''));
     return b;
   }));
   const [, m, d] = e.date.split('-').map(Number);
-  $('slip-day').lastChild.textContent = (e.date === vnDate(0) ? 'Hôm nay, ' : e.date === vnDate(1) ? 'Hôm qua, ' : 'Ngày ') + d + '/' + m;
+  const name = e.date === vnDate(0) ? 'Hôm nay' : e.date === vnDate(1) ? 'Hôm qua'
+    : ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'][new Date(e.date).getUTCDay()];
+  $('slip-day').lastChild.replaceChildren(el('small', '', name), d + '/' + m);
+  $('slip-day').setAttribute('aria-label', 'Ngày ' + d + '/' + m + ', bấm để đổi');
 }
 
 function showSlip(slip) {
