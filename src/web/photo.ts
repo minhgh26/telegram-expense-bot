@@ -10,7 +10,7 @@ import { FORMULA, MAX_DESCRIPTION, categoryHabits, parseIsoDate } from './entry'
 
 /** Trang đã thu ảnh xuống cạnh dài 1600px, thường 100–300 KB. */
 export const MAX_PHOTO_BODY = 1_500_000;
-const JPEG = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/;
+export const JPEG = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/;
 const MAX_OUTPUT_TOKENS = 300;
 /**
  * Một ảnh ước chừng 20–40 neuron, hỏi cả AI dự phòng thì tới khoảng 170. Chặn ở đây để ảnh không dùng hết
@@ -126,12 +126,12 @@ async function askBoth(env: Env, today: string, habits: Map<string, CategoryKey>
 }
 
 /**
- * Hỏi AI trong ảnh có gì. Không ghi gì vào Excel, không lưu ảnh, và không đưa ảnh hay câu trả lời vào log:
+ * Hỏi AI trong ảnh có gì. Không ghi gì vào Excel, và không đưa ảnh hay câu trả lời vào log:
  * biên lai có tên và số tài khoản.
  */
 export async function readPhoto(env: Env, image: unknown): Promise<PhotoResult> {
   if (typeof image !== 'string' || !JPEG.test(image)) return { error: 'Ảnh không hợp lệ hoặc quá lớn.', status: 400 };
-  if (!await takeTurn(env.DB)) return { error: 'Hôm nay đọc đủ số ảnh rồi, bạn nhập tay giúp.', status: 429 };
+  if (!await takeTurn(env.DB)) return { error: 'Hôm nay AI đọc đủ số ảnh rồi. Bạn nhập tay, hoặc để tới 7 giờ sáng mai AI đọc tiếp.', status: 429 };
   const { y, m, d } = vnToday(Date.now());
   const today = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
   const habits = await categoryHabits(env.DB);
@@ -139,7 +139,7 @@ export async function readPhoto(env: Env, image: unknown): Promise<PhotoResult> 
     return await askBoth(env, today, habits, image);
   } catch (err) {
     const errors: unknown[] = err instanceof AggregateError ? err.errors : [err];
-    if (errors.some((e) => !(e instanceof SyntaxError) && isFreeTierUsedUp(e))) return { error: 'Hết lượt AI miễn phí hôm nay, bạn nhập tay giúp.', status: 429 };
+    if (errors.some((e) => !(e instanceof SyntaxError) && isFreeTierUsedUp(e))) return { error: 'Hết lượt AI miễn phí hôm nay. Bạn nhập tay, hoặc để tới 7 giờ sáng mai AI đọc tiếp.', status: 429 };
     // Lỗi đọc JSON có thể trích câu trả lời, tức nội dung biên lai, nên chỉ ghi lý do chung.
     const reasons = errors.map((e) => (e instanceof SyntaxError ? 'sai dạng' : failureReason(e))).join(', ');
     console.error('AI doc anh that bai:', reasons);

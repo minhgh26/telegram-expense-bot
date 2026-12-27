@@ -24,7 +24,7 @@ const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
 /**
  * Cùng câu lệnh với migrations/0006_web.sql, 0007_web_device.sql, 0008_web_order.sql,
- * 0009_web_quick.sql và 0010_web_photo.sql.
+ * 0009_web_quick.sql, 0010_web_photo.sql và 0015_web_slip.sql.
  */
 const TABLES = [
   `CREATE TABLE IF NOT EXISTS web_code (
@@ -39,12 +39,16 @@ const TABLES = [
      chat_id INTEGER NOT NULL, id TEXT NOT NULL, entry TEXT, hidden INTEGER NOT NULL,
      PRIMARY KEY (chat_id, id))`,
   'CREATE TABLE IF NOT EXISTS web_photo (day TEXT PRIMARY KEY, n INTEGER NOT NULL)',
+  `CREATE TABLE IF NOT EXISTS web_slip (
+     id TEXT PRIMARY KEY, chat_id INTEGER NOT NULL, created_at INTEGER NOT NULL,
+     image TEXT, thumb TEXT, entry TEXT, error TEXT,
+     tries INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0)`,
 ];
 
 const ready = new WeakSet<D1Database>();
 
 /** Tự tạo bảng thay vì chờ chạy migration: deploy từ cloud không có quyền D1. */
-async function ensureWebTables(db: D1Database): Promise<void> {
+export async function ensureWebTables(db: D1Database): Promise<void> {
   if (ready.has(db)) return;
   for (const sql of TABLES) await db.prepare(sql).run();
   ready.add(db);

@@ -132,10 +132,14 @@ bằng **Chrome**, đăng nhập, rồi menu ⋮ > **Thêm vào màn hình chín
   báo từng khoản đang ghi, đã ghi hay cần xem lại. Mất mạng thì trang giữ khoản và tự gửi khi có mạng, miễn là
   chưa đóng trang. Mỗi khoản ghi từ trang vẫn có tin ✅ trong
   Telegram, hoàn tác bằng nút dưới tin đó.
-- **Ghi từ ảnh:** ở biên lai của app ngân hàng (hoặc ảnh chụp màn hình), bấm **Chia sẻ** rồi chọn **Chi tiêu**.
-  AI đọc ảnh và điền sẵn số tiền, ngày, nhóm, còn mô tả là nguyên văn nội dung chuyển khoản; nhóm thì AI luôn chọn sẵn, theo thói quen của bạn nếu từng ghi mô tả đó. Ô nào không chắc thì trang nêu tên để bạn tự nhập. Trang không
-  bao giờ tự lưu. Trên máy tính thì dán hoặc kéo ảnh vào trang. Nút Chia sẻ chỉ có trên Android, sau khi thêm trang
-  vào màn hình chính bằng Chrome; đã thêm từ trước khi có tính năng này thì xoá biểu tượng rồi thêm lại. Tối đa 40 ảnh một ngày.
+- **Ảnh:** tab riêng cho ảnh chuyển khoản. Trong ngày chỉ cần bấm **Chia sẻ** ở biên lai của app ngân hàng (hoặc ảnh
+  chụp màn hình) rồi chọn **Chi tiêu**; gửi được nhiều ảnh một lúc. Mỗi ảnh thành một **tờ** nằm chờ, chưa vào Excel và
+  chưa tính vào tháng. Khi rảnh thì mở tab Ảnh xem từng tờ: AI đã điền số tiền, ngày, nguồn trả, nhóm (theo thói quen
+  của bạn nếu từng ghi mô tả đó), còn mô tả là nguyên văn nội dung chuyển khoản. Ô nào AI không chắc thì trang nêu tên.
+  Sửa ô nào thì bấm vào ô đó, rồi **Đúng, ghi vào sổ** hoặc vuốt tờ sang phải; **Để sau** hoặc vuốt sang trái thì xem tờ khác. Ghi hay xoá nhầm có
+  5 giây để hoàn tác. Trên máy tính thì dán hoặc kéo ảnh vào trang. AI đọc tối đa 40 ảnh một ngày, ảnh thừa được đọc
+  tiếp sau 7 giờ sáng hôm sau; tối đa 100 tờ chờ cùng lúc. Nút Chia sẻ chỉ có trên Android, sau khi thêm trang vào màn
+  hình chính bằng Chrome; đã thêm trước 26/12/2026 thì xoá biểu tượng rồi thêm lại.
 - **Khoản đã ghi:** ở phần Tháng này. Chạm vào một khoản để xem nó đã sửa gì, lúc nào, rồi về lại một bản trước, hoặc
   lấy lại khoản đã hoàn tác hay đã xoá. Chỗ bạn sửa tay trong Excel hiện sau vài phút. Chỉ có khoản ghi từ 26/12/2026.
 - **Tháng này:** tổng chi, so cùng kỳ tháng trước, chi theo nhóm, số chưa trả và hạn của thẻ, ví.
@@ -144,7 +148,7 @@ bằng **Chrome**, đăng nhập, rồi menu ⋮ > **Thêm vào màn hình chín
 hết hạn sau 5 phút. Mỗi lần có thiết bị đăng nhập, bot nhắn kèm nút đăng xuất tất cả; `/web thoat all` cũng
 làm việc đó. `/web ls` liệt kê thiết bị đang đăng nhập kèm vị trí ở lần dùng gần nhất (đoán theo mạng, có thể
 lệch thành phố). Phiên hết sau 7 ngày không dùng, lâu nhất 30 ngày. Trang không lưu số liệu trên máy.
-Ảnh biên lai được gửi tới AI của Cloudflare để đọc; bot không lưu ảnh. Lý do và các rủi ro còn lại:
+Ảnh biên lai được gửi tới AI của Cloudflare để đọc và nằm trong D1 tới khi bạn xác nhận hoặc xoá tờ đó, lâu nhất 30 ngày. Lý do và các rủi ro còn lại:
 [ADR-0003](docs/adr/0003-dang-nhap-trang-web-bang-ma-telegram.md), [ADR-0004](docs/adr/0004-doc-anh-bien-lai-bang-ai.md).
 
 ### Sao lưu và dòng nghi trùng

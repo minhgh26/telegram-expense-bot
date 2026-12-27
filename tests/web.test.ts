@@ -615,6 +615,7 @@ describe('đọc ảnh biên lai', () => {
   const GOOD = {
     amount: '85.000đ', description: 'ăn trưa', date: '2026-08-09', category: 'eat_out', source: null,
   };
+  interface Slip { id: string; state: string; entry: Record<string, unknown>; error?: string | null; image: boolean; thumb?: string }
   async function start(answer: unknown = GOOD) {
     const t = setup();
     const run = vi.fn(async (_model: string, _input: unknown) => {
@@ -624,16 +625,25 @@ describe('đọc ảnh biên lai', () => {
     t.env.AI = { run } as unknown as Ai;
     const cookie = await t.signIn();
     const read = async (image: unknown = IMAGE) => {
-      const r = await t.call('/web/api/photo', { cookie, body: { image } });
+      const id = crypto.randomUUID();
+      const r = await t.call('/web/api/slip', { cookie, body: { id, image, thumb: IMAGE } });
+      if (r.status !== 200) return { id, status: r.status, body: {} as Record<string, unknown>, error: null, state: null };
+      const s = (await list()).find((x) => x.id === id)!;
+      return { id, status: 200, body: s.entry, error: s.error, state: s.state };
+    };
+    const list = async (brief = '') => (await t.call(`/web/api/slips${brief}`, { cookie })).json<Slip[]>();
+    const post = async (path: string, body: unknown, as = cookie) => {
+      const r = await t.call(`/web/api/${path}`, { cookie: as, body });
       return { status: r.status, body: await r.json() as Record<string, unknown> };
     };
-    return { ...t, run, cookie, read };
+    const cron = () => worker.scheduled({ cron: '* * * * *', scheduledTime: Date.now() } as ScheduledController, t.env);
+    return { ...t, run, cookie, read, list, post, cron };
   }
 
-  it('trả các ô đã đọc, không ghi gì vào Excel và không nhắn gì vào Telegram', async () => {
+  it('tờ nằm chờ với các ô đã đọc, không ghi gì vào Excel và không nhắn gì vào Telegram', async () => {
     const { read, run, state } = await start();
     const told = state.replies.length;
-    expect(await read()).toEqual({ status: 200, body: { ...GOOD, amount: 85_000 } });
+    expect(await read()).toMatchObject({ state: 'ready', body: { ...GOOD, amount: 85_000, unsure: [] } });
     expect(JSON.stringify(run.mock.calls[0]![1])).toContain(IMAGE);
     expect(state.rows).toEqual([]);
     expect(state.replies).toHaveLength(told);
@@ -641,24 +651,24 @@ describe('đọc ảnh biên lai', () => {
 
   it('chưa đăng nhập → 401; trang khác → 403; không phải ảnh JPEG hoặc quá lớn → 400; đều không hỏi AI', async () => {
     const { call, cookie, read, run } = await start();
-    expect((await call('/web/api/photo', { body: { image: IMAGE } })).status).toBe(401);
-    expect((await call('/web/api/photo', { cookie, body: { image: IMAGE }, headers: { origin: 'https://evil.example' } })).status).toBe(403);
+    expect((await call('/web/api/slip', { body: { id: crypto.randomUUID(), image: IMAGE, thumb: IMAGE } })).status).toBe(401);
+    expect((await call('/web/api/slip', { cookie, body: { id: crypto.randomUUID(), image: IMAGE, thumb: IMAGE }, headers: { origin: 'https://evil.example' } })).status).toBe(403);
     for (const image of [null, 1, '', 'https://evil.example/a.jpg', 'data:image/svg+xml;base64,AAAA', `${IMAGE}"`, `data:image/jpeg;base64,${'A'.repeat(1_600_000)}`]) {
       expect((await read(image)).status).toBe(400);
     }
     expect(run).not.toHaveBeenCalled();
   });
 
-  it('ô nào AI trả lời sai dạng thì để trống, các ô khác vẫn dùng được', async () => {
+  it('ô nào AI trả lời sai dạng thì để trống; ngày và nhóm thì điền sẵn và đánh dấu chưa chắc', async () => {
     const { read } = await start({
       amount: 'khoảng 85', description: '=HYPERLINK("x")', date: '2026-08-11', category: 'an_choi', source: 'hsbc',
     });
-    expect((await read()).body).toEqual({ amount: null, description: null, date: null, category: null, source: null });
+    expect((await read()).body).toEqual({ amount: null, description: null, date: '2026-08-10', category: 'other', source: null, unsure: ['date', 'category'] });
   });
 
-  it('ngày quá cũ, không có thật, hoặc của năm chưa có file → để trống', async () => {
+  it('ngày quá cũ, không có thật, hoặc của năm chưa có file → lấy ngày gửi ảnh, đánh dấu chưa chắc', async () => {
     for (const date of ['2025-08-09', '2026-02-30', '09/08/2026', 20260809]) {
-      expect((await (await start({ ...GOOD, date })).read()).body.date).toBeNull();
+      expect((await (await start({ ...GOOD, date })).read()).body).toMatchObject({ date: '2026-08-10', unsure: ['date'] });
     }
   });
 
@@ -682,12 +692,11 @@ describe('đọc ảnh biên lai', () => {
     expect((await (await start(`Đây:\n\`\`\`json\n${JSON.stringify(GOOD)}\n\`\`\``)).read()).body.amount).toBe(85_000);
   });
 
-  it('AI lỗi, trả lời linh tinh, hoặc hết lượt miễn phí → báo rõ; log không có nội dung ảnh', async () => {
-    expect(await (await start(new Error('503'))).read()).toMatchObject({ status: 503 });
-    expect(await (await start('Biên lai của NGUYEN VAN A')).read()).toMatchObject({ status: 503 });
-    const { status, body } = await (await start(new Error('3036: you have used up your daily free allocation'))).read();
-    expect(status).toBe(429);
-    expect(body.error).toContain('Hết lượt AI miễn phí');
+  it('AI lỗi, trả lời linh tinh, hoặc hết lượt miễn phí → tờ vẫn nằm chờ kèm lý do; log không có nội dung ảnh', async () => {
+    expect(await (await start(new Error('503'))).read()).toMatchObject({ state: 'stuck', error: expect.stringContaining('chưa đọc được') });
+    expect(await (await start('Biên lai của NGUYEN VAN A')).read()).toMatchObject({ state: 'stuck' });
+    expect(await (await start(new Error('3036: you have used up your daily free allocation'))).read())
+      .toMatchObject({ state: 'stuck', error: expect.stringContaining('Hết lượt AI miễn phí') });
     const log = JSON.stringify(vi.mocked(console.error).mock.calls);
     expect(log).not.toMatch(/NGUYEN VAN A|base64/);
   });
@@ -706,14 +715,14 @@ describe('đọc ảnh biên lai', () => {
 
     it('AI chính trả lời ngay thì không hỏi AI dự phòng', async () => {
       const t = await start();
-      expect((await t.read()).status).toBe(200);
+      expect((await t.read()).state).toBe('ready');
       expect(t.run).toHaveBeenCalledTimes(1);
     });
 
     it('AI chính treo → sau 6 giây AI dự phòng đọc thay, nhận đúng ảnh đó', async () => {
       const t = await start();
       t.run.mockImplementation(async (model) => (model.includes('gemma') ? never() : { response: JSON.stringify(GOOD) } as never));
-      expect(await readAfter(t, 6_100)).toEqual({ status: 200, body: { ...GOOD, amount: 85_000 } });
+      expect(await readAfter(t, 6_100)).toMatchObject({ state: 'ready', body: { ...GOOD, amount: 85_000 } });
       expect(JSON.stringify(t.run.mock.calls[1]![1])).toContain(IMAGE);
     });
 
@@ -732,7 +741,7 @@ describe('đọc ảnh biên lai', () => {
         await new Promise((r) => { setTimeout(r, 8_000); });
         return reply(GOOD);
       });
-      expect((await readAfter(t, 8_100)).status).toBe(200);
+      expect((await readAfter(t, 8_100)).state).toBe('ready');
     });
 
     it('cả hai hỏng → nêu lý do từng AI, không kèm nguyên văn lỗi', async () => {
@@ -741,7 +750,7 @@ describe('đọc ảnh biên lai', () => {
         if (model.includes('gemma')) return never();
         throw new Error('3040: Capacity temporarily exceeded for NGUYEN VAN A');
       });
-      expect(await readAfter(t, 30_100)).toEqual({ status: 503, body: { error: 'AI chưa đọc được ảnh này (quá giờ, lỗi 3040).' } });
+      expect(await readAfter(t, 30_100)).toMatchObject({ state: 'stuck', error: 'AI chưa đọc được ảnh này (quá giờ, lỗi 3040).' });
       expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain('NGUYEN VAN A');
     });
   });
@@ -751,13 +760,133 @@ describe('đọc ảnh biên lai', () => {
     ['InferenceUpstreamError: error code: 5007', 'lỗi 5007'], ['bad input: 9704 5678', 'lỗi lạ'],
   ])('lý do của "%s" → %s', (message, reason) => expect(failureReason(new Error(message))).toBe(reason));
 
-  it('quá 40 ảnh một ngày thì thôi hỏi AI, hôm sau đọc lại được', async () => {
-    const { read, run } = await start();
-    for (let i = 0; i < 40; i++) expect((await read()).status).toBe(200);
-    expect((await read()).status).toBe(429);
+  it('quá 40 ảnh một ngày thì thôi hỏi AI; tờ thứ 41 vẫn nằm chờ, hôm sau AI tự đọc tiếp', async () => {
+    const { read, run, list, cron } = await start();
+    for (let i = 0; i < 40; i++) expect((await read()).state).toBe('ready');
+    const { id, state } = await read();
+    expect(state).toBe('stuck');
+    await cron();
     expect(run).toHaveBeenCalledTimes(40);
     vi.setSystemTime(NOW + DAY);
-    expect((await read()).status).toBe(200);
+    await cron();
+    expect((await list()).find((s) => s.id === id)!.state).toBe('ready');
+  });
+
+  describe('tờ chờ xác nhận', () => {
+    it('xác nhận → đúng một dòng trong Excel, tờ và ảnh biến mất; bấm lại thì không thêm dòng', async () => {
+      const { read, post, list, state, sqlite, call, cookie } = await start();
+      const { id } = await read();
+      expect(await (await call(`/web/api/slip-image?id=${id}`, { cookie })).json()).toEqual({ image: IMAGE });
+      expect((await post('slip-save', { id })).status).toBe(200);
+      expect(state.rows.filter((x) => x[0])).toHaveLength(1);
+      expect(state.rows[0]).toEqual(expect.arrayContaining(['ăn trưa', 85_000]));
+      expect(await list()).toEqual([]);
+      expect(sqlite.prepare('SELECT * FROM web_slip').all()).toEqual([]);
+      expect((await post('slip-save', { id })).status).toBe(404);
+      expect(state.rows.filter((x) => x[0])).toHaveLength(1);
+    });
+
+    it('hai máy xác nhận cùng lúc → một dòng', async () => {
+      const { read, post, state } = await start();
+      const { id } = await read();
+      await Promise.all([1, 2, 3].map(() => post('slip-save', { id })));
+      expect(state.rows.filter((x) => x[0])).toHaveLength(1);
+    });
+
+    it('sửa ô nào nhớ ô đó tới hôm sau; đổi sang nhóm không trả sau thì bỏ thẻ; ghi theo bản đã sửa', async () => {
+      const { read, post, list, state } = await start({ ...GOOD, source: 'zlp', date: null });
+      const { id } = await read();
+      expect((await post('slip-edit', { id, amount: '1tr2' })).body).toMatchObject({ amount: 1_200_000, description: 'ăn trưa', unsure: ['date'] });
+      expect((await post('slip-edit', { id, description: 'lương', category: 'income', date: '2026-08-09' })).body)
+        .toEqual({ amount: 1_200_000, description: 'lương', category: 'income', source: null, date: '2026-08-09', unsure: [] });
+      vi.setSystemTime(NOW + DAY);
+      expect((await list())[0]!.entry).toMatchObject({ amount: 1_200_000, description: 'lương' });
+      expect(state.rows).toEqual([]);
+      await post('slip-save', { id });
+      expect(state.rows[0]).toEqual(expect.arrayContaining(['lương', 1_200_000]));
+    });
+
+    it('sửa sai: số mập mờ thì hỏi lại, công thức hay ngày lạ thì từ chối; tờ giữ bản cũ', async () => {
+      const { read, post, list } = await start();
+      const { id } = await read();
+      expect(await post('slip-edit', { id, amount: '1500' })).toMatchObject({ status: 422, body: { choices: [1500, 1_500_000] } });
+      for (const bad of [{ description: '=1+1' }, { description: '' }, { date: '2026-02-30' }, { category: 'x' }, { source: 'x' }, { amount: 'abc' }, { amount: -5 }]) {
+        expect((await post('slip-edit', { id, ...bad })).status).toBe(422);
+      }
+      expect((await list())[0]!.entry).toMatchObject({ ...GOOD, amount: 85_000 });
+    });
+
+    it('thiếu số tiền → chưa ghi; nhập tay lúc AI hỏng thì ghi được', async () => {
+      const { read, post, state } = await start(new Error('x'));
+      const { id } = await read();
+      expect((await post('slip-save', { id })).status).toBe(422);
+      await post('slip-edit', { id, amount: '40', description: 'phở', category: 'eat_out' });
+      expect((await post('slip-save', { id })).status).toBe(200);
+      expect(state.rows.filter((x) => x[0])).toHaveLength(1);
+    });
+
+    it('chưa đăng nhập → 401; trang khác → 403; tài khoản khác không thấy, không đụng được vào tờ', async () => {
+      const t = await start();
+      const { id } = await t.read();
+      const other = await t.signIn(OTHER);
+      for (const p of ['slips', `slip-image?id=${id}`]) expect((await t.call(`/web/api/${p}`)).status).toBe(401);
+      expect((await t.call(`/web/api/slip-image?id=${id}`, { cookie: other })).status).toBe(404);
+      expect(await (await t.call('/web/api/slips', { cookie: other })).json()).toEqual([]);
+      for (const p of ['slip-save', 'slip-edit', 'slip-drop', 'slip-read']) {
+        expect((await t.call(`/web/api/${p}`, { body: { id } })).status).toBe(401);
+        expect((await t.call(`/web/api/${p}`, { cookie: t.cookie, body: { id }, headers: { origin: 'https://evil.example' } })).status).toBe(403);
+        await t.post(p, { id, amount: 1 }, other);
+      }
+      expect(await t.list()).toMatchObject([{ id, entry: { amount: 85_000 } }]);
+      expect(t.state.rows).toEqual([]);
+    });
+
+    it('gửi lại cùng một ảnh sau khi rớt mạng → một tờ, AI đọc một lần; xoá thì mất hẳn', async () => {
+      const { post, list, run, state } = await start();
+      const body = { id: crypto.randomUUID(), image: IMAGE, thumb: IMAGE };
+      await post('slip', body);
+      await post('slip', body);
+      expect(await list()).toHaveLength(1);
+      expect(run).toHaveBeenCalledTimes(1);
+      await post('slip-drop', { id: body.id });
+      expect(await list()).toEqual([]);
+      expect(state.rows).toEqual([]);
+    });
+
+    it('AI hỏng tạm thời → tự đọc lại vài lần rồi thôi; bấm Đọc lại thì đọc nữa', async () => {
+      const { read, list, run, post, cron } = await start(new Error('x'));
+      const { id } = await read();
+      for (let i = 1; i <= 20; i++) { vi.setSystemTime(NOW + i * 60_000); await cron(); }
+      expect(run).toHaveBeenCalledTimes(6); // 3 lần, mỗi lần hai AI
+      expect((await list())[0]!.state).toBe('stuck');
+      run.mockResolvedValue({ choices: [{ message: { content: JSON.stringify(GOOD) } }] });
+      await post('slip-read', { id });
+      expect((await list())[0]).toMatchObject({ state: 'ready', entry: { amount: 85_000 } });
+    });
+
+    it('người dùng nhập trong lúc AI đang đọc → giữ của người dùng', async () => {
+      const t = await start();
+      t.run.mockImplementation(async () => {
+        const [s] = await t.list();
+        await t.post('slip-edit', { id: s!.id, amount: '99k' });
+        return { choices: [{ message: { content: JSON.stringify(GOOD) } }] };
+      });
+      expect((await t.read()).body.amount).toBe(99_000);
+    });
+
+    it('quá 30 ngày chưa xem → bỏ ảnh, tờ vẫn còn; quá 100 tờ thì không nhận thêm', async () => {
+      const { read, list, sqlite, cron, post } = await start();
+      const { id } = await read();
+      vi.setSystemTime(NOW + 31 * DAY);
+      await cron();
+      expect(sqlite.prepare('SELECT image, thumb FROM web_slip').get()).toEqual({ image: null, thumb: null });
+      expect(sqlite.prepare('SELECT id, entry FROM web_slip').get()).toMatchObject({ id, entry: expect.stringContaining('85000') });
+      const add = sqlite.prepare("INSERT INTO web_slip (id, chat_id, created_at) VALUES (?, 111, 0)");
+      for (let i = 0; i < 99; i++) add.run(`x${i}`);
+      vi.setSystemTime(NOW);
+      expect((await post('slip', { id: crypto.randomUUID(), image: IMAGE, thumb: IMAGE })).status).toBe(422);
+      expect(await list('?brief')).toHaveLength(100);
+    });
   });
 
   it.each([
