@@ -680,6 +680,9 @@ function slipText(s) {
   if (s.state === 'stuck') return s.error;
   return '';
 }
+/** Số từ chục triệu thì chữ nhỏ lại, để không bị che mất số cuối. */
+const fitAmount = () => $('slip-amount').classList.toggle('long', $('slip-amount').value.length > 9);
+$('slip-amount').addEventListener('input', fitAmount);
 /** Có ô phải xem kỹ. Ô nào thì chính ô đó hiện màu cam, không tốn thêm một dòng chữ. */
 const needsLook = (s) => s.state === 'stuck' || !s.entry.amount || !s.entry.description || s.entry.unsure.includes('date');
 /** Chỉ dựng lại nút khi nội dung đổi: đang bấm mà nút bị thay thì cú bấm mất. */
@@ -726,6 +729,7 @@ function drawSlips() {
   if (busy) return;
   const e = slip.entry;
   if (!slip.choices) setLine('slip-amount', e.amount ? VND.format(e.amount) : '');
+  fitAmount();
   setLine('slip-description', e.description || '');
   // Một dòng: ba nhóm hay ghi nhất, rồi nút mở đủ chín nhóm. Nhóm đang chọn nằm ngoài ba nhóm đó thì hiện ở nút này.
   const all = [...document.querySelectorAll('input[name=category]')].map((i) => i.value);

@@ -197,6 +197,7 @@ body{background:var(--bg);color:var(--ink);font:16px/1.45 Roboto,system-ui,sans-
 #slip-amount,#slip-description{width:100%;padding:0;border:0;border-bottom:2px solid transparent;background:none;outline:0}
 #slip-amount:focus,#slip-description:focus{border-color:var(--brand2)}
 #slip-amount{flex:1;height:44px;font-size:32px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+#slip-amount.long{font-size:25px}
 #slip-description{height:34px;margin-top:-6px;font-size:18px}
 #slip-amount::placeholder,#slip-description::placeholder{color:#d9640d;opacity:1}
 #slip-cats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
@@ -449,6 +450,7 @@ body:has(>#inbox:not([hidden])){padding-bottom:calc(44px + var(--tray,0px) + env
 }
 @media(max-width:350px){
 #slip-amount{font-size:26px}
+#slip-amount.long{font-size:21px}
 #slip-sources button{font-size:10.5px}
 #slip-cats:not(.few) svg{display:none}
 #slip-cats:not(.few) button{justify-content:center;text-align:center}
