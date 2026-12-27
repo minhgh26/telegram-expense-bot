@@ -936,7 +936,11 @@ describe('mã chạy trong trình duyệt', () => {
 
   it('đúng cú pháp, không có đường chèn HTML, không lưu gì trên máy', () => {
     expect(() => new Function(CLIENT_JS)).not.toThrow();
-    expect(CLIENT_JS).not.toMatch(/innerHTML|outerHTML|insertAdjacent|document\.write|eval\(|localStorage|sessionStorage/);
+    expect(CLIENT_JS).not.toMatch(/innerHTML|outerHTML|insertAdjacent|document\.write|eval\(|sessionStorage/);
+    // Chỉ được nhớ lựa chọn ẩn cột tháng này, không nhớ số liệu.
+    expect([...CLIENT_JS.matchAll(/localStorage\.\w+\([^)]*\)/g)].map((m) => m[0])).toEqual([
+      "localStorage.getItem(FOLD)", "localStorage.setItem(FOLD, '1')", "localStorage.removeItem(FOLD)"]);
+    expect(CLIENT_JS.match(/localStorage[.[]/g)).toHaveLength(3);
   });
 
   it('khung trang không có script, style hay sự kiện viết thẳng (CSP sẽ chặn)', () => {

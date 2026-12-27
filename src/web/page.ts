@@ -68,8 +68,8 @@ export const HTML = `<!doctype html>
 <main id="add" hidden>
   <form id="entry-form" autocomplete="off">
     <section class="hero duo">
-      <div class="slip"><label class="cell"><i aria-hidden="true">₫</i><input id="amount" class="line" aria-label="Số tiền, 40 là 40k" maxlength="20" autocapitalize="off" spellcheck="false" placeholder="Số tiền" required></label>
-      <label class="cell">${icon('pen')}<input id="description" class="line" aria-label="Mô tả" maxlength="120" autocapitalize="none" placeholder="Mô tả" required><button type="button" id="description-clear" tabindex="-1" aria-label="Xoá mô tả" title="Xoá mô tả">${icon('close')}</button></label></div>
+      <div class="slip"><label class="cell">${icon('pen')}<input id="description" class="line" aria-label="Mô tả" maxlength="120" autocapitalize="none" placeholder="Mô tả" required><button type="button" id="description-clear" tabindex="-1" aria-label="Xoá mô tả" title="Xoá mô tả">${icon('close')}</button></label>
+      <label class="cell"><i aria-hidden="true">₫</i><input id="amount" class="line" aria-label="Số tiền, 40 là 40k" maxlength="20" autocapitalize="off" spellcheck="false" placeholder="Số tiền" required></label></div>
     </section>
     <section id="frequent" aria-label="Khoản hay ghi, bấm để điền vào ô, ấn giữ để đổi vị trí hoặc xoá" hidden>
       <div id="frequent-list" class="quick"></div>
@@ -138,6 +138,7 @@ export const HTML = `<!doctype html>
 </div>
 <div id="photo-big" popover role="dialog" aria-label="Ảnh đang ghi, bấm để đóng"><canvas></canvas></div>
 <template id="bin"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="lid" d="M4.5 6.5h15M9.5 6.5V4h5v2.5"/><path d="M6.5 9.5 7.4 20h9.2l.9-10.5M10.4 12.5v4.5M13.6 12.5v4.5"/></svg></template>
+<button type="button" id="month-fold" hidden>${icon('chart')}<span></span></button>
 <nav id="tabs" hidden><a href="#ghi" id="tab-ghi">${icon('add')}Ghi khoản</a><a href="#anh" id="tab-anh">${icon('slip')}Ảnh<i id="slips-count"></i></a><a href="#thang" id="tab-thang">${icon('chart')}Tháng này</a></nav>
 </body>
 </html>
@@ -242,7 +243,7 @@ body:has(>#login:not([hidden])){padding:0}
 #login h1{font-size:34px;line-height:1.15;margin:18px 0 8px}
 #login label{display:block;margin:26px 0 6px;font-size:14px}
 .duo{padding:calc(12px + env(safe-area-inset-top)) 14px 14px}
-.slip{display:grid;grid-template-columns:9fr 13fr;border-radius:15px;background:var(--card);color:var(--ink);box-shadow:0 4px 14px rgb(4 40 44/.28)}
+.slip{display:grid;grid-template-columns:13fr 9fr;border-radius:15px;background:var(--card);color:var(--ink);box-shadow:0 4px 14px rgb(4 40 44/.28)}
 .cell{position:relative;display:flex;align-items:center;gap:9px;height:50px;padding:0 12px;cursor:text}
 .cell+.cell::before{content:"";position:absolute;left:0;top:12px;bottom:12px;width:1px;background:color-mix(in srgb,var(--ink) 14%,transparent)}
 .cell::after{content:"";position:absolute;inset:auto 14px 0;height:3px;border-radius:3px 3px 0 0;background:color-mix(in srgb,var(--brand2),#fff var(--lift));transform:scaleX(0);transition:transform .22s}
@@ -466,6 +467,14 @@ body:has(>#add:not([hidden])){display:grid;grid-template-columns:minmax(0,5fr) m
 #add,#month{width:100%;max-width:none;margin:0}
 #tabs{position:static;order:-1;grid-column:1/-1;width:380px;margin:0 auto;border-radius:16px;box-shadow:var(--shade)}
 #tab-thang{display:none}
+/* Nút ẩn/hiện nằm cùng hàng với thanh chọn trang, đứng yên một chỗ dù đang ẩn hay hiện. */
+#tabs,#month-fold{grid-row:1}
+#add,#month{grid-row:2}
+#month-fold{grid-column:1/-1;justify-self:end;display:flex;align-items:center;gap:7px;padding:8px 14px;color:color-mix(in srgb,var(--brand2),#fff var(--lift));font-size:14px;font-weight:600}
+#month-fold svg{width:20px;height:20px}
+body:has(>#month[hidden])>#add{grid-column:1/-1;justify-self:center;max-width:560px}
+/* Thanh chờ nằm ở khoảng trống bên phải, không đè lên nút Lưu. */
+body:has(>#add:not([hidden])):has(>#month[hidden])>#tray{right:16px;width:min(460px,50vw - 304px)}
 body:has(>#inbox:not([hidden])){display:flex;flex-direction:column;padding:24px 24px max(45px,var(--tray,0px))}
 #inbox{width:100%;max-width:940px;padding:24px 0 0}
 #inbox h1{font-size:28px}
@@ -494,7 +503,7 @@ body:has(>#inbox:not([hidden])){display:flex;flex-direction:column;padding:24px 
 .tiles span{min-height:64px;font-size:14px}
 .segment span{min-height:44px}
 .five span{font-size:clamp(12px,1.15vw,14px)}
-#tray{inset:auto max(24px,calc(50vw - 596px)) 16px auto;width:460px;border-radius:14px;overflow:hidden;box-shadow:0 8px 28px rgb(0 0 0/.25)}
+#tray{margin:0;inset:auto max(24px,calc(50vw - 596px)) 16px auto;width:460px;border-radius:14px;overflow:hidden;box-shadow:0 8px 28px rgb(0 0 0/.25)}
 .main{width:100%;margin:20px 0 0}
 #days{margin-top:24px}
 #save{position:static;margin-top:24px}
@@ -509,6 +518,10 @@ section.card{margin:0;padding:18px 20px}
 .foot button{flex:none}
 #login{max-width:460px;padding-top:12vh}
 #login .hero{min-height:0;border-radius:24px;padding:40px 36px}
+}
+@media(min-width:900px) and (max-width:1199px){
+/* Bên phải không đủ chỗ: thanh chờ ở giữa, cuối trang đã chừa chỗ cho nó. */
+body:has(>#add:not([hidden])):has(>#month[hidden])>#tray{inset:auto 0 16px;width:460px;margin:0 auto}
 }
 @media(min-width:900px) and (max-width:1149px){#month{display:block}section.card,.foot{margin-top:16px!important}}
 `;
