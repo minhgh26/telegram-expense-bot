@@ -19,7 +19,8 @@ Bản đầu (26/12/2026) không lưu ảnh: đọc xong là điền vào ô nh�
   chỉ ra một khoản.
 - **Đọc ảnh sau khi đã nhận**, để người dùng quay lại app ngân hàng ngay. Lượt đọc bị cắt hay lỗi thì cron đọc lại, tối
   đa ba lần; hết lượt trong ngày thì chờ sang ngày mới (7 giờ sáng giờ Việt Nam).
-- **AI luôn chọn sẵn một nhóm.** Mô tả từng ghi rồi thì lấy nhóm hay dùng nhất của nó; chưa từng thì AI đoán,
+- **AI luôn chọn sẵn một nhóm.** Mô tả từng ghi rồi thì lấy nhóm hay dùng nhất của nó; chưa từng thì theo AI, nhưng
+  AI tự nhận là phải đoán thì lấy Linh tinh: người dùng thà sửa một nhóm trống nghĩa còn hơn soát một nhóm đoán sai. AI được xem
   kèm tối đa 50 mô tả đã ghi (không có số tiền) làm mẫu.
 - **AI chỉ điền, không ghi.** Máy chủ kiểm lại từng ô AI trả về. Chữ trong ảnh có lừa được AI thì cũng chỉ
   ra một ô điền sai để người dùng thấy trước khi xác nhận.

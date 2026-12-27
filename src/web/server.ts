@@ -9,7 +9,7 @@ import { countQueued } from '../queue';
 import { sendMessage } from '../telegram/api';
 import { loginAlert, logoutAllButton } from '../telegram/web';
 import { CLIENT_JS, SW_JS } from './client';
-import { addQuick, frequentEntries, hideQuick, readEntry, saveOrder } from './entry';
+import { addQuick, frequentEntries, hideQuick, readEntry, saveOrder, topCategories } from './entry';
 import { ICON_192, ICON_512 } from './icons';
 import { MAX_PHOTO_BODY } from './photo';
 import { NoWorkbookError, dueOverview, monthOverview } from './overview';
@@ -237,6 +237,7 @@ export async function handleWeb(req: Request, env: Env, ctx?: ExecutionContext):
       case 'POST flush':
         await drainQueue(env, WHILE_CONNECTED);
         return json({ left: await countQueued(env.DB, true) });
+      case 'GET top-categories': return json(await topCategories(env.DB));
       case 'GET slips': return json(await listSlips(env.DB, chatId, url.searchParams.has('brief')));
       case 'GET slip-image': {
         const image = await slipImage(env.DB, chatId, url.searchParams.get('id'));

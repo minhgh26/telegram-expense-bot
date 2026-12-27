@@ -200,15 +200,19 @@ body{background:var(--bg);color:var(--ink);font:16px/1.45 Roboto,system-ui,sans-
 #slip-description{height:34px;margin-top:-6px;font-size:18px}
 #slip-amount::placeholder,#slip-description::placeholder{color:#d9640d;opacity:1}
 #slip-cats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
-#slip-cats.few{grid-template-columns:repeat(2,minmax(0,1fr))}
+#slip-cats.few{grid-template-columns:repeat(4,minmax(0,1fr))}
 #slip-cats button{display:flex;align-items:center;gap:7px;min-height:44px;padding:4px 9px;box-shadow:none;background:var(--track);color:var(--muted);font-size:13px;line-height:1.15;text-align:left}
-#slip-cats button:not(.cat){justify-content:center}
+#slip-cats.few button{justify-content:center;padding:2px;font-size:12px;letter-spacing:-.01em;text-align:center}
+#slip-cats.few svg{display:none}
+#slip-cats .more::after{content:"";flex:none;width:5px;height:5px;margin:-3px 3px 0 -3px;border:solid;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
 #slip-cats .cat{background:color-mix(in srgb,var(--c) 10%,var(--card));color:color-mix(in srgb,var(--c),var(--ink) 45%)}
 #slip-cats svg{width:18px;height:18px}
 #slip-cats .cat[aria-pressed=true]{background:var(--c);color:#fff;font-weight:600}
 #slip-day{display:flex;align-items:center;gap:9px;flex:none;padding:0 12px;background:var(--bg);box-shadow:none;font-size:15px;font-weight:600;line-height:1.2;text-align:left}
 #slip-day small{display:block;color:var(--muted);font-size:12px;font-weight:400}
 #slip-day svg{width:19px;height:19px;color:var(--teal)}
+#slip-day.guess,#slip-day.guess small,#slip-day.guess svg{color:color-mix(in srgb,#a84700,#fff var(--lift))}
+#slip-day.guess{background:color-mix(in srgb,#d9640d 13%,var(--card))}
 #slip-sources{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
 #slip-sources button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:0;background:none;box-shadow:none;color:var(--muted);font-size:12px;line-height:1.1;white-space:nowrap}
 #slip-sources [aria-pressed=true]{background:var(--track);color:var(--ink);font-weight:600}
@@ -438,9 +442,17 @@ section:not(.hero),fieldset{margin-top:14px}
 body:has(>#inbox:not([hidden])){padding-bottom:calc(44px + var(--tray,0px) + env(safe-area-inset-bottom))}
 #inbox{display:flex;flex-direction:column;min-height:calc(100dvh - 44px - var(--tray,0px) - env(safe-area-inset-bottom))}
 #slip{flex:1 0 auto;display:flex;flex-direction:column}
-#slip-pic{flex:1 1 84px;max-height:calc((min(100vw,520px) - 28px)*var(--tall,2))}
+#slip-pic{flex:1 1 56px;max-height:calc((min(100vw,520px) - 28px)*var(--tall,2))}
+#slip:has(#slip-cats:not(.few)) #slip-pic{flex-basis:0;min-height:0}
 #inbox header:has(#slips:not([hidden])) .slips-add{width:44px;padding:0;justify-content:center}
 #inbox header:has(#slips:not([hidden])) .slips-add span{display:none}
+}
+@media(max-width:350px){
+#slip-amount{font-size:26px}
+#slip-sources button{font-size:10.5px}
+#slip-cats:not(.few) svg{display:none}
+#slip-cats:not(.few) button{justify-content:center;text-align:center}
+#slip-ok{font-size:15px}
 }
 @media(min-width:560px){nav{border-radius:18px 18px 0 0}#add .hero,#month .hero{margin-top:14px;border-radius:22px}}
 @media(hover:hover){#cal button:not([aria-current]):hover{background:color-mix(in srgb,var(--brand2) 12%,var(--card));filter:none}button:not(:disabled):hover,.tiles span:hover{filter:brightness(.96)}}
@@ -459,7 +471,7 @@ body:has(>#inbox:not([hidden])){display:flex;flex-direction:column;padding:24px 
 #slip-pic canvas{width:auto;height:auto;max-width:100%;max-height:100%;margin:auto;border-radius:12px;object-fit:contain;box-shadow:0 8px 24px rgb(16 40 40/.2)}
 .slip-body{align-content:center;padding:28px}
 .slip-body,#slip-fields{gap:12px}
-#slip-sources button{font-size:13px}
+#slip-sources button,#slip-cats.few button{font-size:13px}
 #slip-act{position:static;justify-content:flex-end}
 #slip-ok{flex:none;padding:0 34px}
 #add .hero,#month .hero{margin:0}

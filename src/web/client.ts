@@ -539,6 +539,7 @@ const UNDO_MS = 5000;
 let slips = [];
 let at = null;
 let moreCats = false;
+let topCats = ['food', 'eat_out', 'force'];
 let sendTimer;
 let pollTimer;
 let polls = 0;
@@ -677,9 +678,10 @@ function slipText(s) {
   if (s.local) return s.note || 'Đang gửi ảnh…';
   if (s.state === 'reading') return 'Đang đọc ảnh…';
   if (s.state === 'stuck') return s.error;
-  return [!s.entry.amount && 'Chưa đọc được số tiền', !s.entry.description && 'Chưa có mô tả',
-    s.entry.unsure.includes('category') && 'Chưa chắc nhóm', s.entry.unsure.includes('date') && 'Chưa rõ ngày'].filter(Boolean).join(', ');
+  return '';
 }
+/** Có ô phải xem kỹ. Ô nào thì chính ô đó hiện màu cam, không tốn thêm một dòng chữ. */
+const needsLook = (s) => s.state === 'stuck' || !s.entry.amount || !s.entry.description || s.entry.unsure.includes('date');
 /** Chỉ dựng lại nút khi nội dung đổi: đang bấm mà nút bị thay thì cú bấm mất. */
 function fillOnce(id, key, make) {
   if ($(id).dataset.key === key) return;
@@ -700,7 +702,7 @@ function drawSlips() {
   for (const s of list) {
     s.button ||= action('', () => showSlip(s));
     if (s.small && s.button.firstChild !== s.small) s.button.replaceChildren(s.small);
-    s.button.className = (s === slip ? 'on' : '') + (!s.local && s.state !== 'reading' && slipText(s) ? ' flag' : '');
+    s.button.className = (s === slip ? 'on' : '') + (!s.local && s.state !== 'reading' && needsLook(s) ? ' flag' : '');
     s.button.setAttribute('aria-label', (s.entry && s.entry.description) || 'Tờ chưa rõ mô tả');
     s.button.setAttribute('aria-pressed', s === slip);
   }
@@ -725,19 +727,24 @@ function drawSlips() {
   const e = slip.entry;
   if (!slip.choices) setLine('slip-amount', e.amount ? VND.format(e.amount) : '');
   setLine('slip-description', e.description || '');
-  // Ba nhóm gần đúng nhất ở ngoài, đủ chín nhóm khi bấm "Nhóm khác". Đổi nhóm thì các nút không nhảy chỗ.
-  slip.near = slip.near && slip.near.includes(e.category) ? slip.near
-    : [e.category, ...['food', 'eat_out', 'force'].filter((c) => c !== e.category)].slice(0, 3);
+  // Một dòng: ba nhóm hay ghi nhất, rồi nút mở đủ chín nhóm. Nhóm đang chọn nằm ngoài ba nhóm đó thì hiện ở nút này.
   const all = [...document.querySelectorAll('input[name=category]')].map((i) => i.value);
-  $('slip-cats').className = moreCats ? '' : 'few';
-  fillOnce('slip-cats', [slip.id, e.category, moreCats].join(), () => [...(moreCats ? all : slip.near).map((c) => {
-    const face = $('category-' + c).nextElementSibling;
+  const face = (c) => {
     const b = action('', () => { moreCats = false; editSlip(slip, { category: c }); });
     b.className = 'cat ' + c;
-    b.append(face.querySelector('svg').cloneNode(true), nameOf('category-' + c));
+    b.append($('category-' + c).nextElementSibling.querySelector('svg').cloneNode(true), nameOf('category-' + c));
     b.setAttribute('aria-pressed', c === e.category);
     return b;
-  }), ...(moreCats ? [] : [action('Nhóm khác', () => { moreCats = true; drawSlips(); })])]);
+  };
+  $('slip-cats').className = moreCats ? '' : 'few';
+  fillOnce('slip-cats', [slip.id, e.category, moreCats, topCats].join(), () => {
+    if (moreCats) return all.map(face);
+    const more = action(topCats.includes(e.category) ? 'Khác' : nameOf('category-' + e.category), () => { moreCats = true; drawSlips(); });
+    more.classList.add('more');
+    more.setAttribute('aria-label', 'Nhóm khác');
+    if (!topCats.includes(e.category)) { more.classList.add('cat', e.category); more.setAttribute('aria-pressed', true); more.setAttribute('aria-label', nameOf('category-' + e.category) + ', bấm để đổi nhóm'); }
+    return [...topCats.map(face), more];
+  });
   $('slip-sources').hidden = !('deferred' in $('category-' + e.category).dataset);
   fillOnce('slip-sources', slip.id + e.source, () => [...document.querySelectorAll('input[name=source]')].map(({ id, value }) => {
     const b = action('', () => editSlip(slip, { source: value || null }));
@@ -746,10 +753,12 @@ function drawSlips() {
     return b;
   }));
   const [, m, d] = e.date.split('-').map(Number);
-  const name = e.date === vnDate(0) ? 'Hôm nay' : e.date === vnDate(1) ? 'Hôm qua'
+  const guess = e.unsure.includes('date');
+  const name = guess ? 'Chưa rõ' : e.date === vnDate(0) ? 'Hôm nay' : e.date === vnDate(1) ? 'Hôm qua'
     : ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'][new Date(e.date).getUTCDay()];
   $('slip-day').lastChild.replaceChildren(el('small', '', name), d + '/' + m);
-  $('slip-day').setAttribute('aria-label', 'Ngày ' + d + '/' + m + ', bấm để đổi');
+  $('slip-day').className = guess ? 'guess' : '';
+  $('slip-day').setAttribute('aria-label', 'Ngày ' + d + '/' + m + (guess ? ', chưa rõ' : '') + ', bấm để đổi');
 }
 
 function showSlip(slip) {
@@ -968,6 +977,10 @@ if (sw) {
   const url = '/web/sw.js';
   const script = window.trustedTypes ? trustedTypes.createPolicy('sw', { createScriptURL: () => url }).createScriptURL('') : url;
   sw.register(script, { scope: '/web' }).catch(console.error);
+}
+
+async function loadTopCats() {
+  try { topCats = await api('top-categories'); drawSlips(); } catch (err) { if (!err.offline) console.error(err); }
 }
 
 async function loadFrequent() {
@@ -1440,6 +1453,7 @@ async function start() {
   pump();
   sendSlips();
   if ($('inbox').hidden) loadSlips();
+  loadTopCats();
   await loadFrequent();
 }
 syncSources();

@@ -143,6 +143,20 @@ export async function categoryHabits(db: D1Database): Promise<Map<string, Catego
   return new Map([...counts].map(([key, c]) => [key, [...c].sort((a, b) => b[1] - a[1])[0]![0]]));
 }
 
+const TOP_CATEGORIES = 3;
+/** Ba nhóm ghi nhiều lần nhất trong 90 ngày. Mới dùng, chưa đủ ba thì lấy thêm theo thứ tự quen. */
+export async function topCategories(db: D1Database): Promise<CategoryKey[]> {
+  const { results } = await db.prepare(
+    'SELECT table_name, COUNT(*) AS n FROM write_log WHERE created_at > ? GROUP BY table_name',
+  ).bind(Date.now() - FREQUENT_DAYS * 86_400_000).all<{ table_name: string; n: number }>();
+  const counts = new Map<CategoryKey, number>([['food', 0], ['eat_out', 0], ['force', 0]]);
+  for (const r of results) {
+    const category = r.table_name.replace(/_\d+$/, '');
+    if (isCategory(category)) counts.set(category, (counts.get(category) ?? 0) + r.n);
+  }
+  return [...counts].sort((a, b) => b[1] - a[1]).slice(0, TOP_CATEGORIES).map(([c]) => c);
+}
+
 /** Thêm một khoản vào hàng ghi nhanh. Khoản từng bị xoá thì hiện lại. */
 export async function addQuick(
   db: D1Database, chatId: number, { category, source, description, amount }: ExactEntry,

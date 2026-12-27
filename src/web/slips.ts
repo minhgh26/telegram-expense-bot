@@ -23,7 +23,6 @@ const DAY_MS = 86_400_000;
 /** Mỗi lượt cron đọc ít tờ thôi: giới hạn 50 lệnh gọi một lượt. */
 const PER_CRON = 3;
 
-type Unsure = 'date' | 'category';
 export interface SlipEntry {
   amount: number | null;
   description: string | null;
@@ -32,7 +31,7 @@ export interface SlipEntry {
   category: CategoryKey;
   source: DeferredSource | null;
   /** Ô có điền sẵn nhưng AI không chắc; người dùng đụng vào thì hết. */
-  unsure: Unsure[];
+  unsure: 'date'[];
 }
 
 interface Row {
@@ -49,7 +48,7 @@ const dayOf = (ms: number): string => {
   return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 };
 const blankEntry = (createdAt: number): SlipEntry =>
-  ({ amount: null, description: null, date: dayOf(createdAt), category: 'other', source: null, unsure: ['category'] });
+  ({ amount: null, description: null, date: dayOf(createdAt), category: 'other', source: null, unsure: [] });
 
 const COLUMNS = 'id, created_at, entry, error, tries, next_at, image IS NULL AS blank';
 
@@ -129,9 +128,7 @@ export async function readSlip(env: Env, id: string | null = null): Promise<bool
   const blank = blankEntry(slip.created_at);
   const entry: SlipEntry = {
     amount: r.amount, description: r.description, source: r.source,
-    date: r.date ?? blank.date, category: r.category ?? blank.category,
-    // AI được dặn: không có manh mối nào thì chọn "Linh tinh".
-    unsure: [...(r.date ? [] : ['date' as const]), ...(r.category && r.category !== 'other' ? [] : ['category' as const])],
+    date: r.date ?? blank.date, category: r.category, unsure: r.date ? [] : ['date'],
   };
   // Người dùng đã tự nhập trong lúc chờ thì giữ của người dùng.
   await env.DB.prepare('UPDATE web_slip SET entry = ?, error = NULL WHERE id = ? AND entry IS NULL')
