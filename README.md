@@ -144,7 +144,8 @@ bằng **Chrome**, đăng nhập, rồi menu ⋮ > **Thêm vào màn hình chín
   hình chính bằng Chrome; đã thêm trước 26/12/2026 thì xoá biểu tượng rồi thêm lại.
 - **Khoản đã ghi:** ở phần Tháng này. Chạm vào một khoản để xem nó đã sửa gì, lúc nào, rồi về lại một bản trước, hoặc
   lấy lại khoản đã hoàn tác hay đã xoá. Chỗ bạn sửa tay trong Excel hiện sau vài phút. Chỉ có khoản ghi từ 26/12/2026.
-- **Tháng này:** tổng chi, so cùng kỳ tháng trước, chi theo nhóm, số chưa trả và hạn của thẻ, ví.
+- **Tháng này:** tổng chi, so cùng kỳ tháng trước, chi theo nhóm, số chưa trả và hạn của thẻ, ví. Trên máy tính phần
+  này nằm cạnh ô ghi; nút ở góc phải trên ẩn hoặc hiện nó, máy đó nhớ lựa chọn cho lần sau.
 
 **Bảo mật.** Không có mật khẩu: chỉ tài khoản Telegram được phép mới lấy được mã, mã dùng một lần và
 hết hạn sau 5 phút. Mỗi lần có thiết bị đăng nhập, bot nhắn kèm nút đăng xuất tất cả; `/web thoat all` cũng

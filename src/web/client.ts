@@ -5,7 +5,7 @@ import { SHARE_PATH } from './page';
  * dự án chỉ có một module. Không dùng dấu ` và ${ ở trong.
  *
  * Mọi chữ lấy từ máy chủ đi qua `textContent`: không có innerHTML, CSP cũng chặn. Không lưu gì
- * vào localStorage.
+ * vào localStorage, trừ lựa chọn ẩn cột tháng này.
  */
 export const CLIENT_JS = String.raw`'use strict';
 {
@@ -83,7 +83,7 @@ function showLogin() {
   $('toast').replaceChildren();
   $('photo-big').firstElementChild.width = 1;
   if (cal.matches(':popover-open')) cal.hidePopover();
-  for (const id of ['add', 'month', 'inbox', 'tabs']) $(id).hidden = true;
+  for (const id of ['add', 'month', 'inbox', 'tabs', 'month-fold']) $(id).hidden = true;
   $('login').hidden = false;
   renderTray();
   const m = /^#ma-([0-9A-Z-]+)$/.exec(location.hash);
@@ -1437,12 +1437,38 @@ const wide = matchMedia('(min-width:900px)');
 
 const PAGES = { ghi: 'add', anh: 'inbox', thang: 'month' };
 
+/** Máy tính: người dùng đang ẩn cột tháng này. Chỉ nhớ lựa chọn này trên máy, không nhớ số liệu nào. */
+const FOLD = 'an-thang';
+let folded = false;
+try { folded = localStorage.getItem(FOLD) === '1'; } catch { /* trình duyệt chặn: mỗi lần mở lại hiện như thường */ }
+
+$('month-fold').addEventListener('click', () => {
+  folded = !$('month').hidden;
+  try { if (folded) localStorage.setItem(FOLD, '1'); else localStorage.removeItem(FOLD); } catch { /* như trên */ }
+  if (location.hash === '#thang') history.replaceState(null, '', '/web#ghi');
+  const from = $('add').getBoundingClientRect();
+  layout('ghi');
+  const to = $('add').getBoundingClientRect();
+  motion($('add'), [{ translate: (from.left + from.width / 2 - to.left - to.width / 2) + 'px 0' }, {}], 320, { easing: 'ease-out' });
+  if (folded) return;
+  motion($('month'), [{ opacity: 0, translate: '24px 0' }, {}], 320, { easing: 'ease-out' });
+  loadMonth();
+});
+
+/** Trang nào đang hiện. Máy tính: ghi tay và tháng này nằm cạnh nhau, ảnh là trang riêng. */
+function layout(now) {
+  for (const [name, id] of Object.entries(PAGES)) $(id).hidden = name !== now && !(wide.matches && now !== 'anh' && name !== 'anh');
+  // Mở thẳng "Xem tháng này" thì vẫn hiện, dù đang ẩn.
+  if (wide.matches && now === 'ghi' && folded) $('month').hidden = true;
+  $('month-fold').hidden = !wide.matches || now === 'anh';
+  $('month-fold').querySelector('span').textContent = $('month').hidden ? 'Hiện tháng này' : 'Ẩn tháng này';
+}
+
 function route() {
   if (!$('login').hidden || location.hash.startsWith('#ma-')) { showLogin(); return; }
   const now = location.hash === '#thang' ? 'thang' : location.hash === '#anh' ? 'anh' : 'ghi';
   const old = document.querySelector('#tabs [aria-current]');
-  // Máy tính: ghi tay và tháng này nằm cạnh nhau, ảnh là trang riêng.
-  for (const [name, id] of Object.entries(PAGES)) $(id).hidden = name !== now && !(wide.matches && now !== 'anh' && name !== 'anh');
+  layout(now);
   const tab = $('tab-' + (wide.matches && now === 'thang' ? 'ghi' : now));
   for (const name in PAGES) $('tab-' + name).removeAttribute('aria-current');
   tab.setAttribute('aria-current', 'page');
