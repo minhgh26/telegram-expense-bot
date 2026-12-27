@@ -179,6 +179,22 @@ function pickDate(iso) {
 }
 $('entry-form').addEventListener('change', () => { syncSources(); showDay(); });
 
+// ── Bấm ra ngoài khung đang mở ─────────────────────────────
+// Trình duyệt đóng khung (lịch, ảnh lớn, lịch sử khoản) nhưng vẫn cho cú bấm đó trúng thứ nằm dưới: mở ảnh, xoá tờ,
+// đổi tab. Ở đây cú bấm ra ngoài chỉ để đóng. Trừ thông báo, vì nút Hoàn tác chỉ hiện vài giây.
+let outsideTap = false;
+addEventListener('pointerdown', (e) => {
+  const open = document.querySelector(':popover-open');
+  outsideTap = !!open && !open.contains(e.target) && !e.target.closest('#toast');
+  if (outsideTap) e.stopPropagation();
+}, true);
+// mousedown: không để con trỏ nhảy vào ô nhập và bật bàn phím. detail = 0 là bấm bằng bàn phím, không chặn.
+for (const type of ['mousedown', 'click']) addEventListener(type, (e) => {
+  if (!outsideTap || !e.detail) return;
+  e.preventDefault();
+  e.stopPropagation();
+}, true);
+
 // ── Lịch chọn ngày ─────────────────────────────────────────
 // Lịch của trang, không dùng lịch của trình duyệt: mỗi máy một kiểu, không chỉnh được cho hợp với trang.
 // popover lo phần bấm ra ngoài hoặc Esc thì đóng. Đóng mà chưa chọn ngày thì không đổi gì.
@@ -248,13 +264,10 @@ function chooseDay(iso) {
   showDay();
 }
 
-let calWasOpen = false;
-calFace.addEventListener('pointerdown', () => { calWasOpen = cal.matches(':popover-open'); });
 calFace.addEventListener('click', (e) => {
-  // Mục này chỉ được chọn khi đã có ngày. Bấm lại lúc lịch đang mở thì đóng.
+  // Mục này chỉ được chọn khi đã có ngày. Bấm lại lúc lịch đang mở thì outsideTap lo, chỉ đóng.
   e.preventDefault();
-  if (calWasOpen) cal.hidePopover(); else openCal();
-  calWasOpen = false;
+  openCal();
 });
 $('day-other').addEventListener('keydown', (e) => {
   if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); openCal(true); }
