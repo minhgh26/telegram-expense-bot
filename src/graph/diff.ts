@@ -27,7 +27,8 @@ const turnedIntoNumber = (from: BookRow, to: BookRow) =>
 /**
  * So các dòng D1 nhớ với các dòng vừa đọc của cùng một sheet. Thứ tự dòng không quan trọng. Dòng
  * không khớp hẳn thì ghép với dòng cùng ba ô ở nhóm khác (đổi nhóm), rồi dòng cùng nhóm có hai trên
- * ba ô giống nhau (sửa một ô). Còn lại là thêm và mất.
+ * ba ô giống nhau (sửa một ô). Còn lại là thêm và mất. Có hơn một cách ghép thì không đoán: ghép nhầm là các nút
+ * sửa nhầm khoản. Khoản giống hệt nhau thì khoản đứng trước trong `old` được giữ.
  */
 export function diffRows(old: StoredRow[], fresh: BookRow[]): RowDiff {
   let left = old;
@@ -49,6 +50,9 @@ export function diffRows(old: StoredRow[], fresh: BookRow[]): RowDiff {
   pairUp((a, b) => a.category === b.category && sameCells(a, b));
   pairUp((a, b) => sameCategory(a, b) && sameCells(a, b));
   pairUp(sameCells, edit);
-  pairUp((a, b) => sameCategory(a, b) && mostlySame(a, b), edit);
+  const similar = (a: BookRow, b: BookRow) => sameCategory(a, b) && mostlySame(a, b);
+  const [mine, theirs] = [left, right];
+  pairUp((a, b) => similar(a, b)
+    && mine.filter((x) => similar(x, b)).length === 1 && theirs.filter((x) => similar(a, x)).length === 1, edit);
   return { edited, added: right, removed: left };
 }

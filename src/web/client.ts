@@ -931,19 +931,22 @@ const timeOf = (at) => {
   return p.hour + ':' + p.minute + ' ' + p.day + '/' + p.month;
 };
 const groupName = (key) => nameOf('category-' + key);
-const versionName = (v) => money(v.amount) + ' · ' + groupName(v.category);
-const STATUS = { waiting: 'đang chờ vào Excel', undone: 'đã hoàn tác', lost: 'chưa vào Excel được' };
+const dayOf = (v) => v.date.d + '/' + v.date.m;
+const sourceName = (v) => nameOf('source-' + (v.source || 'none'));
+/** Số tiền và nhóm, thêm mô tả và ngày nếu khác với khoản đang mở. */
+const versionName = (v, now = v) => [v.description !== now.description && v.description, money(v.amount), groupName(v.category),
+  dayOf(v) !== dayOf(now) && dayOf(v)].filter(Boolean).join(' · ');
+const STATUS = { waiting: 'đang chờ vào Excel', undone: 'đã hoàn tác', removed: 'đã xoá trong Excel', lost: 'chưa vào Excel được' };
 
 function changeText(s) {
-  const parts = [];
-  if (s.before.amount !== s.after.amount) parts.push(money(s.before.amount) + ' → ' + money(s.after.amount));
-  if (s.before.category !== s.after.category) parts.push(groupName(s.before.category) + ' → ' + groupName(s.after.category));
-  return parts.join(', ');
+  const parts = (v) => [money(v.amount), groupName(v.category), v.description, dayOf(v), sourceName(v)];
+  const to = parts(s.after);
+  return parts(s.before).map((a, i) => (a === to[i] ? '' : a + ' → ' + to[i])).filter(Boolean).join(', ');
 }
-function stepText(s) {
+function stepText(s, now) {
   switch (s.action) {
-    case 'received': return 'Ghi khoản: ' + versionName(s.after);
-    case 'restored': return 'Lấy lại: ' + versionName(s.after);
+    case 'received': return 'Ghi khoản: ' + versionName(s.after, now);
+    case 'restored': return 'Lấy lại: ' + versionName(s.after, now);
     case 'written': return 'Đã vào Excel';
     case 'failed': return 'OneDrive lỗi' + (s.times > 1 ? ' ' + s.times + ' lần' : '') + ', bot giữ lại để thử tiếp';
     case 'gave_up': return 'Bot thôi thử ghi vào Excel';
@@ -951,16 +954,18 @@ function stepText(s) {
     case 'category': return 'Đổi nhóm: ' + changeText(s);
     case 'reverted': return 'Quay lại bản trước: ' + changeText(s);
     case 'undone': return 'Hoàn tác';
+    case 'excel_added': return 'Có lại trong Excel';
+    case 'excel_edited': return 'Bạn sửa trong Excel' + (changeText(s) && ': ' + changeText(s));
+    case 'excel_removed': return 'Bạn xoá trong Excel';
     default: return 'Sửa bị lỗi, nên mở Excel kiểm tra';
   }
 }
 
 function entryRow(e) {
   const edits = e.steps.filter((s) => s.before).length;
-  const day = e.date.d + '/' + e.date.m;
-  const notes = [day, STATUS[e.status], edits && 'đã sửa ' + edits + ' lần'].filter(Boolean).join(' · ');
+  const notes = [dayOf(e.now), STATUS[e.status], edits && 'đã sửa ' + edits + ' lần'].filter(Boolean).join(' · ');
   const b = el('button', e.status, categoryBadge(groupName(e.now.category)),
-    el('span', 'grow', el('b', '', e.description), el('small', '', notes)), el('span', 'sum', money(e.now.amount)));
+    el('span', 'grow', el('b', '', e.now.description), el('small', '', notes)), el('span', 'sum', money(e.now.amount)));
   b.type = 'button';
   b.addEventListener('click', () => openPast(e));
   const li = el('li', '', b);
@@ -1002,15 +1007,15 @@ function pastNote(text, bad) {
 }
 function drawPast(e) {
   past = e;
-  $('past-title').textContent = e.description;
-  $('past-now').textContent = [versionName(e.now), e.source && nameOf('source-' + e.source), STATUS[e.status]].filter(Boolean).join(' · ');
+  $('past-title').textContent = e.now.description;
+  $('past-now').textContent = [versionName(e.now), e.now.source && sourceName(e.now), STATUS[e.status]].filter(Boolean).join(' · ');
   $('past-steps').replaceChildren(...e.steps.map((s) => {
     const li = el('li', ['failed', 'gave_up', 'edit_failed'].includes(s.action) ? 'bad' : '',
-      el('div', 'grow', stepText(s), el('small', '', timeOf(s.at) + (s.before ? ' · thành ' + versionName(s.after) : ''))));
+      el('div', 'grow', stepText(s, e.now), el('small', '', timeOf(s.at) + (s.before ? ' · thành ' + versionName(s.after, e.now) : ''))));
     if (s.back) {
-      const undone = e.status === 'undone';
-      const b = action(undone ? 'Lấy lại' : 'Về bản này', () => goBack(s));
-      b.setAttribute('aria-label', (undone ? 'Lấy lại khoản với ' : 'Về bản ') + versionName(s.after));
+      const gone = e.status === 'undone' || e.status === 'removed';
+      const b = action(gone ? 'Lấy lại' : 'Về bản này', () => goBack(s));
+      b.setAttribute('aria-label', (gone ? 'Lấy lại khoản với ' : 'Về bản ') + versionName(s.after, e.now));
       b.disabled = reverting;
       li.append(b);
     }
@@ -1030,7 +1035,7 @@ $('past').addEventListener('toggle', (e) => { if (e.newState === 'closed' && !re
 async function goBack(s) {
   if (reverting) return;
   reverting = true;
-  const { id, description } = past;
+  const { id, now: { description } } = past;
   drawPast(past);
   pastNote('Đang đổi, có thể mất nửa phút…');
   $('past').scrollTop = 0;

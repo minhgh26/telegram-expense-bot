@@ -54,8 +54,8 @@ Ghi xong, bot dọn bảng rồi hiện ba nút dưới tin xác nhận (chậm 
 | ✏️ Sửa tiền | nhắn số mới, ví dụ `45k`, không cần lệnh |
 
 Sửa xong thì tin ✅ cập nhật luôn cả ba dòng tổng. Khoản trả bằng thẻ hoặc ví trả sau chỉ đổi
-được giữa các nhóm chi. Bot tìm dòng theo nội dung: dòng đã bị sửa tay trong Excel thì bot
-báo không thấy và không đụng gì. Tin ✅ gửi trước khi có tính năng này không có nút.
+được giữa các nhóm chi. Bot tìm dòng theo nội dung: dòng vừa bị sửa tay trong Excel thì chờ
+khoảng 5 phút cho bot nhận ra; trước đó bot báo không thấy và không đụng gì. Tin ✅ gửi trước khi có tính năng này không có nút.
 
 ### Xem và so sánh tháng
 
@@ -137,7 +137,7 @@ bằng **Chrome**, đăng nhập, rồi menu ⋮ > **Thêm vào màn hình chín
   bao giờ tự lưu. Trên máy tính thì dán hoặc kéo ảnh vào trang. Nút Chia sẻ chỉ có trên Android, sau khi thêm trang
   vào màn hình chính bằng Chrome; đã thêm từ trước khi có tính năng này thì xoá biểu tượng rồi thêm lại. Tối đa 40 ảnh một ngày.
 - **Khoản đã ghi:** ở phần Tháng này. Chạm vào một khoản để xem nó đã sửa gì, lúc nào, rồi về lại một bản trước, hoặc
-  lấy lại khoản đã hoàn tác. Chỉ có khoản ghi từ 26/12/2026, và không thấy phần bạn sửa tay trong Excel.
+  lấy lại khoản đã hoàn tác hay đã xoá. Chỗ bạn sửa tay trong Excel hiện sau vài phút. Chỉ có khoản ghi từ 26/12/2026.
 - **Tháng này:** tổng chi, so cùng kỳ tháng trước, chi theo nhóm, số chưa trả và hạn của thẻ, ví.
 
 **Bảo mật.** Không có mật khẩu: chỉ tài khoản Telegram được phép mới lấy được mã, mã dùng một lần và

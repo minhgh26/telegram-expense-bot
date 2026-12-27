@@ -129,6 +129,24 @@ function setup() {
   return t;
 }
 
+/** Lịch sử và quay lại bản trước như trang web gọi, bỏ qua đăng nhập. */
+async function historyOf(t: ReturnType<typeof setup>, id: string) {
+  const { entryHistory, versionAt } = await import('../src/history');
+  const { revertEntry, whyNotRestore } = await import('../src/handlers/edit');
+  const { acceptEntry } = await import('../src/handlers/write');
+  const e = (await entryHistory(t.env.DB, id))!;
+  return {
+    ...e,
+    back: async (step: number) => {
+      const v = (await versionAt(t.env.DB, id, step))!;
+      if (!v.gone) return revertEntry(t.env, v.chatId, id, v.to);
+      const blocked = await whyNotRestore(t.env, v.chatId, id, v.gone);
+      if (blocked) return { status: 'blocked', text: blocked };
+      return acceptEntry(t.env, v.chatId, v.gone.entry, `lay-lai:${v.gone.step}`, id);
+    },
+  };
+}
+
 /** Đã chép xong cả năm và file đứng yên. */
 async function synced() {
   const t = setup();
@@ -217,8 +235,10 @@ describe('bot tự đổi Excel', () => {
     const t = await synced();
     await t.say('/food phở 50k');
     const id = t.idOf('phở');
-    const { revertEntry } = await import('../src/handlers/edit');
-    expect((await revertEntry(t.env, CHAT, id, { amount: 20_000, category: 'other' })).ok).toBe(true);
+    const { revertEntry, whyNotRestore } = await import('../src/handlers/edit');
+    expect((await revertEntry(t.env, CHAT, id, {
+      amount: 20_000, category: 'other', description: 'phở', source: null, date: { y: 2026, m: 8, d: 10 },
+    })).ok).toBe(true);
     expect(t.expenses()).toContainEqual(['other', 'phở', 20_000]);
     expect(t.idOf('phở')).toBe(id);
     await t.minutes(30);
@@ -344,5 +364,218 @@ describe('so từng dòng', () => {
     expect(bookRows(sheet)).toEqual([row('lương', 100, 5, 'income')]);
     removeRow(sheet, 'Thu nhập', ['lương', 5, 100], false);
     expect(bookRows(sheet)).toEqual([]);
+  });
+});
+
+describe('sửa tay trong lịch sử từng khoản', () => {
+  async function edited(change: (row: unknown[], t: Record<string, unknown[][]>) => void) {
+    const t = await synced();
+    await t.say('/food phở hsbc 50k');
+    const id = t.idOf('[hsbc] phở');
+    await t.minutes(8);
+    t.byHand((x) => change(x.food_8!.find((r) => r[0] === '[hsbc] phở')!, x));
+    await t.minutes(8);
+    return { t, id };
+  }
+  const rows = (t: any) => t.tables.food_8.filter((r: unknown[]) => r[0]);
+
+  it('sửa tay tiền, mô tả, ngày, thẻ → lịch sử hiện đủ; về bản đầu thì dòng Excel trở lại y như cũ, đúng thứ tự ngày', async () => {
+    const { t, id } = await edited((r) => { r[2] = 70_000; });
+    t.byHand((x) => { const r = x.food_8!.find((v) => v[2] === 70_000)!; r[0] = 'phở bò'; });
+    await t.minutes(8);
+    t.byHand((x) => { x.food_8!.find((v) => v[2] === 70_000)![1] = day(3); });
+    await t.minutes(8);
+    const h = await historyOf(t, id);
+    expect(h.now).toEqual({ amount: 70_000, category: 'food', description: 'phở bò', source: null, date: { y: 2026, m: 8, d: 3 } });
+    expect(h.steps.map((s) => [s.action, s.back ?? false])).toEqual([
+      ['excel_edited', false], ['excel_edited', true], ['excel_edited', true], ['written', false], ['received', true],
+    ]);
+    expect(await h.back(h.steps.at(-1)!.id)).toEqual({ ok: true, text: 'Đã quay lại bản này.' });
+    expect(rows(t)).toEqual([['cơm', day(9), 30_000], ['[hsbc] phở', day(10), 50_000]]);
+    expect(t.sent.some((s) => s.includes('70.000đ → 50.000đ, phở bò → phở, 03/08 → 10/08, Trả ngay → Thẻ HSBC'))).toBe(true);
+    // Bản chép theo kịp: không báo nhầm lần nữa.
+    const n = t.reports().length;
+    await t.minutes(30);
+    expect(t.events().filter((a: string) => a !== 'excel_reported')).toHaveLength(3);
+    expect(t.reports().length - n).toBeLessThanOrEqual(1);
+    await t.say('/undo');
+    expect(rows(t)).toEqual([['cơm', day(9), 30_000]]);
+  });
+
+  it('dời tay sang nhóm khác → về bản đầu thì quay lại nhóm cũ, không thừa dòng', async () => {
+    const { t, id } = await edited((r, x) => { x.food_8!.splice(x.food_8!.indexOf(r), 1); x.other_8!.push(r); });
+    const h = await historyOf(t, id);
+    expect(h.now.category).toBe('other');
+    expect(await h.back(h.steps.at(-1)!.id)).toMatchObject({ ok: true });
+    expect(rows(t)).toEqual([['cơm', day(9), 30_000], ['[hsbc] phở', day(10), 50_000]]);
+    expect(t.tables.other_8!.filter((r) => r[0])).toEqual([]);
+  });
+
+  it('xoá tay → lấy lại được, một dòng', async () => {
+    const { t, id } = await edited((r, x) => { x.food_8!.splice(x.food_8!.indexOf(r), 1); });
+    const h = await historyOf(t, id);
+    expect(h.status).toBe('removed');
+    const step = h.steps.at(-1)!.id;
+    expect(await h.back(step)).toMatchObject({ status: 'saved' });
+    await t.minutes(2);
+    expect(rows(t)).toEqual([['cơm', day(9), 30_000], ['[hsbc] phở', day(10), 50_000]]);
+    expect(await historyOf(t, id)).toMatchObject({ status: 'excel', now: { amount: 50_000 } });
+  });
+
+  it('nút Sửa tiền dưới tin ✅ vẫn chạy sau khi sửa tay, không trả lại mô tả cũ', async () => {
+    const { t } = await edited((r) => { r[0] = '[hsbc] phở bò'; });
+    await t.press('Sửa tiền');
+    await t.say('60k');
+    expect(rows(t)).toEqual([['cơm', day(9), 30_000], ['[hsbc] phở bò', day(10), 60_000]]);
+  });
+
+  it('ngày bị sửa sang tháng khác, hoặc mô tả thành công thức → không cho quay lại bản đó', async () => {
+    const { t, id } = await edited((r) => { r[1] = toExcelSerial({ y: 2026, m: 7, d: 1 }); });
+    let h = await historyOf(t, id);
+    expect(h.steps[0]!.action).toBe('excel_edited');
+    expect(h.steps.some((s) => s.back)).toBe(false);
+    t.byHand((x) => { x.food_8!.find((r) => r[0] === '[hsbc] phở')![1] = day(10); });
+    await t.minutes(8);
+    t.byHand((x) => { x.food_8!.find((r) => r[0] === '[hsbc] phở')![0] = '=1+1'; });
+    await t.minutes(8);
+    t.byHand((x) => { x.food_8!.find((r) => r[0] === '=1+1')![0] = 'phở'; });
+    await t.minutes(8);
+    h = await historyOf(t, id);
+    expect(h.steps.filter((s) => s.back).map((s) => s.after!.description)).toEqual(['phở']);
+  });
+
+  it('sửa hai ô một lúc → bot tưởng mất dòng, nhưng không cho lấy lại thành hai dòng', async () => {
+    const { t, id } = await edited((r) => { r[0] = 'phở bò'; r[2] = 70_000; });
+    const h = await historyOf(t, id);
+    expect(h.status).toBe('removed');
+    expect(await h.back(h.steps.at(-1)!.id)).toMatchObject({
+      status: 'blocked', text: expect.stringContaining('Tháng 8: phở bò · 70.000đ'),
+    });
+    await t.minutes(2);
+    expect(rows(t)).toHaveLength(2);
+  });
+
+  it('xoá tay rồi Ctrl+Z, bot chưa kịp nhận ra → không ghi thêm dòng thứ hai', async () => {
+    const { t, id } = await edited((r, x) => { x.food_8!.splice(x.food_8!.indexOf(r), 1); });
+    t.byHand((x) => { x.food_8!.push(['[hsbc] phở', day(10), 50_000]); });
+    const h = await historyOf(t, id);
+    expect(await h.back(h.steps.at(-1)!.id)).toMatchObject({ status: 'blocked' });
+    await t.minutes(10);
+    expect(rows(t)).toHaveLength(2);
+    expect((await historyOf(t, id)).status).toBe('excel');
+  });
+
+  /** A 50k và B 70k cùng tên, cùng ngày. A đã bị sửa tay thành `to`, bot đã nhận ra. Trả về A. */
+  async function pair(to: number, b = 70_000) {
+    const t = await synced();
+    await t.say(`/food phở hsbc ${b / 1000}k`);
+    await t.say('/food phở hsbc 50k');
+    await t.minutes(8);
+    const mine = t.tables.food_8!.filter((r) => r[0] === '[hsbc] phở').at(-1)!;
+    expect(mine[2]).toBe(50_000);
+    t.byHand(() => { mine[2] = to; });
+    await t.minutes(8);
+    return { t, amounts: () => rows(t).filter((r: unknown[]) => r[0] === '[hsbc] phở').map((r: unknown[]) => r[2]).sort() };
+  }
+
+  it('sửa tay rồi trả lại như cũ, trùng khoản khác → Sửa tiền và /undo vẫn đúng khoản', async () => {
+    const { t, amounts } = await pair(70_000);
+    t.byHand((x) => { x.food_8!.filter((r) => r[2] === 70_000).at(-1)![2] = 50_000; });
+    await t.press('Sửa tiền');
+    await t.say('60k');
+    expect(amounts()).toEqual([60_000, 70_000]);
+    expect(t.expenses().map((r: any) => r[2]).sort()).toEqual(expect.arrayContaining([60_000, 70_000]));
+    await t.say('/undo');
+    expect(amounts()).toEqual([70_000]);
+  });
+
+  it('sửa tay lần nữa mà bot chưa nhận ra, còn khoản giống hệt bản cũ → không đụng khoản kia', async () => {
+    const { t, amounts } = await pair(80_000, 40_000);
+    t.byHand((x) => { x.food_8!.find((r) => r[2] === 40_000)![2] = 50_000; });
+    await t.minutes(8);
+    t.byHand((x) => { x.food_8!.find((r) => r[2] === 80_000)![2] = 90_000; });
+    await t.press('Hoàn tác');
+    expect(amounts()).toEqual([50_000, 90_000]);
+    expect(t.sent.some((s) => s.includes('Không thấy dòng nào khớp'))).toBe(true);
+    await t.say('/undo');
+    expect(amounts()).toEqual([50_000, 90_000]);
+  });
+
+  it('dời tay sang tháng cũ, bot chưa đọc lại tháng đó → chưa cho lấy lại; đọc rồi thì báo nó đang ở đâu', async () => {
+    const { t, id } = await edited(() => {});
+    t.byHand((x) => {
+      const at = x.food_8!.findIndex((r) => r[0] === '[hsbc] phở');
+      (x.food_3 ??= []).push(x.food_8!.splice(at, 1)[0]!);
+    });
+    const seen = new Set<string>();
+    for (let i = 0; i < 20; i++) {
+      await t.minutes(1);
+      const h = await historyOf(t, id);
+      if (h.status !== 'removed') continue;
+      const r = await h.back(h.steps.at(-1)!.id) as { status: string; text: string };
+      expect(r.status).toBe('blocked');
+      seen.add(r.text);
+    }
+    expect([...seen]).toEqual([expect.stringContaining('bấm lại sau khoảng 10 phút'), expect.stringContaining('Tháng 3')]);
+  });
+
+  it('ghi trùng rồi xoá tay một dòng → /undo và nút của khoản mới hơn vẫn dùng được', async () => {
+    const t = await synced();
+    await t.say('/food phở 50k');
+    await t.say('/food phở 50k');
+    await t.minutes(8);
+    t.byHand((x) => { x.food_8!.splice(x.food_8!.findIndex((r) => r[0] === 'phở'), 1); });
+    await t.minutes(8);
+    await t.press('Sửa tiền');
+    await t.say('60k');
+    expect(rows(t)).toEqual([['cơm', day(9), 30_000], ['phở', day(10), 60_000]]);
+    await t.say('/undo');
+    expect(rows(t)).toEqual([['cơm', day(9), 30_000]]);
+  });
+
+  it('sửa một khoản không có trong bản chép → không lấy mất mã của khoản giống hệt', async () => {
+    const t = await synced();
+    await t.say('/food phở 50k');
+    const first = t.idOf('phở');
+    await t.say('/food phở 50k');
+    t.sqlite.prepare("DELETE FROM expense WHERE description = 'phở' AND entry_id <> ?").run(first);
+    await t.press('Sửa tiền');
+    await t.say('60k');
+    const amounts = t.sqlite.prepare("SELECT entry_id, amount FROM expense WHERE description = 'phở' ORDER BY amount").all() as any[];
+    expect(amounts.map((r) => r.amount)).toEqual([50_000, 60_000]);
+    expect(amounts[0].entry_id).toBe(first);
+  });
+
+  it('sửa hai ô rồi trả lại từng ô → các nút lại dùng được', async () => {
+    const { t, id } = await edited((r) => { r[0] = 'phở bò'; r[2] = 70_000; });
+    t.byHand((x) => { x.food_8!.find((r) => r[0] === 'phở bò')![0] = '[hsbc] phở'; });
+    await t.minutes(8);
+    t.byHand((x) => { x.food_8!.find((r) => r[0] === '[hsbc] phở')![2] = 50_000; });
+    await t.minutes(8);
+    await t.press('Sửa tiền');
+    await t.say('60k');
+    expect(rows(t)).toEqual([['cơm', day(9), 30_000], ['[hsbc] phở', day(10), 60_000]]);
+    expect(t.idOf('[hsbc] phở')).toBe(id);
+  });
+
+  it('sửa hai khoản na ná nhau cùng một lúc → không lẫn khoản nọ sang khoản kia', async () => {
+    const t = await synced();
+    await t.say('/food phở 70k');
+    await t.say('/food phở 50k');
+    await t.minutes(8);
+    t.byHand((x) => {
+      x.food_8!.find((r) => r[2] === 50_000)![2] = 55_000;
+      x.food_8!.find((r) => r[2] === 70_000)![2] = 75_000;
+    });
+    await t.minutes(8);
+    await t.press('Hoàn tác');
+    expect(rows(t).map((r: unknown[]) => r[2]).sort()).toEqual([30_000, 55_000, 75_000]);
+  });
+
+  it('có dòng gõ tay giống hệt, xoá một dòng → khoản bot ghi vẫn còn trong Excel', async () => {
+    const { t, id } = await edited((r, x) => { x.food_8!.push([...r]); });
+    t.byHand((x) => { x.food_8!.splice(x.food_8!.findIndex((r) => r[0] === '[hsbc] phở'), 1); });
+    await t.minutes(8);
+    expect((await historyOf(t, id)).status).toBe('excel');
   });
 });

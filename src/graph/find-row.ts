@@ -14,11 +14,18 @@ import type { RowValues } from './sheet';
 export function findRowIndex(
   rows: unknown[][], expected: RowValues,
 ): number | null {
-  const [description, serial, amount] = expected;
-  for (let i = rows.length - 1; i >= 0; i--) {
-    const row = rows[i];
-    if (!row) continue;
-    if (String(row[0] ?? '') === description && row[1] === serial && row[2] === amount) return i;
-  }
+  for (let i = rows.length - 1; i >= 0; i--) if (isRow(rows[i], expected)) return i;
   return null;
+}
+
+const isRow = (row: unknown[] | undefined, [description, serial, amount]: RowValues): boolean =>
+  !!row && String(row[0] ?? '') === description && row[1] === serial && row[2] === amount;
+
+/**
+ * Như `findRowIndex`, nhưng chỉ nhận khi bảng có nhiều dòng như vậy hơn số khoản KHÁC đã biết là giống hệt
+ * (`others`). Không thừa ra dòng nào nghĩa là dòng tìm thấy là của khoản khác, còn dòng của khoản này đã bị sửa
+ * hay xoá tay.
+ */
+export function findOwnRow(rows: unknown[][], expected: RowValues, others: number): number | null {
+  return rows.filter((r) => isRow(r, expected)).length > others ? findRowIndex(rows, expected) : null;
 }

@@ -28,5 +28,6 @@ Không tính lại các tổng từ `expense`: tổng trong file là công thứ
 - Chỗ sửa tay hiện trong các lệnh xem sau khoảng 3 phút, trước đây là ngay.
 - Tin báo sửa tay gộp theo khoản, gửi khi file yên 10 phút, chậm nhất một giờ. Sửa rồi trả lại như cũ thì không báo.
 - Dòng dời sang sheet tháng khác được báo là một dòng mất và một dòng thêm.
+- Khi sửa, xoá hay lấy lại một khoản, bot chỉ nhận một dòng là của khoản đó nếu bảng có nhiều dòng như vậy hơn số khoản khác giống hệt trong bản chép. Sửa hai ô một lúc thì lần so chỉ thấy mất một dòng, thêm một dòng; trang web không cho lấy lại khoản như vậy để tránh ghi trùng.
 - Ô số tiền là công thức mà kết quả đổi thì cũng bị báo là sửa tay.
 - `/saoluu`, lượt ghi và các nút sửa vẫn đọc thẳng Excel.

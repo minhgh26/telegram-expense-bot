@@ -5,6 +5,7 @@ import { sha256Base64Url } from './graph/pkce';
 import type { RowValues, SheetData } from './graph/sheet';
 import { addToSummary } from './graph/summary';
 import { fromExcelSerial, serialYear } from './parse/date';
+import { eventStatement } from './queue';
 
 /**
  * Bản chép của Excel trong D1 — xem docs/adr/0006. Excel vẫn là sổ chính.
@@ -91,20 +92,17 @@ export async function changeStatements(
   ).bind(JSON.stringify(sheet.values), now, year, month);
 
   const cells = (r: LedgerRow) => [r.values[0].trim(), r.values[1], r.values[2]] as const;
-  if (!from) {
-    return [saveSheet, db.prepare('INSERT OR REPLACE INTO expense VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(entryId ?? newHandId(), year, month, to!.category, ...cells(to!), now)];
-  }
-  // Dòng giống hệt nhau thì ưu tiên đúng mã, rồi đúng nhóm.
-  const target = `entry_id = (SELECT entry_id FROM expense
-    WHERE year = ? AND month = ? AND description = ? AND serial = ? AND amount = ?
-    ORDER BY entry_id IS ? DESC, category = ? DESC LIMIT 1)`;
-  const key = [year, month, ...cells(from), entryId, from.category];
-  return [saveSheet, to
-    ? db.prepare(
-      `UPDATE expense SET category = ?, description = ?, serial = ?, amount = ?, updated_at = ? WHERE ${target}`,
-    ).bind(to.category, ...cells(to), now, ...key)
-    : db.prepare(`DELETE FROM expense WHERE ${target}`).bind(...key)];
+  // Đúng mã của khoản. Khoản không có mã trong bảng thì chỉ được nhận dòng gõ tay giống hệt, không lấy dòng của
+  // khoản khác: lẫn mã một lần là các nút sửa nhầm khoản mãi về sau. Không biết mã (/undo) thì theo nội dung.
+  const drop = from && db.prepare(
+    `DELETE FROM expense WHERE entry_id = (SELECT entry_id FROM expense
+      WHERE entry_id = ?1 OR (year = ?2 AND month = ?3 AND description = ?4 AND serial = ?5 AND amount = ?6
+        AND (?1 IS NULL OR entry_id LIKE 'x-%'))
+      ORDER BY entry_id IS ?1 DESC, category = ?7 DESC LIMIT 1)`,
+  ).bind(entryId, year, month, ...cells(from), from.category);
+  const add = to && db.prepare('INSERT OR REPLACE INTO expense VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(entryId ?? newHandId(), year, month, to.category, ...cells(to), now);
+  return [saveSheet, ...(drop ? [drop] : []), ...(add ? [add] : [])];
 }
 
 /** `changeStatements` rồi chạy luôn. */
@@ -113,6 +111,69 @@ export async function recordChange(
 ): Promise<void> {
   const statements = await changeStatements(db, entryId, change);
   if (statements.length) await db.batch(statements);
+}
+
+/**
+ * Số khoản KHÁC `entryId` mà bảng khoản đang nhớ với đúng nội dung này. Khoản không có mã trong bảng thì dòng gõ
+ * tay giống hệt được coi là của nó: sửa nhiều ô rồi trả lại như cũ thì dòng mang mã mới.
+ */
+export async function countOthers(db: D1Database, entryId: string | null, r: LedgerRow): Promise<number> {
+  await ensureLedger(db);
+  const [description, serial, amount] = r.values;
+  const n = await db.prepare(
+    `SELECT COUNT(*) AS n FROM expense WHERE year = ?1 AND month = ?2 AND category = ?3
+        AND description = ?4 AND serial = ?5 AND amount = ?6 AND entry_id IS NOT ?7
+        AND (entry_id LIKE 'w-%' OR EXISTS (SELECT 1 FROM expense WHERE entry_id = ?7))`,
+  ).bind(serialYear(serial), fromExcelSerial(serial).m, r.category, description.trim(), serial, amount, entryId)
+    .first<{ n: number }>();
+  return n!.n;
+}
+
+/**
+ * Chỗ sửa tay mà bot tự thấy khi đi tìm dòng của khoản, sớm hơn lần so định kỳ: đưa vào bản chép và nhật ký.
+ * `from` và `to` phải cùng một sheet.
+ */
+export async function noteHandEdit(
+  db: D1Database, chatId: number, entryId: string, from: LedgerRow, to: LedgerRow,
+): Promise<void> {
+  const place = ({ category, values: [description, serial, amount] }: LedgerRow): PlacedRow => ({
+    category, description: description.trim(), serial, amount, year: serialYear(serial), month: fromExcelSerial(serial).m,
+  });
+  await db.batch([
+    ...await changeStatements(db, entryId, { from, to }),
+    eventStatement(db, { entryId, chatId, action: 'excel_edited', detail: { from: place(from), to: place(to) } }),
+  ]);
+}
+
+const REPLACED_WITHIN_MS = 15 * MINUTE;
+
+/**
+ * Dòng lạ xuất hiện cùng lúc khoản này biến mất, còn trong Excel và giống nó ít nhất một ô. Sửa hai ô một lúc hay
+ * dời dòng sang sheet tháng khác thì lần so chỉ thấy "mất một dòng, thêm một dòng", nên đây có thể vẫn là khoản đó.
+ */
+export async function replacementOf(db: D1Database, removedStep: number): Promise<PlacedRow | null> {
+  await ensureLedger(db);
+  return db.prepare(
+    `SELECT e.category, e.description, e.serial, e.amount, e.year, e.month
+       FROM entry_event gone
+       JOIN entry_event a ON a.action = 'excel_added' AND a.entry_id LIKE 'x-%'
+        AND a.created_at BETWEEN gone.created_at - ?1 AND gone.created_at + ?1
+       JOIN expense e ON e.entry_id = a.entry_id
+      WHERE gone.id = ?2 AND gone.action = 'excel_removed'
+        AND (e.description = gone.detail->>'$.from.description' OR e.serial = gone.detail->>'$.from.serial'
+          OR e.amount = gone.detail->>'$.from.amount')
+      LIMIT 1`,
+  ).bind(REPLACED_WITHIN_MS, removedStep).first<PlacedRow>();
+}
+
+/** Còn sheet nào cùng năm chưa đọc lại từ lúc dòng bị mất? Dòng có thể đã được dời sang đó. */
+export async function unreadSince(db: D1Database, year: number, removedStep: number): Promise<boolean> {
+  await ensureLedger(db);
+  return await db.prepare(
+    `SELECT 1 AS x FROM sheet_copy c JOIN book_state b ON b.year = c.year
+      WHERE c.year = ? AND c.address <> '' AND c.ctag IS NOT b.ctag
+        AND c.synced_at < (SELECT created_at FROM entry_event WHERE id = ?) LIMIT 1`,
+  ).bind(year, removedStep).first() !== null;
 }
 
 export interface BookState { ctag: string; settled: boolean }
@@ -200,7 +261,9 @@ export async function acceptSheet(
     'SELECT address, touched_at, candidate, candidate_at FROM sheet_copy WHERE year = ? AND month = ?',
   ).bind(year, month).first<Meta>();
   const { results: old } = await db.prepare(
-    'SELECT entry_id AS entryId, category, description, serial, amount FROM expense WHERE year = ? AND month = ?',
+    'SELECT entry_id AS entryId, category, description, serial, amount FROM expense WHERE year = ? AND month = ?'
+    // Hai khoản giống hệt mà mất một dòng: giữ khoản bot ghi, rồi khoản mới hơn, là khoản mà /undo nhắm tới.
+    + " ORDER BY entry_id LIKE 'x-%', updated_at DESC, rowid DESC",
   ).bind(year, month).all<StoredRow>();
   const fresh = bookRows(sheet);
   const diff = diffRows(old, fresh);
