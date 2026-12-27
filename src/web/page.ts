@@ -68,8 +68,8 @@ export const HTML = `<!doctype html>
 <main id="add" hidden>
   <form id="entry-form" autocomplete="off">
     <section class="hero duo">
-      <div class="slip"><label class="cell"><i aria-hidden="true">₫</i><input id="amount" class="line" aria-label="Số tiền, 40 là 40k" maxlength="20" autocapitalize="off" spellcheck="false" placeholder="Số tiền" required></label>
-      <label class="cell">${icon('pen')}<input id="description" class="line" aria-label="Mô tả" maxlength="120" autocapitalize="none" placeholder="Mô tả" required><button type="button" id="description-clear" tabindex="-1" aria-label="Xoá mô tả" title="Xoá mô tả">${icon('close')}</button></label></div>
+      <div class="slip"><label class="cell">${icon('pen')}<input id="description" class="line" aria-label="Mô tả" maxlength="120" autocapitalize="none" placeholder="Mô tả" required><button type="button" id="description-clear" tabindex="-1" aria-label="Xoá mô tả" title="Xoá mô tả">${icon('close')}</button></label>
+      <label class="cell"><i aria-hidden="true">₫</i><input id="amount" class="line" aria-label="Số tiền, 40 là 40k" maxlength="20" autocapitalize="off" spellcheck="false" placeholder="Số tiền" required></label></div>
     </section>
     <section id="frequent" aria-label="Khoản hay ghi, bấm để điền vào ô, ấn giữ để đổi vị trí hoặc xoá" hidden>
       <div id="frequent-list" class="quick"></div>
@@ -242,7 +242,7 @@ body:has(>#login:not([hidden])){padding:0}
 #login h1{font-size:34px;line-height:1.15;margin:18px 0 8px}
 #login label{display:block;margin:26px 0 6px;font-size:14px}
 .duo{padding:calc(12px + env(safe-area-inset-top)) 14px 14px}
-.slip{display:grid;grid-template-columns:9fr 13fr;border-radius:15px;background:var(--card);color:var(--ink);box-shadow:0 4px 14px rgb(4 40 44/.28)}
+.slip{display:grid;grid-template-columns:13fr 9fr;border-radius:15px;background:var(--card);color:var(--ink);box-shadow:0 4px 14px rgb(4 40 44/.28)}
 .cell{position:relative;display:flex;align-items:center;gap:9px;height:50px;padding:0 12px;cursor:text}
 .cell+.cell::before{content:"";position:absolute;left:0;top:12px;bottom:12px;width:1px;background:color-mix(in srgb,var(--ink) 14%,transparent)}
 .cell::after{content:"";position:absolute;inset:auto 14px 0;height:3px;border-radius:3px 3px 0 0;background:color-mix(in srgb,var(--brand2),#fff var(--lift));transform:scaleX(0);transition:transform .22s}

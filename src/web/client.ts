@@ -524,8 +524,8 @@ $('entry-form').addEventListener('submit', (e) => {
   if (day !== 'other') pick('day', '0');
   showDay();
   animatePicks();
-  // Đang gõ phím thì về ô tiền để nhập tiếp; bấm nút trên điện thoại thì đừng bật bàn phím lên.
-  if (typing || wide.matches) $('amount').focus();
+  // Đang gõ phím thì về ô đầu tiên để nhập tiếp; bấm nút trên điện thoại thì đừng bật bàn phím lên.
+  if (typing || wide.matches) $('description').focus();
 });
 
 /** Số đồng viết như người dùng gõ. Dưới 1.000đ phải kèm "k", vì số trần nhỏ được hiểu là nghìn. */
