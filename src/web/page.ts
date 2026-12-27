@@ -263,7 +263,7 @@ body:has(>#login:not([hidden])){padding:0}
 @keyframes wait{to{opacity:.55}}
 #photo-big{padding:0;border:0;border-radius:16px;overflow:hidden;background:none;max-width:none;max-height:none}
 #photo-big::backdrop{background:rgb(6 24 26/.7)}
-#photo-big canvas{display:block;max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px)}
+#photo-big canvas{display:block;max-width:calc(100vw - 24px);max-height:calc(100vh - 84px);max-height:calc(100dvh - 84px)}
 
 button{min-height:44px;border:0;border-radius:12px;background:var(--card);box-shadow:var(--shade);padding:8px 18px;cursor:pointer}
 button:active{transform:scale(.98)}
@@ -438,10 +438,12 @@ section:not(.hero),fieldset{margin-top:14px}
 #days{margin-top:24px}
 #save{margin-top:28px}
 }
-/* Điện thoại: tab Ảnh vừa đúng một màn hình, tấm ảnh lấy phần còn lại sau các ô và nút. */
+/* Điện thoại: tab Ảnh vừa đúng một màn hình, tấm ảnh lấy phần còn lại sau các ô và nút. Ghim bốn cạnh chứ không
+   tính bằng dvh: trang đã cài trên máy thật (Android) có 100dvh dài hơn phần nhìn thấy khoảng 56px. */
 @media(max-width:899px){
-body:has(>#inbox:not([hidden])){padding-bottom:calc(44px + var(--tray,0px) + env(safe-area-inset-bottom))}
-#inbox{display:flex;flex-direction:column;min-height:calc(100dvh - 44px - var(--tray,0px) - env(safe-area-inset-bottom))}
+#inbox{position:fixed;inset:0 0 calc(44px + var(--tray,0px) + env(safe-area-inset-bottom));display:flex;flex-direction:column;overflow-y:auto}
+#inbox>*{flex-shrink:0}
+#slip-act{bottom:0}
 #slip{flex:1 0 auto;display:flex;flex-direction:column}
 #slip-pic{flex:1 1 56px;max-height:calc((min(100vw,520px) - 28px)*var(--tall,2))}
 #slip:has(#slip-cats:not(.few)) #slip-pic{flex-basis:0;min-height:0}

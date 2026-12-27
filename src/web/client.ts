@@ -845,6 +845,7 @@ function leave(slip, path) {
   motion($('slip'), [{ opacity: 0, translate: (path === 'slip-save' ? -24 : 0) + 'px ' + (path === 'slip-save' ? 0 : 14) + 'px' }, {}], 220, { easing: 'ease-out' });
   slip.leaveTimer = setTimeout(() => commit(slip), UNDO_MS);
   drawSlips();
+  $('inbox').scrollTop = 0;
   scrollTo(0, 0);
   toast((path === 'slip-save' ? 'Đã xác nhận ' : 'Đã xoá ') + ((slip.entry && slip.entry.description) || 'một tờ') + '.', action('Hoàn tác', () => {
     if (!slip.leaving || slip.committing) return;
