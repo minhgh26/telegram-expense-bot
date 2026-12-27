@@ -154,8 +154,13 @@ bấm để điền sẵn vào ô nhập, chưa ghi. Người dùng tự thêm �
 từng ghi, và xoá được khoản bot rút ra; xoá nút không đụng tới khoản trong Excel. Ấn giữ để đổi vị trí; chưa đổi thì "ăn trưa" đứng đầu, còn lại theo số lần.
 
 **Ảnh biên lai**:
-Ảnh chuyển khoản, hoá đơn hay đơn hàng người dùng đưa vào trang web để AI điền sẵn các ô. Đọc ảnh không phải là
-ghi khoản: khoản chỉ có khi người dùng bấm Lưu.
+Ảnh chuyển khoản, hoá đơn hay đơn hàng người dùng đưa vào trang web để AI điền sẵn các ô. Mỗi ảnh thành một tờ chờ
+xác nhận.
+
+**Tờ chờ xác nhận**:
+Một ảnh biên lai cùng các ô AI đã điền, nằm ở tab Ảnh. Chưa phải là khoản: chưa có trong Excel, chưa tính vào tháng.
+Người dùng xác nhận thì tờ thành khoản, còn tờ và ảnh bị xoá.
+_Tránh_: khoản đang chờ (đó là khoản đã ghi nhưng chưa vào Excel)
 
 **Dòng trống**:
 Dòng của bảng chi tiêu có cả ba ô (mô tả, ngày, số tiền) rỗng. Dòng thiếu một phần — ví dụ

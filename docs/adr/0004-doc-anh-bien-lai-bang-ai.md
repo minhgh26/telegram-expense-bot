@@ -1,7 +1,10 @@
-# Đọc ảnh biên lai bằng AI của Cloudflare, ảnh không được lưu ở đâu
+# Đọc ảnh biên lai bằng AI của Cloudflare, ảnh chỉ giữ tới khi xác nhận
 
 Biên lai có tên, số tài khoản của người dùng và của người khác. Để điền sẵn các ô từ ảnh, ảnh phải rời máy
-đúng một lần: từ trang tới Worker, rồi tới Workers AI, nơi bot vốn đã dùng. Không thêm bên thứ ba nào.
+tới Worker, D1 rồi Workers AI, những nơi bot vốn đã dùng. Không thêm bên thứ ba nào.
+
+Bản đầu (26/12/2026) không lưu ảnh: đọc xong là điền vào ô nhập tay. Từ 27/12/2026 người dùng muốn trong ngày chỉ gửi
+ảnh, tối hoặc hôm sau mới xem lại. Muốn xem lại thì phải còn ảnh để đối chiếu, nên ảnh được lưu tạm.
 
 ## Các quyết định
 
@@ -9,11 +12,17 @@ Biên lai có tên, số tài khoản của người dùng và của người kh
   Service worker chặn yêu cầu đó ngay trên máy, giữ ảnh trong bộ nhớ tối đa một phút rồi đưa cho trang. Nhờ vậy
   phiên hết hạn thì đăng nhập xong vẫn còn ảnh, và ảnh không nằm trong Cache hay ổ đĩa.
 - **Trang vẽ lại ảnh trước khi gửi:** cạnh dài tối đa 1600px, mất luôn vị trí chụp và thông tin máy trong file.
-- **Không lưu, không ghi log** ảnh và câu trả lời của AI. D1 chỉ đếm số ảnh trong ngày.
+- **Ảnh nằm trong D1, bảng `web_slip`, tới khi xác nhận hoặc xoá**, lâu nhất 30 ngày; quá hạn thì chỉ mất ảnh, các ô
+  đã đọc còn nguyên. Không dùng R2 để khỏi thêm một nơi giữ dữ liệu và một quyền mới. Chỉ phiên đã đăng nhập của đúng
+  tài khoản đó xem được ảnh, và phản hồi không được lưu vào cache. Không ghi log ảnh hay câu trả lời của AI.
+- **Chưa xác nhận thì chưa có gì trong Excel.** Mã của tờ cũng là mã của khoản, nên bấm hai lần hay bấm trên hai máy vẫn
+  chỉ ra một khoản.
+- **Đọc ảnh sau khi đã nhận**, để người dùng quay lại app ngân hàng ngay. Lượt đọc bị cắt hay lỗi thì cron đọc lại, tối
+  đa ba lần; hết lượt trong ngày thì chờ sang ngày mới (7 giờ sáng giờ Việt Nam).
 - **AI luôn chọn sẵn một nhóm.** Mô tả từng ghi rồi thì lấy nhóm hay dùng nhất của nó; chưa từng thì AI đoán,
   kèm tối đa 50 mô tả đã ghi (không có số tiền) làm mẫu.
 - **AI chỉ điền, không ghi.** Máy chủ kiểm lại từng ô AI trả về. Chữ trong ảnh có lừa được AI thì cũng chỉ
-  ra một ô điền sai để người dùng thấy trước khi bấm Lưu.
+  ra một ô điền sai để người dùng thấy trước khi xác nhận.
 - **Hai AI, cùng của Cloudflare.** Gemma được hỏi trước. Sau 6 giây chưa trả lời, hoặc lỗi, thì hỏi thêm Mistral
   Small và lấy câu trả lời dùng được đến trước. Lần thử đầu trên điện thoại thật, yêu cầu mất 32 giây rồi báo lỗi,
   khớp với việc Gemma không trả lời ảnh trong 30 giây; chưa rõ vì sao. Cả hai hỏng thì trang nêu lý do ngắn của
@@ -24,6 +33,10 @@ Biên lai có tên, số tài khoản của người dùng và của người kh
 
 ## Rủi ro còn lại
 
-- AI đọc sai mà người dùng không xem lại thì khoản sai vào file.
-- Trang lạ có thể đẩy một ảnh vào trang của người dùng (giống như bấm Chia sẻ). Hậu quả: các ô bị điền sẵn và
-  tốn một lượt đọc, không có khoản nào được ghi.
+- Ai vào được tài khoản Cloudflare, hoặc chiếm được một phiên đang đăng nhập, xem được các ảnh đang chờ, gồm tên và số
+  tài khoản. Xác nhận đều tay thì số ảnh đó ít.
+- D1 có bản khôi phục theo thời điểm (Time Travel, 7 ngày ở gói miễn phí, 30 ngày ở gói trả tiền), nên ảnh đã xoá vẫn
+  khôi phục được trong chừng đó ngày bởi chủ tài khoản Cloudflare.
+- AI đọc sai mà người dùng xác nhận không nhìn kỹ thì khoản sai vào file.
+- Trang lạ có thể đẩy một ảnh vào trang của người dùng (giống như bấm Chia sẻ). Hậu quả: thừa
+  một tờ chờ và tốn một lượt đọc, không có khoản nào được ghi.

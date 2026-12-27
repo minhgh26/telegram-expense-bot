@@ -9,6 +9,7 @@ import { countQueued, ensureQueueTables } from './queue';
 import { handleUpdate, type TelegramUpdate } from './router';
 import { registerMenu } from './telegram/menu';
 import { handleWeb, isWebPath } from './web/server';
+import { readDueSlips } from './web/slips';
 
 export default {
   async fetch(req: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
@@ -55,13 +56,13 @@ export default {
   },
 
   async scheduled(ctrl: ScheduledController, env: Env): Promise<void> {
-    // Lịch mỗi phút: ghi khoản mới; không có khoản nào thì xem Excel có bị sửa tay không. Không làm
-    // cả hai trong một lượt vì giới hạn 50 lệnh gọi. Mọi việc khác giữ nhịp 5 phút.
+    // Lịch mỗi phút: ghi khoản mới; không có thì đọc nốt ảnh biên lai; không có nữa thì xem Excel có bị
+    // sửa tay không. Mỗi lượt chỉ làm một việc vì giới hạn 50 lệnh gọi. Mọi việc khác giữ nhịp 5 phút.
     if (ctrl.cron === '* * * * *') {
       try {
         await ensureQueueTables(env.DB);
         if (await countQueued(env.DB, true)) await drainQueue(env, EVERY_MINUTE);
-        else {
+        else if (!await readDueSlips(env).catch((err) => { console.error('readDueSlips', err); return false; })) {
           await syncBooks(env);
           await reportExcelChanges(env);
         }

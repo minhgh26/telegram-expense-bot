@@ -11,12 +11,15 @@ import { loginAlert, logoutAllButton } from '../telegram/web';
 import { CLIENT_JS, SW_JS } from './client';
 import { addQuick, frequentEntries, hideQuick, readEntry, saveOrder } from './entry';
 import { ICON_192, ICON_512 } from './icons';
-import { MAX_PHOTO_BODY, readPhoto } from './photo';
+import { MAX_PHOTO_BODY } from './photo';
 import { NoWorkbookError, dueOverview, monthOverview } from './overview';
 import { HTML, MANIFEST, SHARE_PATH, STYLE_CSS } from './page';
 import {
   EXPIRED_COOKIE, closeSession, openSession, redeemCode, sessionChat,
 } from './session';
+import {
+  type SlipFailure, addSlip, confirmSlip, dropSlip, editSlip, listSlips, readSlip, retrySlip, slipImage,
+} from './slips';
 
 const MAX_BODY = 4096;
 
@@ -108,6 +111,13 @@ async function moveSoon(env: Env, ctx: ExecutionContext | undefined, tell: () =>
   const rest = tell().then(() => drainQueue(env, SOON)).catch((err) => console.error('drainQueue', err));
   if (ctx) ctx.waitUntil(rest); else await rest;
 }
+
+/** Đọc ảnh sau khi đã trả lời, để người dùng quay lại app ngân hàng ngay. Bị cắt thì cron đọc nốt. */
+async function readSoon(env: Env, ctx: ExecutionContext | undefined, id: string): Promise<void> {
+  const rest = readSlip(env, id).catch((err) => console.error('readSlip', err));
+  if (ctx) ctx.waitUntil(rest); else await rest;
+}
+const slipFail = (r: SlipFailure): Response => ('error' in r ? fail(r.error, r.status) : json({ choices: r.choices }, r.status));
 
 async function saveEntry(
   env: Env, req: Request, chatId: number, ctx: ExecutionContext | undefined,
@@ -227,9 +237,33 @@ export async function handleWeb(req: Request, env: Env, ctx?: ExecutionContext):
       case 'POST flush':
         await drainQueue(env, WHILE_CONNECTED);
         return json({ left: await countQueued(env.DB, true) });
-      case 'POST photo': {
-        const r = await readPhoto(env, (await readBody(req, MAX_PHOTO_BODY))?.image);
-        return 'error' in r ? fail(r.error, r.status) : json(r);
+      case 'GET slips': return json(await listSlips(env.DB, chatId, url.searchParams.has('brief')));
+      case 'GET slip-image': {
+        const image = await slipImage(env.DB, chatId, url.searchParams.get('id'));
+        return image ? json({ image }) : fail('Không còn ảnh này.', 404);
+      }
+      case 'POST slip': {
+        const r = await addSlip(env.DB, chatId, await readBody(req, MAX_PHOTO_BODY));
+        if (!('id' in r)) return slipFail(r);
+        await readSoon(env, ctx, r.id);
+        return json({ status: 'saved' });
+      }
+      case 'POST slip-read': {
+        const id = (await readBody(req))?.id;
+        if (await retrySlip(env, chatId, id)) await readSoon(env, ctx, id as string);
+        return json({ ok: true });
+      }
+      case 'POST slip-edit': {
+        const r = await editSlip(env, chatId, await readBody(req));
+        return 'entry' in r ? json(r.entry) : slipFail(r);
+      }
+      case 'POST slip-drop':
+        return await dropSlip(env.DB, chatId, (await readBody(req))?.id) ? json({ ok: true }) : fail('Yêu cầu không hợp lệ.', 400);
+      case 'POST slip-save': {
+        const r = await confirmSlip(env, chatId, await readBody(req));
+        if (!('tell' in r)) return slipFail(r);
+        if (r.tell) await moveSoon(env, ctx, r.tell);
+        return json({ status: r.tell ? 'saved' : 'duplicate' });
       }
       default: return fail('Không có chức năng này.', 404);
     }

@@ -71,7 +71,16 @@ function clearNumbers() {
 function showLogin() {
   clearNumbers();
   if ($('photo-big').matches(':popover-open')) $('photo-big').hidePopover();
-  for (const id of ['add', 'month', 'tabs']) $(id).hidden = true;
+  for (const s of slips) clearTimeout(s.leaveTimer);
+  // Chỉ giữ ảnh chưa gửi được: đăng nhập lại là gửi tiếp.
+  slips = slips.filter((s) => s.local);
+  slipsLoaded = false;
+  for (const id of ['slips', 'slip-cats', 'slip-sources', 'slip-choices']) { $(id).replaceChildren(); $(id).dataset.key = ''; }
+  $('slip-pic').replaceChildren();
+  $('slip-amount').value = $('slip-description').value = '';
+  $('photo-big').firstElementChild.width = 1;
+  if (cal.matches(':popover-open')) cal.hidePopover();
+  for (const id of ['add', 'month', 'inbox', 'tabs']) $(id).hidden = true;
   $('login').hidden = false;
   renderTray();
   const m = /^#ma-([0-9A-Z-]+)$/.exec(location.hash);
@@ -86,7 +95,7 @@ $('login-form').addEventListener('submit', async (e) => {
   try {
     await api('login', { code: $('code').value });
     $('code').value = '';
-    history.replaceState(null, '', '/web#ghi');
+    history.replaceState(null, '', slips.length ? '/web#anh' : '/web#ghi');
     await start();
   } catch (err) {
     $('login-error').textContent = err.message;
@@ -95,9 +104,10 @@ $('login-form').addEventListener('submit', async (e) => {
 });
 
 $('logout').addEventListener('click', async () => {
-  const left = having('wait', 'send', 'ask', 'fail').length;
-  if (left && !confirm('Còn ' + left + ' khoản chưa ghi xong. Đăng xuất sẽ bỏ các khoản đó. Vẫn đăng xuất?')) return;
-  try { await api('logout', {}); jobs = []; dropPhoto(); $('amount').value = $('description').value = ''; showLogin(); } catch (err) { toast(err.message); }
+  const left = having('wait', 'send', 'ask', 'fail').length + slips.filter((s) => s.local).length;
+  if (left && !confirm('Còn ' + left + ' khoản hoặc ảnh chưa gửi xong. Đăng xuất sẽ bỏ các khoản đó. Vẫn đăng xuất?')) return;
+  await Promise.all(slips.filter((s) => s.leaving).map(commit));
+  try { await api('logout', {}); jobs = []; slips = []; $('amount').value = $('description').value = ''; showLogin(); } catch (err) { toast(err.message); }
 });
 
 // ── Ghi khoản ──────────────────────────────────────────────
@@ -169,6 +179,8 @@ $('entry-form').addEventListener('change', () => { syncSources(); showDay(); });
 const cal = $('cal');
 const calFace = document.querySelector('#day-other+span');
 let calMonth = '';
+/** Lịch đang chọn ngày cho ai: ngày đang có, nút để đứng cạnh, và việc làm khi chọn xong. */
+let calFor = null;
 const utc = (iso) => new Date(iso + 'T00:00:00Z');
 const isoOf = (date) => date.toISOString().slice(0, 10);
 const addDays = (iso, n) => { const t = utc(iso); t.setUTCDate(t.getUTCDate() + n); return isoOf(t); };
@@ -181,7 +193,7 @@ function drawCal(month, day = month + '-01') {
   const [y, m] = month.split('-').map(Number);
   $('cal-title').textContent = 'Tháng ' + m + ', ' + y;
   const today = vnDate(0);
-  const chosen = typed().date;
+  const chosen = calFor.date;
   const first = month + '-01';
   const start = addDays(first, -((utc(first).getUTCDay() + 6) % 7));
   $('cal-days').replaceChildren(...Array.from({ length: 42 }, (_, i) => {
@@ -202,15 +214,16 @@ const focusDay = (iso) => cal.querySelector('[data-date="' + iso + '"]').focus()
 function placeCal() {
   cal.style.left = cal.style.top = '';
   if (!wide.matches) return;
-  const at = calFace.getBoundingClientRect();
+  const at = calFor.at.getBoundingClientRect();
   const below = at.bottom + 8;
   const fits = below + cal.offsetHeight <= innerHeight - 8;
   cal.style.left = Math.max(8, at.right - cal.offsetWidth) + 'px';
   cal.style.top = (fits ? below : Math.max(8, at.top - cal.offsetHeight - 8)) + 'px';
 }
 
-function openCal(byKey) {
-  const chosen = typed().date;
+function openCal(byKey, ask = { date: typed().date, at: calFace, done: chooseDay }) {
+  calFor = ask;
+  const chosen = ask.date;
   // Cất bàn phím điện thoại đi, không thì lịch bị che.
   document.activeElement.blur();
   calMonth = '';
@@ -225,7 +238,6 @@ function chooseDay(iso) {
   $('date').value = iso;
   // Trúng hôm nay hay hôm qua thì vẫn ở mục này và hiện đúng ngày vừa chọn.
   pick('day', 'other');
-  cal.hidePopover();
   animatePicks();
   showDay();
 }
@@ -243,7 +255,7 @@ $('day-other').addEventListener('keydown', (e) => {
 });
 $('cal-prev').addEventListener('click', () => drawCal(addMonths(calMonth, -1)));
 $('cal-next').addEventListener('click', () => drawCal(addMonths(calMonth, 1)));
-$('cal-days').addEventListener('click', (e) => { if (e.target.dataset.date) chooseDay(e.target.dataset.date); });
+$('cal-days').addEventListener('click', (e) => { if (!e.target.dataset.date) return; cal.hidePopover(); calFor.done(e.target.dataset.date); });
 $('cal-days').addEventListener('keydown', (e) => {
   const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key];
   if (!step || !e.target.dataset.date) return;
@@ -302,7 +314,7 @@ async function pump() {
   if (offline) retryTimer = setTimeout(pump, 15000);
   renderTray();
   if (wrote && $('login').hidden) {
-    if (wide.matches) loadMonth();
+    if (!$('month').hidden) loadMonth();
     flush();
   }
 }
@@ -327,7 +339,7 @@ async function flush() {
   if ($('login').hidden) { loadFrequent(); if (!$('month').hidden) loadEntries(); }
 }
 addEventListener('online', pump);
-addEventListener('beforeunload', (e) => { if (having('wait', 'send', 'ask', 'fail').length) e.preventDefault(); });
+addEventListener('beforeunload', (e) => { if (having('wait', 'send', 'ask', 'fail').length || slips.some((s) => s.local)) e.preventDefault(); });
 
 const remove = (job) => { jobs = jobs.filter((j) => j !== job); renderTray(); };
 
@@ -487,7 +499,6 @@ $('entry-form').addEventListener('submit', (e) => {
   const day = picked('day').value;
   const typing = document.activeElement.classList.contains('line');
   enqueue(typed());
-  dropPhoto();
   $('amount').value = '';
   $('description').value = '';
   // "Ngày khác" thì giữ cả ngày đã chọn, để ghi bù nhiều khoản của một ngày cũ.
@@ -513,108 +524,418 @@ function fill(f) {
 }
 
 // ── Ảnh biên lai ───────────────────────────────────────────
-// Ảnh tới bằng nút Chia sẻ của app khác (qua sw.js), dán, hoặc kéo vào trang. AI đọc rồi điền vào ô, không
-// bao giờ tự lưu. Ảnh chỉ nằm trong bộ nhớ của trang, mất khi lưu, khi bỏ, hoặc khi đóng trang.
+// Ảnh tới bằng nút Chia sẻ của app khác (qua sw.js), dán, kéo vào trang, hoặc nút Thêm ảnh. Máy chủ giữ ảnh và cho
+// AI đọc; tờ nằm chờ ở đây tới khi người dùng xác nhận. Không ảnh nào được lưu trên máy này.
+// Tờ có "local" = chưa gửi được tới máy chủ. "leaving" = vừa xác nhận hay xoá, còn vài giây để hoàn tác.
 const PHOTO_SIDE = 1600;
-let photo = null;
+const THUMB = [102, 132];
+const UNDO_MS = 5000;
+let slips = [];
+let at = null;
+let moreCats = false;
+let sending = false;
+let sendTimer;
+let pollTimer;
+let polls = 0;
+let slipsLoaded = false;
+const goneSlips = new Set();
+const waitingSlips = () => slips.filter((s) => !s.leaving);
+const slipNow = () => slips.find((s) => s.id === at && !s.leaving);
 
-function photoNote(text, state) {
-  $('photo').className = state;
-  $('photo-note').textContent = text;
-  $('photo-again').hidden = state !== 'retry';
-}
-
-/** Vẽ lại ảnh cho nhỏ đi. Việc này cũng bỏ luôn vị trí chụp và thông tin máy nằm trong file. */
-function drawPhoto(bitmap) {
-  const { width: w, height: h } = bitmap;
-  const big = $('photo-big').firstElementChild;
-  const scale = Math.min(1, PHOTO_SIDE / Math.max(w, h));
-  big.width = Math.max(1, Math.round(w * scale));
-  big.height = Math.max(1, Math.round(h * scale));
-  const paint = big.getContext('2d');
+function canvasOf(w, h, draw) {
+  const c = el('canvas');
+  c.width = Math.max(1, Math.round(w));
+  c.height = Math.max(1, Math.round(h));
+  const paint = c.getContext('2d');
   paint.fillStyle = '#fff';
-  paint.fillRect(0, 0, big.width, big.height);
-  paint.drawImage(bitmap, 0, 0, big.width, big.height);
-  const thumb = $('photo-thumb').firstElementChild;
-  const side = Math.min(w, h);
-  thumb.getContext('2d').drawImage(bitmap, (w - side) / 2, (h - side) / 2, side, side, 0, 0, thumb.width, thumb.height);
-  return big.toDataURL('image/jpeg', 0.85);
+  paint.fillRect(0, 0, c.width, c.height);
+  draw(paint, c);
+  return c;
 }
-
-async function takePhoto(file) {
-  // Ô còn chữ của khoản khác mà điền chồng lên thì thành số tiền của ảnh này, mô tả của khoản kia.
-  if ($('amount').value || $('description').value) { toast('Lưu hoặc xoá khoản đang nhập trước đã.'); return; }
-  let bitmap;
-  try { bitmap = await createImageBitmap(file); } catch { toast('Không mở được ảnh này.'); return; }
-  dropPhoto();
-  photo = { image: drawPhoto(bitmap), sent: false };
+/** Vẽ lại ảnh cho nhỏ đi. Việc này cũng bỏ luôn vị trí chụp và thông tin máy nằm trong file. */
+function shrink(bitmap) {
+  const { width: w, height: h } = bitmap;
+  const scale = Math.min(1, PHOTO_SIDE / Math.max(w, h));
+  const big = canvasOf(w * scale, h * scale, (p, c) => p.drawImage(bitmap, 0, 0, c.width, c.height));
+  const small = canvasOf(...THUMB, (p, c) => {
+    const k = Math.max(c.width / w, c.height / h);
+    p.drawImage(bitmap, (c.width - w * k) / 2, 0, w * k, h * k);
+  });
+  return { big, small };
+}
+/** CSP chặn ảnh dạng data: và blob:, nên giải mã rồi vẽ ra canvas. */
+async function paintJpeg(dataUrl) {
+  const bytes = Uint8Array.from(atob(dataUrl.split(',')[1]), (c) => c.charCodeAt(0));
+  const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }));
+  const c = canvasOf(bitmap.width, bitmap.height, (p) => p.drawImage(bitmap, 0, 0));
   bitmap.close();
-  $('photo').hidden = false;
-  photoNote('Chờ đăng nhập để đọc ảnh', '');
-  readPhoto();
+  return c;
 }
 
-async function readPhoto() {
-  if (!photo || photo.sent || !$('login').hidden) return;
-  const mine = photo;
-  mine.sent = true;
-  photoNote('Đang đọc ảnh…', 'busy');
-  const before = typed();
+async function takePhotos(files) {
+  location.hash = '#anh';
+  readLines();
+  for (const file of files) {
+    let bitmap;
+    try { bitmap = await createImageBitmap(file); } catch { toast('Không mở được ảnh này.'); continue; }
+    const { big, small } = shrink(bitmap);
+    bitmap.close();
+    slips.unshift({ id: crypto.randomUUID(), local: true, state: 'reading', big, small, image: true,
+      body: { image: big.toDataURL('image/jpeg', 0.85), thumb: small.toDataURL('image/jpeg', 0.7) } });
+    at = slips[0].id;
+  }
+  drawSlips();
+  sendSlips();
+}
+
+async function sendSlips() {
+  if (sending || !$('login').hidden) return;
+  sending = true;
+  clearTimeout(sendTimer);
+  let slip;
+  let sent = 0;
+  while ($('login').hidden && (slip = slips.findLast((s) => s.local && !s.leaving))) {
+    try {
+      // Trình duyệt chỉ cho keepalive tới 64 KB, ảnh lớn hơn thế.
+      await api('slip', { id: slip.id, ...slip.body }, { keepalive: false });
+      Object.assign(slip, { local: false, body: null, note: '' });
+      sent++;
+      // Người dùng bỏ tờ này đúng lúc ảnh đang trên đường đi.
+      if (goneSlips.has(slip.id)) api('slip-drop', { id: slip.id }).catch(console.error);
+    } catch (err) {
+      if (!$('login').hidden) break;
+      if (err.status === 400 || err.status === 422) { slips = slips.filter((s) => s !== slip); toast(err.message); continue; }
+      for (const s of slips) if (s.local) s.note = (err.offline ? 'Mất mạng' : 'Máy chủ đang bận') + ', trang sẽ tự gửi lại. Đừng đóng trang.';
+      sendTimer = setTimeout(sendSlips, 15000);
+      break;
+    }
+  }
+  sending = false;
+  drawSlips();
+  if (sent && !slips.some((s) => s.local)) toast('Đã nhận ' + (sent > 1 ? sent + ' ảnh' : 'ảnh') + '. Bạn quay lại app ngân hàng được rồi.');
+  polls = 0;
+  pollSlips();
+}
+addEventListener('online', sendSlips);
+
+/** Còn tờ đang đọc thì hỏi lại, thưa dần: AI thường xong trong vài giây, hỏng thì máy chủ tự đọc lại sau. */
+function pollSlips() {
+  clearTimeout(pollTimer);
+  if (document.hidden || !$('login').hidden || !slips.some((s) => !s.local && s.state === 'reading')) return;
+  pollTimer = setTimeout(() => loadSlips(true), polls++ < 15 ? 2000 : 20000);
+}
+
+async function loadSlips(brief) {
+  let list;
+  try { list = await api(brief ? 'slips?brief' : 'slips'); } catch (err) {
+    if (!err.offline) console.error(err);
+    pollSlips();
+    return;
+  }
+  if (!$('login').hidden) return;
+  slipsLoaded = true;
+  const known = new Map(slips.map((s) => [s.id, s]));
+  // Tờ gửi từ máy khác: danh sách gọn không kèm ảnh nhỏ của nó.
+  if (brief && list.some((r) => !known.has(r.id) && !goneSlips.has(r.id))) { loadSlips(); return; }
+  const fresh = list.filter((r) => !goneSlips.has(r.id)).map(({ thumb, ...r }) => {
+    const s = known.get(r.id) || { id: r.id };
+    // Đang sửa dở thì giữ của người dùng, máy chủ sẽ nhận sau.
+    if (!s.unsent && !s.saving) Object.assign(s, r, { saved: r.entry }); else s.state = 'ready';
+    if (thumb && !s.small) paintJpeg(thumb).then((c) => { s.small = c; drawSlips(); }, console.error);
+    return s;
+  });
+  const ids = new Set(fresh.map((s) => s.id));
+  slips = [...slips.filter((s) => !ids.has(s.id) && s.local), ...fresh];
+  drawSlips();
+  pollSlips();
+}
+
+/** Tải ảnh lớn của tờ đang xem và tờ kế; các tờ khác thì bỏ bớt cho nhẹ máy. */
+async function loadBig(slip) {
+  if (!slip || slip.big || slip.loading || slip.local || !slip.image) return;
+  slip.loading = true;
   try {
-    // Trình duyệt chỉ cho keepalive tới 64 KB, ảnh lớn hơn thế.
-    const r = await api('photo', { image: mine.image }, { keepalive: false });
-    if (photo === mine) fillFromPhoto(r, before);
+    const { image } = await api('slip-image?id=' + slip.id);
+    slip.big = await paintJpeg(image);
+  } catch (err) { console.error(err); }
+  slip.loading = false;
+  if (slip === slipNow()) drawSlips();
+}
+
+const nextSlip = (slip) => { const l = waitingSlips(); return l[(l.indexOf(slip) + 1) % l.length]; };
+
+function slipText(s) {
+  if (s.local) return s.note || 'Đang gửi ảnh…';
+  if (s.state === 'reading') return 'Đang đọc ảnh…';
+  if (s.state === 'stuck') return s.error;
+  return [!s.entry.amount && 'Chưa đọc được số tiền', !s.entry.description && 'Chưa có mô tả',
+    s.entry.unsure.includes('category') && 'Chưa chắc nhóm', s.entry.unsure.includes('date') && 'Chưa rõ ngày'].filter(Boolean).join(', ');
+}
+/** Chỉ dựng lại nút khi nội dung đổi: đang bấm mà nút bị thay thì cú bấm mất. */
+function fillOnce(id, key, make) {
+  if ($(id).dataset.key === key) return;
+  $(id).dataset.key = key;
+  $(id).replaceChildren(...make());
+}
+const setLine = (id, value) => { const i = $(id); if (document.activeElement !== i) i.value = i.dataset.was = value; };
+
+function drawSlips() {
+  if (!$('login').hidden) return;
+  const list = waitingSlips();
+  let slip = slipNow();
+  if (!slip && list.length) { slip = list[0]; at = slip.id; moreCats = false; }
+  $('slips-count').textContent = list.length || '';
+  $('slips-title').textContent = list.length ? 'Còn ' + list.length + ' tờ' : 'Ảnh biên lai';
+  $('slips-none').hidden = !!list.length || !slipsLoaded;
+  $('slip').hidden = $('slip-act').hidden = $('slips').hidden = !list.length;
+  for (const s of list) {
+    s.button ||= action('', () => showSlip(s));
+    if (s.small && s.button.firstChild !== s.small) s.button.replaceChildren(s.small);
+    s.button.className = (s === slip ? 'on' : '') + (!s.local && s.state !== 'reading' && slipText(s) ? ' flag' : '');
+    s.button.setAttribute('aria-label', (s.entry && s.entry.description) || 'Tờ chưa rõ mô tả');
+    s.button.setAttribute('aria-pressed', s === slip);
+  }
+  fillOnce('slips', list.map((s) => s.id).join(), () => list.map((s) => s.button));
+  if (!slip) return;
+
+  const big = slip.big || slip.small;
+  if ($('slip-pic').firstChild !== big) $('slip-pic').replaceChildren(...(big ? [big] : []));
+  $('slip-pic').hidden = !slip.image;
+  for (const s of slips) if (s.big && !s.local && s !== slip && s !== nextSlip(slip)) s.big = null;
+  loadBig(slip).then(() => { if (slip === slipNow()) loadBig(nextSlip(slip)); });
+
+  const busy = slip.local || slip.state === 'reading';
+  $('slip-note').textContent = slip.choices ? 'Số tiền là' : slipText(slip);
+  $('slip-note').className = busy ? 'busy' : 'warn';
+  $('slip-again').hidden = busy || slip.state !== 'stuck' || !slip.image;
+  fillOnce('slip-choices', slip.id + (slip.choices || ''), () => (slip.choices || []).map((n) => action(money(n), () => { slip.choices = null; editSlip(slip, { amount: n }); })));
+  $('slip-fields').hidden = busy;
+  $('slip-ok').disabled = busy;
+  if (busy) return;
+  const e = slip.entry;
+  if (!slip.choices) setLine('slip-amount', e.amount ? VND.format(e.amount) : '');
+  setLine('slip-description', e.description || '');
+  // Ba nhóm gần đúng nhất ở ngoài, đủ chín nhóm khi bấm "Nhóm khác". Đổi nhóm thì các nút không nhảy chỗ.
+  slip.near = slip.near && slip.near.includes(e.category) ? slip.near
+    : [e.category, ...['food', 'eat_out', 'force'].filter((c) => c !== e.category)].slice(0, 3);
+  const all = [...document.querySelectorAll('input[name=category]')].map((i) => i.value);
+  $('slip-cats').className = moreCats ? '' : 'few';
+  fillOnce('slip-cats', [slip.id, e.category, moreCats].join(), () => [...(moreCats ? all : slip.near).map((c) => {
+    const face = $('category-' + c).nextElementSibling;
+    const b = action('', () => { moreCats = false; editSlip(slip, { category: c }); });
+    b.className = 'cat ' + c;
+    b.append(face.querySelector('svg').cloneNode(true), nameOf('category-' + c));
+    b.setAttribute('aria-pressed', c === e.category);
+    return b;
+  }), ...(moreCats ? [] : [action('Nhóm khác', () => { moreCats = true; drawSlips(); })])]);
+  $('slip-sources').hidden = !('deferred' in $('category-' + e.category).dataset);
+  fillOnce('slip-sources', slip.id + e.source, () => [...document.querySelectorAll('input[name=source]')].map(({ id, value }) => {
+    const b = action('', () => editSlip(slip, { source: value || null }));
+    if (value) b.append(el('i', 'dot ' + value));
+    b.append(nameOf(id));
+    b.setAttribute('aria-pressed', value === (e.source || ''));
+    return b;
+  }));
+  const [, m, d] = e.date.split('-').map(Number);
+  $('slip-day').lastChild.textContent = (e.date === vnDate(0) ? 'Hôm nay, ' : e.date === vnDate(1) ? 'Hôm qua, ' : 'Ngày ') + d + '/' + m;
+}
+
+function showSlip(slip) {
+  if (!slip) return;
+  readLines();
+  at = slip.id;
+  moreCats = false;
+  drawSlips();
+  const on = $('slips').querySelector('.on');
+  if (on) on.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+}
+
+/** Lưu chỗ vừa sửa lên máy chủ, để để lại mai xem tiếp vẫn còn. Chưa ghi khoản. */
+function editSlip(slip, patch) {
+  slip.unsent = { ...slip.unsent, ...patch };
+  slip.bad = false;
+  const { amount: _amount, ...rest } = patch;
+  Object.assign(slip.entry, rest);
+  if ('category' in patch && !('deferred' in $('category-' + patch.category).dataset)) slip.entry.source = null;
+  slip.entry.unsure = slip.entry.unsure.filter((k) => !(k in patch));
+  slip.saving ||= pushEdits(slip).finally(() => { slip.saving = null; drawSlips(); });
+  drawSlips();
+}
+async function pushEdits(slip) {
+  while (slip.unsent) {
+    const patch = slip.unsent;
+    slip.unsent = null;
+    try {
+      const r = await api('slip-edit', { id: slip.id, ...patch });
+      if (r.choices) {
+        slip.choices = r.choices;
+        // Số tiền còn phải hỏi, các ô khác gửi cùng lượt thì gửi lại riêng.
+        const { amount: _amount, ...rest } = patch;
+        if (Object.keys(rest).length) slip.unsent = { ...rest, ...slip.unsent };
+      } else {
+        if ('amount' in patch) slip.choices = null;
+        slip.state = 'ready';
+        slip.saved = r;
+        if (!slip.unsent) slip.entry = r;
+      }
+    } catch (err) {
+      if (err.status === 422) {
+        // Máy chủ không nhận chỗ vừa sửa: về bản đang lưu.
+        toast(err.message);
+        slip.bad = true;
+        slip.entry = { ...slip.saved };
+        continue;
+      }
+      if (err.status !== 404) slip.unsent = { ...patch, ...slip.unsent };
+      if ($('login').hidden) toast(err.offline ? 'Mất mạng, chỗ vừa sửa chưa được lưu.' : err.message);
+      return;
+    }
+  }
+}
+/** Chữ đang gõ dở trong hai ô. */
+function readLines() {
+  const slip = slipNow();
+  if (!slip || $('slip-fields').hidden) return;
+  const patch = {};
+  for (const [id, key] of [['slip-amount', 'amount'], ['slip-description', 'description']]) {
+    const now = $(id).value.trim();
+    if (now && now !== $(id).dataset.was) patch[key] = now;
+    $(id).dataset.was = now;
+  }
+  if (Object.keys(patch).length) editSlip(slip, patch);
+}
+for (const id of ['slip-amount', 'slip-description']) {
+  $(id).addEventListener('change', readLines);
+  // Rời ô mà để trống thì hiện lại chữ cũ.
+  $(id).addEventListener('blur', () => setTimeout(drawSlips));
+  $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') $(id).blur(); });
+}
+
+/** Cho tờ rời màn hình ngay, nhưng vài giây sau mới báo máy chủ, để lỡ tay thì còn hoàn tác được. */
+function leave(slip, path) {
+  const next = nextSlip(slip);
+  slip.leaving = path;
+  at = next && next !== slip ? next.id : null;
+  moreCats = false;
+  motion($('slip'), [{ opacity: 0, translate: (path === 'slip-save' ? -24 : 0) + 'px ' + (path === 'slip-save' ? 0 : 14) + 'px' }, {}], 220, { easing: 'ease-out' });
+  slip.leaveTimer = setTimeout(() => commit(slip), UNDO_MS);
+  drawSlips();
+  scrollTo(0, 0);
+  toast((path === 'slip-save' ? 'Đã xác nhận ' : 'Đã xoá ') + ((slip.entry && slip.entry.description) || 'một tờ') + '.', action('Hoàn tác', () => {
+    if (!slip.leaving || slip.committing) return;
+    clearTimeout(slip.leaveTimer);
+    slip.leaving = null;
+    at = slip.id;
+    $('toast').hidden = true;
+    drawSlips();
+  }));
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $('toast').hidden = true; }, UNDO_MS - 200);
+}
+async function commit(slip) {
+  const path = slip.leaving;
+  if (!path || slip.committing) return;
+  clearTimeout(slip.leaveTimer);
+  slip.committing = true;
+  try {
+    if (!slip.local) await api(path, { id: slip.id });
+    goneSlips.add(slip.id);
+    slips = slips.filter((s) => s !== slip);
+    if (path === 'slip-save') { flush(); if (wide.matches && !$('month').hidden) loadMonth(); }
   } catch (err) {
-    if (photo !== mine) return;
-    mine.sent = false;
-    // Hết phiên: đăng nhập lại xong thì start() đọc tiếp.
-    if (!$('login').hidden) photoNote('Chờ đăng nhập để đọc ảnh', '');
-    else photoNote(err.offline ? 'Mất mạng, chưa đọc được ảnh.' : err.message, err.offline || err.status === 503 ? 'retry' : '');
+    if (err.status === 404) { goneSlips.add(slip.id); slips = slips.filter((s) => s !== slip); return; }
+    slip.committing = false;
+    slip.leaving = null;
+    if ($('login').hidden) toast(((slip.entry && slip.entry.description) || 'Tờ này') + ' vẫn còn chờ. ' + err.message);
   }
+  drawSlips();
 }
-
-/** Chỉ điền ô người dùng chưa đụng tới trong lúc chờ. Ô nào AI không chắc thì nêu tên ra. */
-function fillFromPhoto(r, before) {
-  const now = typed();
-  const same = (name) => now[name] === before[name];
-  const unsure = [];
-  const fillLine = (id, value, name) => {
-    if ($(id).value) return;
-    if (!value) { unsure.push(name); return; }
-    $(id).value = photo[id] = value;
-    motion($(id), [{}, { scale: 1.04, offset: .4 }, {}], 300);
-  };
-  fillLine('amount', r.amount && asTyped(r.amount), 'số tiền');
-  fillLine('description', r.description, 'mô tả');
-  if (same('category')) {
-    if (r.category) { pick('category', r.category); syncSources(); } else unsure.push('nhóm');
-    if (r.category && r.source && same('source')) pick('source', r.source);
-  }
-  if (same('date')) { if (r.date) pickDate(r.date); else unsure.push('ngày'); }
-  animatePicks();
-  photoNote(unsure.length ? 'Chưa rõ ' + unsure.join(', ') + '. Bạn xem lại giúp.' : 'Đã điền, nhóm do AI chọn. Xem lại rồi bấm Lưu.', '');
-}
-
-function dropPhoto() {
-  photo = null;
-  $('photo').hidden = true;
-  if ($('photo-big').matches(':popover-open')) $('photo-big').hidePopover();
-  for (const c of document.querySelectorAll('#photo canvas,#photo-big canvas')) c.getContext('2d').clearRect(0, 0, c.width, c.height);
-}
-
-$('photo-drop').addEventListener('click', () => {
-  // Bỏ ảnh thì bỏ luôn chữ lấy từ ảnh, trừ chữ người dùng đã sửa.
-  for (const id of ['amount', 'description']) if (photo && $(id).value === photo[id]) $(id).value = '';
-  dropPhoto();
+const commitAll = () => { for (const s of slips) if (s.leaving) commit(s); };
+addEventListener('pagehide', commitAll);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) commitAll();
+  else if ($('login').hidden && !$('tabs').hidden) { polls = 0; loadSlips(true); }
 });
-$('photo-again').addEventListener('click', readPhoto);
-$('photo-thumb').addEventListener('click', () => $('photo-big').showPopover());
+
+let confirming = false;
+async function confirmSlip() {
+  const slip = slipNow();
+  if (!slip || confirming || $('slip-ok').disabled) return;
+  readLines();
+  confirming = true;
+  if (slip.unsent && !slip.saving) editSlip(slip, {});
+  await slip.saving;
+  confirming = false;
+  const bad = slip.bad;
+  slip.bad = false;
+  if (slip !== slipNow() || slip.unsent || slip.choices || bad) return;
+  if (!slip.entry.amount || !slip.entry.description) {
+    const missing = slip.entry.amount ? 'slip-description' : 'slip-amount';
+    toast(slip.entry.amount ? 'Tờ này chưa có mô tả.' : 'Tờ này chưa có số tiền.');
+    $(missing).focus();
+    return;
+  }
+  leave(slip, 'slip-save');
+}
+$('slip-ok').addEventListener('click', confirmSlip);
+$('slip-later').addEventListener('click', () => showSlip(nextSlip(slipNow())));
+$('slip-drop').addEventListener('click', () => { if (slipNow()) leave(slipNow(), 'slip-drop'); });
+$('slip-again').addEventListener('click', async () => {
+  const slip = slipNow();
+  Object.assign(slip, { state: 'reading', error: null });
+  drawSlips();
+  try { await api('slip-read', { id: slip.id }); } catch (err) { if ($('login').hidden) toast(err.message); }
+  polls = 0;
+  loadSlips(true);
+});
+$('slip-day').addEventListener('click', (e) => {
+  const slip = slipNow();
+  openCal(!e.detail, { date: slip.entry.date, at: $('slip-day'), done: (date) => editSlip(slip, { date }) });
+});
+$('slip-pic').addEventListener('click', () => {
+  const slip = slipNow();
+  const from = slip && (slip.big || slip.small);
+  if (!from || swiped) return;
+  const c = $('photo-big').firstElementChild;
+  c.width = from.width;
+  c.height = from.height;
+  c.getContext('2d').drawImage(from, 0, 0);
+  $('photo-big').showPopover();
+});
 $('photo-big').addEventListener('click', () => $('photo-big').hidePopover());
 
-const imageIn = (data) => [...data.files].find((f) => f.type.startsWith('image/'));
+// Vuốt tờ sang phải là xác nhận, sang trái là để sau.
+let swipeFrom = null;
+let swiped = false;
+$('slip').addEventListener('pointerdown', (e) => {
+  swiped = false;
+  swipeFrom = e.pointerType !== 'mouse' && !e.target.closest('input,#slip-fields button,#slip-choices,#slip-again') ? { x: e.clientX, id: e.pointerId } : null;
+});
+$('slip').addEventListener('pointermove', (e) => {
+  if (!swipeFrom || e.pointerId !== swipeFrom.id) return;
+  const dx = e.clientX - swipeFrom.x;
+  if (!swiped && Math.abs(dx) < 10) return;
+  if (!swiped) $('slip').setPointerCapture(e.pointerId);
+  swiped = true;
+  $('slip').style.transform = 'translateX(' + dx + 'px) rotate(' + dx / 45 + 'deg)';
+});
+for (const type of ['pointerup', 'pointercancel']) {
+  $('slip').addEventListener(type, (e) => {
+    if (!swipeFrom) return;
+    const dx = e.clientX - swipeFrom.x;
+    swipeFrom = null;
+    $('slip').style.transform = '';
+    if (type === 'pointercancel' || !swiped) return;
+    if (dx > 90) confirmSlip(); else if (dx < -90) showSlip(nextSlip(slipNow()));
+  });
+}
+
+for (const b of document.querySelectorAll('.slips-add')) b.addEventListener('click', () => $('slips-file').click());
+$('slips-file').addEventListener('change', () => { takePhotos([...$('slips-file').files]); $('slips-file').value = ''; });
+const imagesIn = (data) => [...data.files].filter((f) => f.type.startsWith('image/'));
 addEventListener('paste', (e) => {
-  const file = $('login').hidden && imageIn(e.clipboardData);
-  if (file) { e.preventDefault(); takePhoto(file); }
+  const files = $('login').hidden ? imagesIn(e.clipboardData) : [];
+  if (files.length) { e.preventDefault(); takePhotos(files); }
 });
 // Thả trượt ra ngoài mà không chặn thì trình duyệt mở luôn file đó, mất trang đang nhập.
 addEventListener('dragover', (e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); });
@@ -622,13 +943,14 @@ addEventListener('drop', (e) => {
   if (!e.dataTransfer.files.length) return;
   e.preventDefault();
   if (!$('login').hidden) return;
-  const file = imageIn(e.dataTransfer);
-  if (file) takePhoto(file); else toast('Chỉ đọc được ảnh.');
+  const files = imagesIn(e.dataTransfer);
+  if (files.length) takePhotos(files); else toast('Chỉ đọc được ảnh.');
 });
 
 const sw = navigator.serviceWorker;
 if (sw) {
-  sw.addEventListener('message', (e) => { if (e.data.image) takePhoto(e.data.image); });
+  // "image": sw.js bản trước còn chạy ở lần chia sẻ đầu tiên sau khi trang đổi bản.
+  sw.addEventListener('message', (e) => { const files = e.data.images || (e.data.image ? [e.data.image] : []); if (files.length) takePhotos(files); });
   sw.startMessages();
   if (sw.controller) sw.controller.postMessage('lay-anh');
   const url = '/web/sw.js';
@@ -1070,25 +1392,27 @@ async function goBack(s) {
 /** Màn hình rộng thì hai trang nằm cạnh nhau, khớp với cỡ trong style.css. */
 const wide = matchMedia('(min-width:900px)');
 
+const PAGES = { ghi: 'add', anh: 'inbox', thang: 'month' };
+
 function route() {
   if (!$('login').hidden || location.hash.startsWith('#ma-')) { showLogin(); return; }
-  const month = location.hash === '#thang';
+  const now = location.hash === '#thang' ? 'thang' : location.hash === '#anh' ? 'anh' : 'ghi';
   const old = document.querySelector('#tabs [aria-current]');
-  $('add').hidden = month && !wide.matches;
-  $('month').hidden = !month && !wide.matches;
-  for (const [id, on] of [['tab-ghi', !month], ['tab-thang', month]]) {
-    if (on) $(id).setAttribute('aria-current', 'page'); else $(id).removeAttribute('aria-current');
-  }
-  const tab = $(month ? 'tab-thang' : 'tab-ghi');
-  if (old && old !== tab && !wide.matches) {
+  // Máy tính: ghi tay và tháng này nằm cạnh nhau, ảnh là trang riêng.
+  for (const [name, id] of Object.entries(PAGES)) $(id).hidden = name !== now && !(wide.matches && now !== 'anh' && name !== 'anh');
+  const tab = $('tab-' + (wide.matches && now === 'thang' ? 'ghi' : now));
+  for (const name in PAGES) $('tab-' + name).removeAttribute('aria-current');
+  tab.setAttribute('aria-current', 'page');
+  if (old && old !== tab) {
     // Trang mới trồi lên chứ không lướt ngang: lướt ngang làm trình duyệt điện thoại nới khung, đẩy lệch thanh dưới.
     slide(old, tab);
     hop(tab.querySelector('svg'));
-    motion($(month ? 'month' : 'add'), [{ opacity: 0, translate: '0 14px' }, {}], 260, { easing: 'ease-out' });
+    motion($(PAGES[now]), [{ opacity: 0, translate: '0 14px' }, {}], 260, { easing: 'ease-out' });
   }
   $('toast').hidden = true;
   scrollTo(0, 0);
-  if (month || wide.matches) loadMonth();
+  if (!$('month').hidden) loadMonth();
+  if (now === 'anh') { drawSlips(); polls = 0; loadSlips(); }
 }
 addEventListener('hashchange', route);
 wide.addEventListener('change', route);
@@ -1098,11 +1422,12 @@ async function start() {
   $('login').hidden = true;
   $('tabs').hidden = false;
   const lost = location.hash === '#anh-loi';
-  if (lost) history.replaceState(null, '', '/web#ghi');
+  if (lost) history.replaceState(null, '', '/web#anh');
   route();
   if (lost) toast('Chưa nhận được ảnh. Bạn chia sẻ lại lần nữa giúp.');
   pump();
-  readPhoto();
+  sendSlips();
+  if ($('inbox').hidden) loadSlips();
   await loadFrequent();
 }
 syncSources();
@@ -1115,23 +1440,23 @@ start();
  * tối đa một phút, không ghi vào Cache hay ổ đĩa. Mọi yêu cầu khác đi thẳng ra mạng như không có nó.
  */
 export const SW_JS = String.raw`'use strict';
-let image = null;
+let images = [];
 let done = () => {};
 addEventListener('install', () => skipWaiting());
 addEventListener('activate', (e) => e.waitUntil(clients.claim()));
 addEventListener('fetch', (e) => {
   if (e.request.method !== 'POST' || new URL(e.request.url).pathname !== '${SHARE_PATH}') return;
   e.respondWith((async () => {
-    const file = await e.request.formData().then((form) => form.get('anh'), () => null);
-    image = file instanceof File ? file : null;
-    return Response.redirect('/web' + (image ? '#ghi' : '#anh-loi'), 303);
+    const files = await e.request.formData().then((form) => form.getAll('anh'), () => []);
+    images = files.filter((f) => f instanceof File);
+    return Response.redirect('/web' + (images.length ? '#anh' : '#anh-loi'), 303);
   })());
   // Giữ cho trình duyệt không tắt mã này trước khi trang kịp hỏi lấy ảnh.
-  e.waitUntil(new Promise((resolve) => { done = resolve; setTimeout(resolve, 60000); }).then(() => { image = null; }));
+  e.waitUntil(new Promise((resolve) => { done = resolve; setTimeout(resolve, 60000); }).then(() => { images = []; }));
 });
 addEventListener('message', (e) => {
-  if (e.data !== 'lay-anh' || !image) return;
-  e.source.postMessage({ image });
+  if (e.data !== 'lay-anh' || !images.length) return;
+  e.source.postMessage({ images });
   done();
 });
 `;
