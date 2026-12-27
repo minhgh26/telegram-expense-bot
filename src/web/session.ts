@@ -24,7 +24,7 @@ const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
 /**
  * Cùng câu lệnh với migrations/0006_web.sql, 0007_web_device.sql, 0008_web_order.sql,
- * 0009_web_quick.sql, 0010_web_photo.sql và 0014_web_slip.sql.
+ * 0009_web_quick.sql, 0010_web_photo.sql và 0015_web_slip.sql.
  */
 const TABLES = [
   `CREATE TABLE IF NOT EXISTS web_code (

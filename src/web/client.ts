@@ -77,7 +77,10 @@ function showLogin() {
   slipsLoaded = false;
   for (const id of ['slips', 'slip-cats', 'slip-sources', 'slip-choices']) { $(id).replaceChildren(); $(id).dataset.key = ''; }
   $('slip-pic').replaceChildren();
-  $('slip-amount').value = $('slip-description').value = '';
+  for (const id of ['slip-amount', 'slip-description']) { $(id).value = ''; delete $(id).dataset.was; }
+  $('slip-day').lastChild.textContent = '';
+  $('toast').hidden = true;
+  $('toast').replaceChildren();
   $('photo-big').firstElementChild.width = 1;
   if (cal.matches(':popover-open')) cal.hidePopover();
   for (const id of ['add', 'month', 'inbox', 'tabs']) $(id).hidden = true;
@@ -107,6 +110,9 @@ $('logout').addEventListener('click', async () => {
   const left = having('wait', 'send', 'ask', 'fail').length + slips.filter((s) => s.local).length;
   if (left && !confirm('Còn ' + left + ' khoản hoặc ảnh chưa gửi xong. Đăng xuất sẽ bỏ các khoản đó. Vẫn đăng xuất?')) return;
   await Promise.all(slips.filter((s) => s.leaving).map(commit));
+  for (const s of slips) if (s.local) goneSlips.add(s.id);
+  slips = slips.filter((s) => !s.local);
+  await sendRun;
   try { await api('logout', {}); jobs = []; slips = []; $('amount').value = $('description').value = ''; showLogin(); } catch (err) { toast(err.message); }
 });
 
@@ -533,7 +539,6 @@ const UNDO_MS = 5000;
 let slips = [];
 let at = null;
 let moreCats = false;
-let sending = false;
 let sendTimer;
 let pollTimer;
 let polls = 0;
@@ -588,9 +593,12 @@ async function takePhotos(files) {
   sendSlips();
 }
 
-async function sendSlips() {
-  if (sending || !$('login').hidden) return;
-  sending = true;
+/** Người dùng bỏ tờ này đúng lúc ảnh đang trên đường đi: máy chủ có thể vẫn đã giữ ảnh. */
+const dropAgain = (id) => api('slip-drop', { id }).catch(console.error);
+let sendRun = null;
+const sendSlips = () => (sendRun ||= sendAll().finally(() => { sendRun = null; }));
+async function sendAll() {
+  if (!$('login').hidden) return;
   clearTimeout(sendTimer);
   let slip;
   let sent = 0;
@@ -600,9 +608,10 @@ async function sendSlips() {
       await api('slip', { id: slip.id, ...slip.body }, { keepalive: false });
       Object.assign(slip, { local: false, body: null, note: '' });
       sent++;
-      // Người dùng bỏ tờ này đúng lúc ảnh đang trên đường đi.
-      if (goneSlips.has(slip.id)) api('slip-drop', { id: slip.id }).catch(console.error);
+      if (goneSlips.has(slip.id)) await dropAgain(slip.id);
     } catch (err) {
+      // Lỗi mạng không có nghĩa là máy chủ chưa nhận ảnh.
+      if (goneSlips.has(slip.id)) { await dropAgain(slip.id); continue; }
       if (!$('login').hidden) break;
       if (err.status === 400 || err.status === 422) { slips = slips.filter((s) => s !== slip); toast(err.message); continue; }
       for (const s of slips) if (s.local) s.note = (err.offline ? 'Mất mạng' : 'Máy chủ đang bận') + ', trang sẽ tự gửi lại. Đừng đóng trang.';
@@ -610,7 +619,6 @@ async function sendSlips() {
       break;
     }
   }
-  sending = false;
   drawSlips();
   if (sent && !slips.some((s) => s.local)) toast('Đã nhận ' + (sent > 1 ? sent + ' ảnh' : 'ảnh') + '. Bạn quay lại app ngân hàng được rồi.');
   polls = 0;
@@ -634,6 +642,7 @@ async function loadSlips(brief) {
   }
   if (!$('login').hidden) return;
   slipsLoaded = true;
+  for (const r of list) if (goneSlips.has(r.id)) dropAgain(r.id);
   const known = new Map(slips.map((s) => [s.id, s]));
   // Tờ gửi từ máy khác: danh sách gọn không kèm ảnh nhỏ của nó.
   if (brief && list.some((r) => !known.has(r.id) && !goneSlips.has(r.id))) { loadSlips(); return; }
