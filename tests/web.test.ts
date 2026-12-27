@@ -613,8 +613,10 @@ describe('số liệu', () => {
 describe('đọc ảnh biên lai', () => {
   const IMAGE = 'data:image/jpeg;base64,/9j/AAAA';
   const GOOD = {
-    amount: '85.000đ', description: 'ăn trưa', date: '2026-08-09', category: 'eat_out', source: null,
+    amount: '85.000đ', description: 'ăn trưa', date: '2026-08-09', category: 'eat_out', category_sure: true, source: null,
   };
+  const { category_sure: _sure, ...GOOD_FIELDS } = GOOD;
+  const READ = { ...GOOD_FIELDS, amount: 85_000 };
   interface Slip { id: string; state: string; entry: Record<string, unknown>; error?: string | null; image: boolean; thumb?: string }
   async function start(answer: unknown = GOOD) {
     const t = setup();
@@ -643,7 +645,7 @@ describe('đọc ảnh biên lai', () => {
   it('tờ nằm chờ với các ô đã đọc, không ghi gì vào Excel và không nhắn gì vào Telegram', async () => {
     const { read, run, state } = await start();
     const told = state.replies.length;
-    expect(await read()).toMatchObject({ state: 'ready', body: { ...GOOD, amount: 85_000, unsure: [] } });
+    expect(await read()).toMatchObject({ state: 'ready', body: { ...READ, unsure: [] } });
     expect(JSON.stringify(run.mock.calls[0]![1])).toContain(IMAGE);
     expect(state.rows).toEqual([]);
     expect(state.replies).toHaveLength(told);
@@ -659,11 +661,11 @@ describe('đọc ảnh biên lai', () => {
     expect(run).not.toHaveBeenCalled();
   });
 
-  it('ô nào AI trả lời sai dạng thì để trống; ngày và nhóm thì điền sẵn và đánh dấu chưa chắc', async () => {
+  it('ô nào AI trả lời sai dạng thì để trống; nhóm thì để Linh tinh, ngày thì lấy ngày gửi và đánh dấu chưa chắc', async () => {
     const { read } = await start({
       amount: 'khoảng 85', description: '=HYPERLINK("x")', date: '2026-08-11', category: 'an_choi', source: 'hsbc',
     });
-    expect((await read()).body).toEqual({ amount: null, description: null, date: '2026-08-10', category: 'other', source: null, unsure: ['date', 'category'] });
+    expect((await read()).body).toEqual({ amount: null, description: null, date: '2026-08-10', category: 'other', source: 'hsbc', unsure: ['date'] });
   });
 
   it('ngày quá cũ, không có thật, hoặc của năm chưa có file → lấy ngày gửi ảnh, đánh dấu chưa chắc', async () => {
@@ -686,6 +688,26 @@ describe('đọc ảnh biên lai', () => {
     expect(asked).toContain('gửi xe');
     expect(asked).not.toContain('7654321');
     expect((await (await start(GOOD)).read()).body.category).toBe('eat_out');
+  });
+
+  it('nhóm: AI phải đoán thì để Linh tinh, trừ khi mô tả này từng ghi rồi', async () => {
+    for (const category_sure of [false, undefined, 'true']) {
+      const { sqlite, read } = await start({ ...GOOD, category_sure });
+      expect((await read()).body).toMatchObject({ ...READ, category: 'other' });
+      sqlite.prepare("INSERT INTO write_log (created_at, table_name, row_index, description, amount) VALUES (?, 'force_8', 0, 'ăn trưa', 1)").run(NOW);
+      expect((await read()).body.category).toBe('force');
+    }
+  });
+
+  it('ba nhóm hay ghi nhất trong 90 ngày, gộp các tháng; chưa đủ thì thêm nhóm quen', async () => {
+    const { call, cookie, sqlite } = await start();
+    const top = async () => (await call('/web/api/top-categories', { cookie })).json();
+    expect(await top()).toEqual(['food', 'eat_out', 'force']);
+    const log = sqlite.prepare("INSERT INTO write_log (created_at, table_name, row_index, description, amount) VALUES (?, ?, 0, 'x', 1)");
+    for (const table of ['transport_7', 'transport_8', 'transport_8', 'la_8', 'other_8', 'other_8', 'eat_out_8']) log.run(NOW - DAY, table);
+    for (let i = 0; i < 9; i++) log.run(NOW - 91 * DAY, 'saving_5');
+    expect(await top()).toEqual(['transport', 'other', 'eat_out']);
+    expect((await call('/web/api/top-categories')).status).toBe(401);
   });
 
   it('AI viết thêm lời quanh JSON thì vẫn đọc được', async () => {
@@ -722,7 +744,7 @@ describe('đọc ảnh biên lai', () => {
     it('AI chính treo → sau 6 giây AI dự phòng đọc thay, nhận đúng ảnh đó', async () => {
       const t = await start();
       t.run.mockImplementation(async (model) => (model.includes('gemma') ? never() : { response: JSON.stringify(GOOD) } as never));
-      expect(await readAfter(t, 6_100)).toMatchObject({ state: 'ready', body: { ...GOOD, amount: 85_000 } });
+      expect(await readAfter(t, 6_100)).toMatchObject({ state: 'ready', body: READ });
       expect(JSON.stringify(t.run.mock.calls[1]![1])).toContain(IMAGE);
     });
 
@@ -813,7 +835,7 @@ describe('đọc ảnh biên lai', () => {
       for (const bad of [{ description: '=1+1' }, { description: '' }, { date: '2026-02-30' }, { category: 'x' }, { source: 'x' }, { amount: 'abc' }, { amount: -5 }]) {
         expect((await post('slip-edit', { id, ...bad })).status).toBe(422);
       }
-      expect((await list())[0]!.entry).toMatchObject({ ...GOOD, amount: 85_000 });
+      expect((await list())[0]!.entry).toMatchObject(READ);
     });
 
     it('thiếu số tiền → chưa ghi; nhập tay lúc AI hỏng thì ghi được', async () => {

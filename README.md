@@ -135,7 +135,9 @@ bằng **Chrome**, đăng nhập, rồi menu ⋮ > **Thêm vào màn hình chín
 - **Ảnh:** tab riêng cho ảnh chuyển khoản. Trong ngày chỉ cần bấm **Chia sẻ** ở biên lai của app ngân hàng (hoặc ảnh
   chụp màn hình) rồi chọn **Chi tiêu**; gửi được nhiều ảnh một lúc. Mỗi ảnh thành một **tờ** nằm chờ, chưa vào Excel và
   chưa tính vào tháng. Khi rảnh thì mở tab Ảnh xem từng tờ: AI đã điền số tiền, ngày, nguồn trả, nhóm (theo thói quen
-  của bạn nếu từng ghi mô tả đó), còn mô tả là nguyên văn nội dung chuyển khoản. Ô nào AI không chắc thì trang nêu tên.
+  của bạn nếu từng ghi mô tả đó), còn mô tả là nguyên văn nội dung chuyển khoản. Không rõ tiền
+  dùng vào việc gì thì nhóm là Linh tinh. Số tiền, mô tả hay ngày AI không chắc thì ô đó màu cam. Dòng nhóm có ba nhóm
+  bạn hay ghi nhất trong 90 ngày, nút cuối mở đủ chín nhóm.
   Sửa ô nào thì bấm vào ô đó, rồi **Đúng, ghi vào sổ** hoặc vuốt tờ sang phải; **Để sau** hoặc vuốt sang trái thì xem tờ khác. Ghi hay xoá nhầm có
   5 giây để hoàn tác. Trên máy tính thì dán hoặc kéo ảnh vào trang. AI đọc tối đa 40 ảnh một ngày, ảnh thừa được đọc
   tiếp sau 7 giờ sáng hôm sau; tối đa 100 tờ chờ cùng lúc. Nút Chia sẻ chỉ có trên Android, sau khi thêm trang vào màn
