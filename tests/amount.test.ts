@@ -20,6 +20,16 @@ describe('có dấu phân cách nghìn — luôn tường minh', () => {
   ])('%s → %i', (tok, want) => expect(parseAmount(tok)).toEqual(exact(want)));
 });
 
+describe('số đồng có phần lẻ — làm tròn về đồng', () => {
+  it.each([
+    ['543363.97', 543_364], ['543363,97', 543_364], ['543,363.97', 543_364], ['543.363,97', 543_364],
+    ['1.543.363,2', 1_543_363], ['5433.5', 5_434], ['543363.97đ', 543_364],
+  ])('%s → %i', (tok, want) => expect(parseAmount(tok)).toEqual(exact(want)));
+
+  it.each(['40.5', '543.97', '543.363.97', '543,363,97', '543363.975'])(
+    '%s → null, không đoán', (tok) => expect(parseAmount(tok)).toBeNull());
+});
+
 describe('số trần', () => {
   it.each([['40', 40_000], ['500', 500_000], ['999', 999_000]])(
     '%s ≤999 → nhân 1000 → %i', (tok, want) => expect(parseAmount(tok)).toEqual(exact(want)));

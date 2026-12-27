@@ -245,3 +245,7 @@ describe('các ca lỗi', () => {
     expect(err('/food ăn trưa 40k 5/8/2027')).toBe('Bot chưa có file Excel cho năm 2027. Chưa ghi khoản ngày 5/8/2027.'));
   it('không phải lệnh', () => expect(err('ăn trưa 40k')).toMatch(/lệnh/i));
 });
+
+it('số đồng có phần lẻ trong tin nhắn: làm tròn, phần còn lại là mô tả', () => {
+  expect(ok('/income lãi tiết kiệm 543363.97')).toMatchObject({ amount: { kind: 'exact', amount: 543_364 }, description: 'lãi tiết kiệm' });
+});
