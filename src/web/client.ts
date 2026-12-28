@@ -5,7 +5,7 @@ import { SHARE_PATH } from './page';
  * dự án chỉ có một module. Không dùng dấu ` và ${ ở trong.
  *
  * Mọi chữ lấy từ máy chủ đi qua `textContent`: không có innerHTML, CSP cũng chặn. Không lưu gì
- * vào localStorage, trừ lựa chọn ẩn cột tháng này.
+ * vào localStorage, trừ lựa chọn ẩn cột tháng này và cách xem tab Ảnh.
  */
 export const CLIENT_JS = String.raw`'use strict';
 {
@@ -86,6 +86,12 @@ function showLogin() {
   // Chỉ giữ ảnh chưa gửi được: đăng nhập lại là gửi tiếp.
   slips = slips.filter((s) => s.local);
   slipsLoaded = false;
+  if (byDay) at = null;
+  dropSheet();
+  homeSlip();
+  $('slip-days').replaceChildren();
+  daySections.clear();
+  $('slips-sum').textContent = '';
   for (const id of ['slips', 'slip-cats', 'slip-sources', 'slip-choices']) { $(id).replaceChildren(); $(id).dataset.key = ''; }
   $('slip-pic').replaceChildren();
   for (const id of ['slip-amount', 'slip-description']) { $(id).value = ''; delete $(id).dataset.was; }
@@ -825,7 +831,7 @@ async function takePhotos(files) {
     bitmap.close();
     slips.unshift({ id: crypto.randomUUID(), local: true, state: 'reading', big, small, image: true,
       body: { image: big.toDataURL('image/jpeg', 0.85), thumb: small.toDataURL('image/jpeg', 0.7) } });
-    at = slips[0].id;
+    if (!byDay) at = slips[0].id;
   }
   drawSlips();
   sendSlips();
@@ -912,7 +918,10 @@ async function loadBig(slip) {
   if (slip === slipNow()) drawSlips();
 }
 
-const nextSlip = (slip) => { const l = waitingSlips(); return l[(l.indexOf(slip) + 1) % l.length]; };
+/** Tờ kế (step 1) hay tờ trước (step -1), hết thì quay vòng. */
+const nextSlip = (slip, step = 1) => { const l = waitingSlips(); return l[(l.indexOf(slip) + step + l.length) % l.length]; };
+const copyOf = (c) => canvasOf(c.width, c.height, (p) => p.drawImage(c, 0, 0));
+const busySlip = (s) => s.local || s.state === 'reading';
 
 function slipText(s) {
   if (s.local) return s.note || 'Đang gửi ảnh…';
@@ -923,43 +932,70 @@ function slipText(s) {
 /** Số từ chục triệu thì chữ nhỏ lại, để không bị che mất số cuối. */
 const fitAmount = () => $('slip-amount').classList.toggle('long', $('slip-amount').value.length > 9);
 $('slip-amount').addEventListener('input', fitAmount);
-/** Có ô phải xem kỹ. Ô nào thì chính ô đó hiện màu cam, không tốn thêm một dòng chữ. */
-const needsLook = (s) => s.state === 'stuck' || !s.entry.amount || !s.entry.description || s.entry.unsure.includes('date');
+/** Chỗ phải xem kỹ. Kiểu từng tờ thì chính ô đó hiện màu cam, không tốn thêm một dòng chữ. */
+const lookAt = (s) => (s.state === 'stuck' ? 'Chưa đọc được ảnh' : !s.entry.amount ? 'Chưa có số tiền' : !s.entry.description ? 'Chưa có mô tả'
+  : s.entry.unsure.includes('date') ? 'Chưa rõ ngày' : '');
 /** Chỉ dựng lại nút khi nội dung đổi: đang bấm mà nút bị thay thì cú bấm mất. */
-function fillOnce(id, key, make) {
-  if ($(id).dataset.key === key) return;
-  $(id).dataset.key = key;
-  $(id).replaceChildren(...make());
+function fillNode(node, key, make) {
+  if (node.dataset.key === key) return;
+  node.dataset.key = key;
+  node.replaceChildren(...make());
 }
+const fillOnce = (id, key, make) => fillNode($(id), key, make);
 const setLine = (id, value) => { const i = $(id); if (document.activeElement !== i) i.value = i.dataset.was = value; };
+
+const allCats = () => [...document.querySelectorAll('input[name=category]')].map((i) => i.value);
+/** Nút chọn một nhóm cho tờ. */
+function catFace(slip, c) {
+  const b = action('', () => { moreCats = false; picking = null; editSlip(slip, { category: c }); });
+  b.className = 'cat ' + c;
+  b.append(catIcon(c), nameOf('category-' + c));
+  b.setAttribute('aria-pressed', c === slip.entry.category);
+  return b;
+}
+const catIcon = (c) => $('category-' + c).nextElementSibling.querySelector('svg').cloneNode(true);
+const dayName = (iso) => (iso === vnDate(0) ? 'Hôm nay' : iso === vnDate(1) ? 'Hôm qua'
+  : ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'][new Date(iso).getUTCDay()]);
 
 function drawSlips() {
   if (!$('login').hidden) return;
   const list = waitingSlips();
   let slip = slipNow();
-  if (!slip && list.length) { slip = list[0]; at = slip.id; moreCats = false; }
+  if (!slip && list.length && !byDay) { slip = list[0]; at = slip.id; moreCats = false; }
   $('slips-count').textContent = list.length || '';
   $('slips-title').textContent = list.length ? 'Còn ' + list.length + ' tờ' : 'Ảnh biên lai';
   $('slips-none').hidden = !!list.length || !slipsLoaded;
-  $('slip').hidden = $('slip-act').hidden = $('slips').hidden = !list.length;
+  $('slips-view').hidden = !list.length;
+  for (const b of $('slips-view').children) b.setAttribute('aria-pressed', (b.value === 'ngay') === byDay);
+  $('slips').hidden = !list.length || byDay;
+  $('slips-sum').hidden = $('slip-days').hidden = !list.length || !byDay;
+  if (byDay) drawDays(list, slip); else homeSlip();
+  $('slip').hidden = $('slip-act').hidden = !slip;
+  if (byDay) { if (slip) drawSlip(slip); return; }
   for (const s of list) {
-    s.button ||= action('', () => showSlip(s));
+    s.button ||= action('', () => { const l = waitingSlips(); if (s !== slipNow()) turnTo(s, l.indexOf(s) < l.indexOf(slipNow()) ? -1 : 1); });
     if (s.small && s.button.firstChild !== s.small) s.button.replaceChildren(s.small);
-    s.button.className = (s === slip ? 'on' : '') + (!s.local && s.state !== 'reading' && needsLook(s) ? ' flag' : '');
+    s.button.className = (s === slip ? 'on' : '') + (!busySlip(s) && lookAt(s) ? ' flag' : '');
     s.button.setAttribute('aria-label', (s.entry && s.entry.description) || 'Tờ chưa rõ mô tả');
     s.button.setAttribute('aria-pressed', s === slip);
   }
   fillOnce('slips', list.map((s) => s.id).join(), () => list.map((s) => s.button));
-  if (!slip) return;
+  if (slip) drawSlip(slip);
+}
 
-  const big = slip.big || slip.small;
+/** Các ô của tờ đang xem. */
+function drawSlip(slip) {
+  // Ảnh nhỏ đang nằm ở hàng trên cùng, nên trong lúc chờ ảnh lớn thì hiện bản chép của nó.
+  const big = slip.big || (slip.small && (slip.stand ||= copyOf(slip.small)));
   if ($('slip-pic').firstChild !== big) $('slip-pic').replaceChildren(...(big ? [big] : []));
   $('slip-pic').hidden = !slip.image;
   $('slip-pic').style.setProperty('--tall', slip.big ? slip.big.height / slip.big.width : 2);
-  for (const s of slips) if (s.big && !s.local && s !== slip && s !== nextSlip(slip)) s.big = null;
-  loadBig(slip).then(() => { if (slip === slipNow()) loadBig(nextSlip(slip)); });
+  // Giữ sẵn ảnh hai bên để vuốt hướng nào cũng có ngay.
+  const near = byDay ? [] : [nextSlip(slip), nextSlip(slip, -1)];
+  for (const s of slips) if (s.big && !s.local && s !== slip && !near.includes(s)) s.big = null;
+  loadBig(slip).then(async () => { for (const s of near) if (slip === slipNow()) await loadBig(s); });
 
-  const busy = slip.local || slip.state === 'reading';
+  const busy = busySlip(slip);
   $('slip-note').textContent = slip.choices ? 'Số tiền là' : slipText(slip);
   $('slip-note').className = busy ? 'busy' : 'warn';
   $('slip-again').hidden = busy || slip.state !== 'stuck' || !slip.image;
@@ -972,17 +1008,10 @@ function drawSlips() {
   fitAmount();
   setLine('slip-description', e.description || '');
   // Một dòng: ba nhóm hay ghi nhất, rồi nút mở đủ chín nhóm. Nhóm đang chọn nằm ngoài ba nhóm đó thì hiện ở nút này.
-  const all = [...document.querySelectorAll('input[name=category]')].map((i) => i.value);
-  const face = (c) => {
-    const b = action('', () => { moreCats = false; editSlip(slip, { category: c }); });
-    b.className = 'cat ' + c;
-    b.append($('category-' + c).nextElementSibling.querySelector('svg').cloneNode(true), nameOf('category-' + c));
-    b.setAttribute('aria-pressed', c === e.category);
-    return b;
-  };
+  const face = (c) => catFace(slip, c);
   $('slip-cats').className = moreCats ? '' : 'few';
   fillOnce('slip-cats', [slip.id, e.category, moreCats, topCats].join(), () => {
-    if (moreCats) return all.map(face);
+    if (moreCats) return allCats().map(face);
     const more = action(topCats.includes(e.category) ? 'Khác' : nameOf('category-' + e.category), () => { moreCats = true; drawSlips(); });
     more.classList.add('more');
     more.setAttribute('aria-label', 'Nhóm khác');
@@ -998,8 +1027,7 @@ function drawSlips() {
   }));
   const [, m, d] = e.date.split('-').map(Number);
   const guess = e.unsure.includes('date');
-  const name = guess ? 'Chưa rõ' : e.date === vnDate(0) ? 'Hôm nay' : e.date === vnDate(1) ? 'Hôm qua'
-    : ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'][new Date(e.date).getUTCDay()];
+  const name = guess ? 'Chưa rõ' : dayName(e.date);
   $('slip-day').lastChild.replaceChildren(el('small', '', name), d + '/' + m);
   $('slip-day').className = guess ? 'guess' : '';
   $('slip-day').setAttribute('aria-label', 'Ngày ' + d + '/' + m + (guess ? ', chưa rõ' : '') + ', bấm để đổi');
@@ -1012,8 +1040,178 @@ function showSlip(slip) {
   moreCats = false;
   drawSlips();
   const on = $('slips').querySelector('.on');
-  if (on) on.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+  if (on) on.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: calm.matches ? 'auto' : 'smooth' });
 }
+
+// ── Lật tờ ─────────────────────────────────────────────────
+// Vuốt hay bấm đều lật như thư viện ảnh: tờ cũ trượt ra, tờ mới trượt vào sát bên cạnh, tới cuối thì quay vòng.
+// Trang chỉ có một tờ thật (#slip). Lúc lật thì "sheet" là hình chụp của tờ kia, không bấm được, xong là bỏ.
+const GAP = 14;
+let sheet = null;
+let sheetSide = 0;
+function dropSheet() {
+  if (sheet) sheet.remove();
+  sheet = null;
+  $('slip').style.translate = '';
+  for (const a of $('slip').getAnimations()) if (a.id === 'turn') a.cancel();
+}
+/** Chụp tờ đang hiện, rồi đưa tờ khác vào chỗ của nó. */
+function turnOver(slip) {
+  const card = $('slip');
+  // Đang gõ dở thì rời ô trước, không thì chữ của tờ cũ dính sang tờ mới.
+  if (card.contains(document.activeElement)) document.activeElement.blur();
+  dropSheet();
+  const now = card.cloneNode(true);
+  for (const i of card.querySelectorAll('input')) now.querySelector('#' + i.id).value = i.value;
+  const pic = now.querySelector('#slip-pic');
+  pic.replaceChildren(...$('slip-pic').childNodes);
+  now.classList.add('sheet');
+  now.inert = true;
+  now.setAttribute('aria-hidden', true);
+  Object.assign(now.style, { top: card.offsetTop + 'px', left: card.offsetLeft + 'px', width: card.offsetWidth + 'px', height: card.offsetHeight + 'px' });
+  // Đặt sau tờ thật: trùng id thì trang luôn tìm thấy tờ thật trước.
+  card.after(now);
+  sheet = now;
+  showSlip(slip);
+}
+/** "dx": ngón tay đã kéo bao xa. Tờ mới nằm bên phải (side 1) hay bên trái (side -1). */
+function hangSheets(dx, side) {
+  sheet.style.translate = dx + 'px';
+  $('slip').style.translate = dx + side * ($('slip').offsetWidth + GAP) + 'px';
+}
+/** Thả tay: tờ thật trượt về chỗ, tờ kia trượt ra. */
+function landSheets(ms) {
+  if (!sheet || calm.matches) { dropSheet(); return; }
+  const gone = sheet;
+  const from = $('slip').style.translate;
+  const out = parseFloat(gone.style.translate) - parseFloat(from);
+  const how = { duration: ms, easing: 'cubic-bezier(.2,.8,.3,1)', id: 'turn' };
+  $('slip').style.translate = '';
+  $('slip').animate([{ translate: from }, { translate: '0px' }], how);
+  gone.animate([{}, { translate: out + 'px' }], { ...how, fill: 'forwards' }).onfinish = () => { if (sheet === gone) dropSheet(); else gone.remove(); };
+}
+function turnTo(slip, side) {
+  if (!slip || slip === slipNow()) return;
+  turnOver(slip);
+  hangSheets(0, side);
+  landSheets(320);
+}
+
+// ── Xem theo ngày ──────────────────────────────────────────
+// Mỗi tờ một dòng, gom theo ngày chi. Bấm vào dòng thì tờ (#slip) mở ra ngay dưới dòng đó để xem ảnh và sửa.
+const VIEW = 'xem-anh';
+let byDay = false;
+try { byDay = localStorage.getItem(VIEW) === 'ngay'; } catch { /* trình duyệt chặn: mỗi lần mở lại xem từng tờ */ }
+/** Tờ đang mở bảng chọn nhóm ngay tại dòng. */
+let picking = null;
+const daySections = new Map();
+/** Giữ sẵn: dòng chưa gắn vào trang mà tờ nằm trong đó thì tìm theo id không ra. */
+const slipParts = [$('slip'), $('slip-act')];
+/** Đưa tờ về chỗ của kiểu xem từng tờ. */
+function homeSlip() {
+  if (slipParts[0].parentNode !== $('inbox')) $('slips-none').before(...slipParts);
+}
+const slipDate = (s) => (busySlip(s) ? vnDate(0) : s.entry.date);
+/** Đủ thông tin và không còn gì phải hỏi, xác nhận một lượt được. */
+const sureSlip = (s) => !busySlip(s) && !lookAt(s) && !s.choices && !s.unsent && !s.saving;
+
+function openRow(slip) {
+  readLines();
+  at = slip && slip.id !== at ? slip.id : null;
+  picking = null;
+  moreCats = false;
+  drawSlips();
+  if (at) slip.row.scrollIntoView({ block: 'nearest', behavior: calm.matches ? 'auto' : 'smooth' });
+}
+
+function drawRow(s, open) {
+  s.row ||= el('article', 'day-row');
+  const busy = busySlip(s);
+  const e = s.entry;
+  const look = busy ? '' : lookAt(s);
+  s.row.className = 'day-row' + (look ? ' flag' : '') + (open ? ' open' : '');
+  s.line ||= el('div', 'day-line');
+  if (s.line.parentNode !== s.row) s.row.prepend(s.line);
+  fillNode(s.line, [busy ? slipText(s) : [e.amount, e.description, e.category, e.source, look].join('|'), !!s.small, open, picking === s.id].join('|'), () => {
+    const pic = s.small ? copyOf(s.small) : el('i', 'day-blank');
+    if (busy) return [pic, el('p', 'day-wait', slipText(s))];
+    const name = e.description || 'Chưa có mô tả';
+    const main = action('', () => openRow(s));
+    main.className = 'day-main';
+    main.append(pic, el('span', '', el('b', '', name), el('small', '', look || nameOf('source-' + (e.source || 'none')))));
+    main.setAttribute('aria-expanded', open);
+    const chip = action('', () => { readLines(); picking = picking === s.id ? null : s.id; at = null; drawSlips(); });
+    chip.className = 'day-cat ' + e.category;
+    chip.append(catIcon(e.category), nameOf('category-' + e.category));
+    chip.setAttribute('aria-expanded', picking === s.id);
+    chip.setAttribute('aria-label', 'Nhóm ' + nameOf('category-' + e.category) + ', bấm để đổi');
+    const ok = action('', () => confirmSlip(s));
+    ok.className = 'day-ok';
+    ok.setAttribute('aria-label', 'Xác nhận ' + name);
+    return [main, el('div', 'day-side', el('b', '', e.amount ? money(e.amount) : '?'), chip), ok];
+  });
+  if (picking === s.id && !busy) {
+    if (!s.cats) { s.cats = el('div', 'day-cats'); s.line.after(s.cats); appear(s.cats); }
+    fillNode(s.cats, e.category, () => allCats().map((c) => catFace(s, c)));
+  } else if (s.cats) { s.cats.remove(); s.cats = null; }
+  if (open && slipParts[0].parentNode !== s.row) { s.row.append(...slipParts); appear(slipParts[0]); }
+  return s.row;
+}
+
+/** Xếp đúng thứ tự, chỉ động vào chỗ lệch: gỡ cả dòng ra gắn lại thì mất con trỏ đang gõ, và mất luôn #slip nằm trong. */
+function put(parent, nodes) {
+  nodes.forEach((n, i) => { if (parent.children[i] !== n) parent.insertBefore(n, parent.children[i] || null); });
+}
+
+function drawDays(list, slip) {
+  const box = $('slip-days');
+  const rows = () => [...box.querySelectorAll('.day-row,.day-head')];
+  const was = new Map($('inbox').hidden || calm.matches ? [] : rows().map((r) => [r, r.getBoundingClientRect()]));
+  const sum = (l) => l.reduce((n, s) => n + (busySlip(s) || s.entry.category === 'income' ? 0 : s.entry.amount || 0), 0);
+  $('slips-sum').textContent = list.length + ' tờ, ' + money(sum(list));
+  if (!slip) homeSlip();
+  const live = [];
+  const days = [...new Set(list.map(slipDate))].sort().reverse();
+  for (const day of daySections.keys()) if (!days.includes(day)) daySections.delete(day);
+  for (const day of days) {
+    let sec = daySections.get(day);
+    if (!sec) { sec = el('section', 'day', el('header', 'day-head')); daySections.set(day, sec); }
+    const mine = list.filter((s) => slipDate(s) === day);
+    const sure = mine.filter(sureSlip);
+    const [, m, d] = day.split('-').map(Number);
+    fillNode(sec.firstChild, [dayName(day), sum(mine), sure.map((s) => s.id)].join(), () => [
+      el('h2', '', dayName(day) + ', ' + d + '/' + m, el('small', '', money(sum(mine)))),
+      ...(sure.length > 1 ? [action('Xác nhận ' + sure.length + ' tờ', () => { readLines(); leave(sure.filter((s) => sureSlip(s) && !s.leaving), 'slip-save'); })] : [])]);
+    const want = mine.map((s) => drawRow(s, s === slip));
+    put(sec, [sec.firstChild, ...want]);
+    live.push(...want);
+  }
+  const secs = days.map((day) => daySections.get(day));
+  put(box, secs);
+  for (const node of [...box.children, ...box.querySelectorAll('.day-row')]) if (!secs.includes(node) && !live.includes(node)) node.remove();
+  if (!was.size) return;
+  // Dòng còn lại trượt tới chỗ mới thay vì nhảy.
+  for (const r of rows()) {
+    const old = was.get(r);
+    if (!old) { appear(r); continue; }
+    const now = r.getBoundingClientRect();
+    if (Math.abs(old.top - now.top) > 1 || Math.abs(old.left - now.left) > 1) motion(r, [{ translate: old.left - now.left + 'px ' + (old.top - now.top) + 'px' }, {}], 260, { easing: 'cubic-bezier(.2,.8,.3,1)' });
+  }
+}
+
+for (const b of $('slips-view').children) b.addEventListener('click', () => {
+  if ((b.value === 'ngay') === byDay) return;
+  readLines();
+  dropSheet();
+  byDay = !byDay;
+  try { if (byDay) localStorage.setItem(VIEW, 'ngay'); else localStorage.removeItem(VIEW); } catch { /* như trên */ }
+  if (byDay) at = null;
+  picking = null;
+  moreCats = false;
+  drawSlips();
+  $('inbox').scrollTop = 0;
+  motion(byDay ? $('slip-days') : $('slip'), [{ opacity: 0, translate: (byDay ? 24 : -24) + 'px 0' }, {}], 260, { easing: 'ease-out' });
+});
 
 /** Lưu chỗ vừa sửa lên máy chủ, để để lại mai xem tiếp vẫn còn. Chưa ghi khoản. */
 function editSlip(slip, patch) {
@@ -1076,27 +1274,56 @@ for (const id of ['slip-amount', 'slip-description']) {
   $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') $(id).blur(); });
 }
 
-/** Cho tờ rời màn hình ngay, nhưng vài giây sau mới báo máy chủ, để lỡ tay thì còn hoàn tác được. */
-function leave(slip, path) {
-  const next = nextSlip(slip);
-  slip.leaving = path;
-  at = next && next !== slip ? next.id : null;
-  moreCats = false;
-  motion($('slip'), [{ opacity: 0, translate: (path === 'slip-save' ? -24 : 0) + 'px ' + (path === 'slip-save' ? 0 : 14) + 'px' }, {}], 220, { easing: 'ease-out' });
-  slip.leaveTimer = setTimeout(() => commit(slip), UNDO_MS);
+/** Cho các tờ rời màn hình ngay, nhưng vài giây sau mới báo máy chủ, để lỡ tay thì còn hoàn tác được. */
+function leave(list, path) {
+  if (!list.length) return;
+  const save = path === 'slip-save';
+  const seen = slipNow();
+  dropSheet();
+  if (byDay) flyRows(list, save);
+  for (const slip of list) {
+    if (slip === slipNow()) {
+      const next = nextSlip(slip);
+      at = !byDay && next !== slip ? next.id : null;
+      moreCats = false;
+    }
+    slip.leaving = path;
+    slip.leaveTimer = setTimeout(() => commit(slip), UNDO_MS);
+  }
+  if (!byDay) {
+    motion($('slip'), [{ opacity: 0, translate: (save ? -24 : 0) + 'px ' + (save ? 0 : 14) + 'px' }, {}], 220, { easing: 'ease-out' });
+    $('inbox').scrollTop = 0;
+    scrollTo(0, 0);
+  }
   drawSlips();
-  $('inbox').scrollTop = 0;
-  scrollTo(0, 0);
-  toast((path === 'slip-save' ? 'Đã xác nhận ' : 'Đã xoá ') + ((slip.entry && slip.entry.description) || 'một tờ') + '.', action('Hoàn tác', () => {
-    if (!slip.leaving || slip.committing) return;
-    clearTimeout(slip.leaveTimer);
-    slip.leaving = null;
-    at = slip.id;
+  const name = list.length > 1 ? list.length + ' tờ' : (list[0].entry && list[0].entry.description) || 'một tờ';
+  toast((save ? 'Đã xác nhận ' : 'Đã xoá ') + name + '.', action('Hoàn tác', () => {
+    const back = list.filter((s) => s.leaving && !s.committing);
+    if (!back.length) return;
+    for (const s of back) { clearTimeout(s.leaveTimer); s.leaving = null; }
+    if (!byDay) at = back[0].id; else if (back.includes(seen)) at = seen.id;
     $('toast').hidden = true;
     drawSlips();
   }));
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { $('toast').hidden = true; }, UNDO_MS - 200);
+}
+/** Dòng vừa xác nhận trượt sang phải, dòng bị xoá trượt sang trái, rồi các dòng dưới dồn lên. */
+function flyRows(list, save) {
+  if (calm.matches) return;
+  for (const { row } of list) {
+    if (!row || !row.isConnected) continue;
+    const ghost = row.querySelector('.day-line').cloneNode(true);
+    const pic = row.querySelector('.day-line canvas');
+    if (pic) ghost.querySelector('canvas').replaceWith(copyOf(pic));
+    const at = row.getBoundingClientRect();
+    const box = $('inbox').getBoundingClientRect();
+    ghost.classList.add('day-gone');
+    ghost.inert = true;
+    Object.assign(ghost.style, { top: at.top - box.top + $('inbox').scrollTop + 'px', left: at.left - box.left + 'px', width: at.width + 'px' });
+    $('inbox').append(ghost);
+    ghost.animate([{}, { opacity: 0, translate: (save ? 90 : -90) + 'px 0' }], { duration: 240, easing: 'ease-in', fill: 'forwards' }).onfinish = () => ghost.remove();
+  }
 }
 const commit = (slip) => (slip.committing ? slip.commitRun : (slip.commitRun = commitNow(slip)));
 async function commitNow(slip) {
@@ -1125,9 +1352,8 @@ document.addEventListener('visibilitychange', () => {
 });
 
 let confirming = false;
-async function confirmSlip() {
-  const slip = slipNow();
-  if (!slip || confirming || $('slip-ok').disabled) return;
+async function confirmSlip(slip = slipNow()) {
+  if (!slip || confirming || dragging || busySlip(slip)) return;
   readLines();
   confirming = true;
   if (slip.unsent && !slip.saving) editSlip(slip, {});
@@ -1135,18 +1361,21 @@ async function confirmSlip() {
   confirming = false;
   const bad = slip.bad;
   slip.bad = false;
-  if (slip !== slipNow() || slip.unsent || slip.choices || bad) return;
+  if (slip.leaving || (!byDay && slip !== slipNow()) || slip.unsent || bad) return;
+  // Bấm dấu tích ở dòng mà còn thiếu thì mở dòng đó ra.
+  if (slip !== slipNow() && (slip.choices || !slip.entry.amount || !slip.entry.description)) openRow(slip);
+  if (slip.choices) return;
   if (!slip.entry.amount || !slip.entry.description) {
     const missing = slip.entry.amount ? 'slip-description' : 'slip-amount';
     toast(slip.entry.amount ? 'Tờ này chưa có mô tả.' : 'Tờ này chưa có số tiền.');
     $(missing).focus();
     return;
   }
-  leave(slip, 'slip-save');
+  leave([slip], 'slip-save');
 }
-$('slip-ok').addEventListener('click', confirmSlip);
-$('slip-later').addEventListener('click', () => showSlip(nextSlip(slipNow())));
-$('slip-drop').addEventListener('click', () => { if (slipNow()) leave(slipNow(), 'slip-drop'); });
+$('slip-ok').addEventListener('click', () => confirmSlip());
+$('slip-later').addEventListener('click', () => { if (!dragging) turnTo(nextSlip(slipNow()), 1); });
+$('slip-drop').addEventListener('click', () => { if (slipNow() && !dragging) leave([slipNow()], 'slip-drop'); });
 $('slip-again').addEventListener('click', async () => {
   const slip = slipNow();
   Object.assign(slip, { state: 'reading', error: null });
@@ -1162,7 +1391,7 @@ $('slip-day').addEventListener('click', (e) => {
 $('slip-pic').addEventListener('click', () => {
   const slip = slipNow();
   const from = slip && (slip.big || slip.small);
-  if (!from || swiped) return;
+  if (!from) return;
   const c = $('photo-big').firstElementChild;
   c.width = from.width;
   c.height = from.height;
@@ -1171,31 +1400,65 @@ $('slip-pic').addEventListener('click', () => {
 });
 $('photo-big').addEventListener('click', () => $('photo-big').hidePopover());
 
-// Vuốt tờ sang phải là xác nhận, sang trái là để sau.
-let swipeFrom = null;
+// Kéo ngón tay sang trái là tờ kế, sang phải là tờ trước. Xác nhận thì phải bấm nút.
+let touch0 = null;
+let dragging = false;
 let swiped = false;
 $('slip').addEventListener('pointerdown', (e) => {
+  if (dragging) return;
   swiped = false;
-  swipeFrom = e.pointerType !== 'mouse' && !e.target.closest('input,#slip-fields button,#slip-choices,#slip-again') ? { x: e.clientX, id: e.pointerId } : null;
+  touch0 = !byDay && e.isPrimary && e.pointerType !== 'mouse' && !e.target.closest('input') ? { x: e.clientX, id: e.pointerId, lastX: e.clientX, lastT: e.timeStamp, speed: 0 } : null;
 });
 $('slip').addEventListener('pointermove', (e) => {
-  if (!swipeFrom || e.pointerId !== swipeFrom.id) return;
-  const dx = e.clientX - swipeFrom.x;
-  if (!swiped && Math.abs(dx) < 10) return;
-  if (!swiped) $('slip').setPointerCapture(e.pointerId);
-  swiped = true;
-  $('slip').style.transform = 'translateX(' + dx + 'px) rotate(' + dx / 45 + 'deg)';
+  if (!touch0 || e.pointerId !== touch0.id) return;
+  const dx = e.clientX - touch0.x;
+  if (!dragging) {
+    if (Math.abs(dx) < 10 || !slipNow()) return;
+    $('slip').setPointerCapture(e.pointerId);
+    dragging = swiped = true;
+    touch0.from = slipNow();
+    dropSheet();
+  }
+  if (e.timeStamp > touch0.lastT) touch0.speed = (e.clientX - touch0.lastX) / (e.timeStamp - touch0.lastT);
+  touch0.lastX = e.clientX;
+  touch0.lastT = e.timeStamp;
+  // Chỉ có một tờ thì kéo nặng tay rồi bật về.
+  if (waitingSlips().length < 2) { $('slip').style.translate = dx / 4 + 'px'; return; }
+  const side = dx < 0 ? 1 : -1;
+  if (!sheet || sheetSide !== side) {
+    const to = nextSlip(touch0.from, side);
+    if (sheet) showSlip(to); else turnOver(to);
+    sheetSide = side;
+  }
+  hangSheets(dx, side);
 });
 for (const type of ['pointerup', 'pointercancel']) {
   $('slip').addEventListener(type, (e) => {
-    if (!swipeFrom) return;
-    const dx = e.clientX - swipeFrom.x;
-    swipeFrom = null;
-    $('slip').style.transform = '';
-    if (type === 'pointercancel' || !swiped) return;
-    if (dx > 90) confirmSlip(); else if (dx < -90) showSlip(nextSlip(slipNow()));
+    if (!touch0 || e.pointerId !== touch0.id) return;
+    const { x, speed, from } = touch0;
+    const dx = e.clientX - x;
+    touch0 = null;
+    if (!dragging) return;
+    dragging = false;
+    if (!sheet) {
+      const now = $('slip').style.translate;
+      $('slip').style.translate = '';
+      motion($('slip'), [{ translate: now }, {}], 260);
+      return;
+    }
+    const go = type === 'pointerup' && (Math.abs(dx) > 80 || (Math.abs(dx) > 20 && speed * dx > 0 && Math.abs(speed) > .35));
+    if (!go && !from.leaving) {
+      // Kéo chưa đủ: đổi vai, tờ cũ lại thành tờ thật rồi trượt về.
+      const shift = parseFloat(sheet.style.translate);
+      turnOver(from);
+      sheet.style.translate = shift + sheetSide * ($('slip').offsetWidth + GAP) + 'px';
+      $('slip').style.translate = shift + 'px';
+    }
+    landSheets(260);
   });
 }
+// Vuốt bắt đầu ngay trên một nút thì không tính là bấm nút đó.
+$('slip').addEventListener('click', (e) => { if (swiped && e.detail) { e.stopPropagation(); e.preventDefault(); } }, true);
 
 for (const b of document.querySelectorAll('.slips-add')) b.addEventListener('click', () => $('slips-file').click());
 $('slips-file').addEventListener('change', () => { takePhotos([...$('slips-file').files]); $('slips-file').value = ''; });
