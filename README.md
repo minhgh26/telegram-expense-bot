@@ -138,8 +138,10 @@ bằng **Chrome**, đăng nhập, rồi menu ⋮ > **Thêm vào màn hình chín
   của bạn nếu từng ghi mô tả đó), còn mô tả là nguyên văn nội dung chuyển khoản. Không rõ tiền
   dùng vào việc gì thì nhóm là Linh tinh. Số tiền, mô tả hay ngày AI không chắc thì ô đó màu cam. Dòng nhóm có ba nhóm
   bạn hay ghi nhất trong 90 ngày, nút cuối mở đủ chín nhóm.
-  Sửa ô nào thì bấm vào ô đó, rồi **Đúng, ghi vào sổ** hoặc vuốt tờ sang phải; **Để sau** hoặc vuốt sang trái thì xem tờ khác. Ghi hay xoá nhầm có
-  5 giây để hoàn tác. Trên máy tính thì dán hoặc kéo ảnh vào trang. AI đọc tối đa 40 ảnh một ngày, ảnh thừa được đọc
+  Sửa ô nào thì bấm vào ô đó, rồi **Đúng, ghi vào sổ**. Vuốt ngang để xem tờ kế hay tờ trước, tới cuối thì quay về đầu.
+  Nút **Theo ngày** ở trên cùng gom các tờ theo ngày chi, có tổng tiền từng ngày: bấm dấu tích để xác nhận một tờ,
+  **Xác nhận N tờ** để xác nhận các tờ đã đủ thông tin của ngày đó, bấm vào dòng để xem ảnh và sửa. Máy nhớ kiểu xem
+  đã chọn. Ghi hay xoá nhầm có 5 giây để hoàn tác. Trên máy tính thì dán hoặc kéo ảnh vào trang. AI đọc tối đa 40 ảnh một ngày, ảnh thừa được đọc
   tiếp sau 7 giờ sáng hôm sau; tối đa 100 tờ chờ cùng lúc. Nút Chia sẻ chỉ có trên Android, sau khi thêm trang vào màn
   hình chính bằng Chrome; đã thêm trước 26/12/2026 thì xoá biểu tượng rồi thêm lại.
 - **Khoản đã ghi:** ở phần Tháng này. Chạm vào một khoản để xem nó đã sửa gì, lúc nào, rồi về lại một bản trước, hoặc
