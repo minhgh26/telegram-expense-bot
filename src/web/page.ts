@@ -4,7 +4,7 @@ import { DEFERRED_ALLOWED } from '../parse/message';
 const THEME = '#0b5d63';
 
 /** Nét vẽ 24×24 của từng nhóm và của thanh dưới cùng. */
-const ICONS: Record<CategoryKey | 'close' | 'add' | 'slip' | 'day' | 'bin' | 'chart' | 'pen' | 'left' | 'right', string> = {
+const ICONS: Record<CategoryKey | 'close' | 'add' | 'slip' | 'day' | 'bin' | 'chart' | 'pen' | 'left' | 'right' | 'gear', string> = {
   food: 'M3 11h18a9 9 0 0 1-18 0zM8 21h8M9 7.5c0-1.6 1-1.6 1-3.2M14 7.5c0-1.6 1-1.6 1-3.2',
   eat_out: 'M7 3v18M4 3v5a3 3 0 0 0 6 0V3M17 21V3c-2.4 1-4 4-4 7.5V14h4',
   transport: 'M4 17v-5l1.8-5.2A2 2 0 0 1 7.7 5.5h8.6a2 2 0 0 1 1.9 1.3L20 12v5zM4 12h16M6 17v2.5M18 17v2.5M7.5 14.5h.01M16.5 14.5h.01',
@@ -23,6 +23,7 @@ const ICONS: Record<CategoryKey | 'close' | 'add' | 'slip' | 'day' | 'bin' | 'ch
   right: 'M9.5 6l6 6-6 6',
   pen: 'M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 3L8 18.5zM14.5 6l3 3',
   chart: 'M5 20v-9M12 20V4M19 20v-6',
+  gear: 'M4 7h9M19 7h1M4 17h1M11 17h9M16 4.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5M8 14.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5',
 };
 const icon = (name: keyof typeof ICONS) =>
   `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
@@ -133,7 +134,19 @@ export const HTML = `<!doctype html>
   <section class="card wide" id="history" hidden><h2>Khoản đã ghi</h2><ul id="entries"></ul><button type="button" id="entries-more" hidden>Xem thêm</button></section>
   <section class="card wide"><h2>Tiền vào và để dành</h2><div id="others" class="rows"></div></section>
   <section class="card"><h2>Thẻ và ví chưa trả</h2><ul id="due" class="dues"></ul></section>
-  <section class="foot"><button id="reload" type="button">Tải lại</button><button id="lock-setting" type="button">Khoá vân tay</button><button id="logout" type="button">Đăng xuất</button></section>
+  <section class="foot"><button id="reload" type="button">Tải lại</button><button id="logout" type="button">Đăng xuất</button></section>
+</main>
+
+<main id="settings" hidden>
+  <h1>Cài đặt</h1>
+  <form id="lock-form" class="card" autocomplete="off">
+    <h2>Khoá vân tay</h2>
+    <label class="lock-row"><span>Hỏi vân tay khi mở trang</span><input type="checkbox" id="lock-on" role="switch"></label>
+    <label class="lock-row"><span>Hỏi lại sau khi rời trang (phút)<small>0 là rời màn hình thì khoá ngay</small></span><input id="lock-minutes" inputmode="numeric" maxlength="4"></label>
+    <div class="lock-row" id="lock-device"><span></span><button type="button" id="lock-enrol">Cài vân tay</button></div>
+    <p id="lock-note" role="status"></p>
+    <button class="main" id="lock-save">Lưu cài đặt</button>
+  </form>
 </main>
 
 <p id="toast" role="status" hidden></p>
@@ -149,20 +162,10 @@ export const HTML = `<!doctype html>
 <p id="past-note" role="status"></p>
 <ol id="past-steps"></ol>
 </div>
-<div id="lock-set" popover role="dialog" aria-labelledby="lock-title">
-<form id="lock-form" autocomplete="off">
-<div class="past-head"><b id="lock-title" class="grow">Khoá vân tay</b><button type="button" id="lock-close" aria-label="Đóng">${icon('close')}</button></div>
-<label class="lock-row"><span>Hỏi vân tay khi mở trang</span><input type="checkbox" id="lock-on" role="switch"></label>
-<label class="lock-row"><span>Hỏi lại sau khi rời trang (phút)<small>0 là rời màn hình thì khoá ngay</small></span><input id="lock-minutes" inputmode="numeric" maxlength="4"></label>
-<div class="lock-row" id="lock-device"><span></span><button type="button" id="lock-enrol">Cài vân tay</button></div>
-<p id="lock-note" role="status"></p>
-<button class="main" id="lock-save">Lưu cài đặt</button>
-</form>
-</div>
 <div id="photo-big" popover role="dialog" aria-label="Ảnh đang ghi, bấm để đóng"><canvas></canvas></div>
 <template id="bin"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="lid" d="M4.5 6.5h15M9.5 6.5V4h5v2.5"/><path d="M6.5 9.5 7.4 20h9.2l.9-10.5M10.4 12.5v4.5M13.6 12.5v4.5"/></svg></template>
 <button type="button" id="month-fold" hidden>${icon('chart')}<span></span></button>
-<nav id="tabs" hidden><a href="#ghi" id="tab-ghi">${icon('add')}Ghi khoản</a><a href="#anh" id="tab-anh">${icon('slip')}Ảnh<i id="slips-count"></i></a><a href="#thang" id="tab-thang">${icon('chart')}Tháng này</a></nav>
+<nav id="tabs" hidden><a href="#ghi" id="tab-ghi">${icon('add')}Ghi khoản</a><a href="#anh" id="tab-anh">${icon('slip')}Ảnh<i id="slips-count"></i></a><a href="#thang" id="tab-thang">${icon('chart')}Tháng này</a><a href="#cai-dat" id="tab-cai-dat">${icon('gear')}Cài đặt</a></nav>
 </body>
 </html>
 `;
@@ -365,14 +368,18 @@ button:disabled{opacity:.55}
 #entries .sum{flex:none;font-weight:600;font-variant-numeric:tabular-nums}
 #entries :is(.undone,.removed) .grow b,#entries :is(.undone,.removed) .sum{color:var(--muted);text-decoration:line-through}
 #entries-more{width:100%;margin-top:6px;background:var(--track);box-shadow:none;font-size:14px}
-#past,#lock-set{position:fixed;inset:auto 8px calc(8px + env(safe-area-inset-bottom));width:auto;max-width:504px;max-height:78vh;overflow-y:auto;overscroll-behavior:contain;margin:0 auto;padding:14px 16px 16px;border:0;border-radius:22px;background:var(--card);color:var(--ink);box-shadow:0 0 0 1px var(--rule),0 12px 40px rgb(6 30 32/.28)}
-#past::backdrop,#lock-set::backdrop{background:rgb(6 24 26/.35)}
+#past{position:fixed;inset:auto 8px calc(8px + env(safe-area-inset-bottom));width:auto;max-width:504px;max-height:78vh;overflow-y:auto;overscroll-behavior:contain;margin:0 auto;padding:14px 16px 16px;border:0;border-radius:22px;background:var(--card);color:var(--ink);box-shadow:0 0 0 1px var(--rule),0 12px 40px rgb(6 30 32/.28)}
+#past::backdrop{background:rgb(6 24 26/.35)}
 .past-head{display:flex;align-items:center;gap:12px}
-#past-title,#lock-title{font-size:17px}
-#past-close,#lock-close{display:grid;place-items:center;flex:none;width:44px;padding:0;margin-right:-10px;background:none;box-shadow:none;color:var(--muted)}
+#past-title{font-size:17px}
+#past-close{display:grid;place-items:center;flex:none;width:44px;padding:0;margin-right:-10px;background:none;box-shadow:none;color:var(--muted)}
 #past-note{margin:8px 0 0;padding:9px 12px;border-radius:12px;background:var(--track);font-size:14px}
 #past-note:empty{display:none}
+#settings{padding:calc(18px + env(safe-area-inset-top)) 14px 14px}
+#settings h1{padding:0 2px 12px;font-size:20px;line-height:1.2}
+#lock-form{padding:16px;border-radius:18px;background:var(--card);box-shadow:var(--shade)}
 #lock-note{margin-top:8px;font-size:14px;font-weight:600}
+#lock-note:empty{display:none}
 .lock-row{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:56px;padding:6px 0;border-bottom:1px solid var(--rule)}
 .lock-row small{display:block;color:var(--muted);font-size:13px}
 #lock-minutes{flex:none;width:76px;height:44px;border:0;border-radius:12px;background:var(--track);text-align:center;font-size:18px;font-weight:700}
@@ -414,7 +421,7 @@ section.card{margin:12px 14px 0;padding:14px 16px;border-radius:18px;background:
 .foot button{flex:1}
 
 nav{position:fixed;inset:auto 0 0;display:flex;background:var(--card);box-shadow:0 -1px 0 var(--rule);padding-bottom:env(safe-area-inset-bottom)}
-nav a{position:relative;transition:color .2s;flex:1;height:36px;margin:4px;border-radius:12px;display:flex;align-items:center;justify-content:center;gap:7px;color:var(--muted);text-decoration:none;font-size:14px}
+nav a{position:relative;transition:color .2s;flex:1 1 auto;white-space:nowrap;height:36px;margin:4px;border-radius:12px;display:flex;align-items:center;justify-content:center;gap:7px;color:var(--muted);text-decoration:none;font-size:14px}
 nav a svg{width:20px;height:20px}
 nav a[aria-current]::before{background:color-mix(in srgb,var(--brand2) 12%,var(--card));box-shadow:none}
 nav a[aria-current]{color:color-mix(in srgb,var(--brand2),#fff var(--lift));font-weight:600}
@@ -496,6 +503,8 @@ section:not(.hero),fieldset{margin-top:14px}
 #slip-cats:not(.few) button{justify-content:center;text-align:center}
 #slip-ok{font-size:15px}
 }
+/* Bốn mục nằm vừa một hàng trên điện thoại hẹp. */
+@media(max-width:430px){nav a{margin:4px 2px;gap:5px;font-size:13px}nav a svg{width:18px;height:18px}}
 @media(min-width:560px){nav{border-radius:18px 18px 0 0}#add .hero,#month .hero{margin-top:14px;border-radius:22px}}
 @media(hover:hover){#cal button:not([aria-current]):hover{background:color-mix(in srgb,var(--brand2) 12%,var(--card));filter:none}button:not(:disabled):hover,.tiles span:hover{filter:brightness(.96)}}
 @media(min-width:900px){
@@ -512,9 +521,11 @@ body:has(>#add:not([hidden])){display:grid;grid-template-columns:minmax(0,5fr) m
 body:has(>#month[hidden])>#add{grid-column:1/-1;justify-self:center;max-width:560px}
 /* Thanh chờ nằm ở khoảng trống bên phải, không đè lên nút Lưu. */
 body:has(>#add:not([hidden])):has(>#month[hidden])>#tray{right:16px;width:min(460px,50vw - 304px)}
-body:has(>#inbox:not([hidden])){display:flex;flex-direction:column;padding:24px 24px max(45px,var(--tray,0px))}
+body:has(>:is(#inbox,#settings):not([hidden])){display:flex;flex-direction:column;padding:24px 24px max(45px,var(--tray,0px))}
 #inbox{width:100%;max-width:940px;padding:24px 0 0}
-#inbox h1{font-size:28px}
+#settings{width:100%;max-width:560px;padding:24px 0 0}
+#inbox h1,#settings h1{font-size:28px}
+#lock-form{padding:22px 24px}
 #inbox header{margin-bottom:6px}
 #slip{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr)}
 #slip-pic{height:clamp(360px,100vh - 335px,600px);padding:20px}
@@ -532,7 +543,7 @@ body:has(>#inbox:not([hidden])){display:flex;flex-direction:column;padding:24px 
 #trash{max-width:360px;bottom:16px}
 #cal{inset:auto;width:316px;margin:0;border-radius:18px}
 #cal::backdrop{background:none}
-#past,#lock-set{inset:0;width:460px;height:fit-content;margin:auto}
+#past{inset:0;width:460px;height:fit-content;margin:auto}
 #entries{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:28px}
 #entries li:nth-child(2){border-top:0}
 #entries-more{width:auto}
