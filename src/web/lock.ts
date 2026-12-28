@@ -29,54 +29,70 @@ function fromBase64Url(v: unknown): Uint8Array<ArrayBuffer> | null {
   return Uint8Array.from(atob(v.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 }
 
+/** Đang dùng thì cửa còn mở bao lâu nữa. */
+const openMs = (minutes: number | null) => (Math.max(minutes ?? 0, IDLE_MINUTES) + SLACK_MINUTES) * MINUTE;
+
 /** Giữ phiên này mở. `left`: người dùng vừa rời trang, chỉ còn đúng số phút đã đặt (0 = khoá ngay). */
 export async function keepOpen(db: D1Database, s: Pick<Session, 'hash'>, minutes: number | null, left = false): Promise<void> {
-  const more = left ? minutes ?? 0 : Math.max(minutes ?? 0, IDLE_MINUTES) + SLACK_MINUTES;
   await db.prepare(
     `INSERT INTO web_lock (token_hash, open_until) VALUES (?, ?)
      ON CONFLICT(token_hash) DO UPDATE SET open_until = excluded.open_until`,
-  ).bind(s.hash, Date.now() + more * MINUTE).run();
+  ).bind(s.hash, Date.now() + (left ? (minutes ?? 0) * MINUTE : openMs(minutes))).run();
 }
 
 interface KeyRow { id: string; transports: string }
-const keysOf = async (db: D1Database, chatId: number): Promise<KeyRow[]> => (await db.prepare(
-  'SELECT id, transports FROM web_passkey WHERE chat_id = ? ORDER BY created_at DESC',
-).bind(chatId).all<KeyRow>()).results;
+const keysQuery = (db: D1Database, chatId: number) =>
+  db.prepare('SELECT id, transports FROM web_passkey WHERE chat_id = ? ORDER BY created_at DESC').bind(chatId);
+const keysOf = async (db: D1Database, chatId: number) => (await keysQuery(db, chatId).all<KeyRow>()).results;
 
 /** Người ngồi vào một trang đang mở không được cài vân tay của họ rồi dùng nó để tắt khoá. */
 const mayAdd = (s: Session, keys: KeyRow[]) => !keys.length || Date.now() - s.since < ADD_AFTER_CODE_MS;
 
-/** Điều màn hình khoá cần biết. `mine`: máy này đã cài vân tay; `any`: có máy nào đó đã cài; `add`: cài được lúc này. */
+/**
+ * Điều màn hình khoá cần biết. `mine`: máy này đã cài vân tay; `any`: có máy nào đó đã cài; `add`: cài được lúc này.
+ * Đang khoá thì kèm luôn đề bài, để máy quét ngay, khỏi thêm một lượt hỏi.
+ */
 export async function lockState(db: D1Database, s: Session) {
-  const keys = await keysOf(db, s.chatId);
-  return { open: s.open, minutes: s.minutes, mine: keys.some((k) => k.id === s.key), any: keys.length > 0, add: mayAdd(s, keys) };
+  const start = s.open ? null : await askKey(db, s);
+  const keys = start ? start.keys : await keysOf(db, s.chatId);
+  return {
+    open: s.open, minutes: s.minutes, mine: keys.some((k) => k.id === s.key), any: keys.length > 0, add: mayAdd(s, keys),
+    ...(start && keys.length ? { start: start.ask } : {}),
+  };
 }
 
-/** Đề bài dùng một lần để máy ký. `keys` là các vân tay đã cài; máy này cài rồi thì chỉ hỏi đúng cái đó. */
-export async function startKey(db: D1Database, s: Session) {
+/** Đề bài dùng một lần để máy ký. `all` là các vân tay đã cài; máy này cài rồi thì chỉ hỏi đúng cái đó. */
+async function askKey(db: D1Database, s: Session) {
   const challenge = toBase64Url(crypto.getRandomValues(new Uint8Array(32)));
-  await db.prepare(
-    `INSERT INTO web_lock (token_hash, open_until, challenge, challenge_until) VALUES (?, 0, ?, ?)
-     ON CONFLICT(token_hash) DO UPDATE SET challenge = excluded.challenge, challenge_until = excluded.challenge_until`,
-  ).bind(s.hash, challenge, Date.now() + CHALLENGE_TTL_MS).run();
-  const keys = await keysOf(db, s.chatId);
+  const [, found] = await db.batch<KeyRow>([
+    db.prepare(
+      `INSERT INTO web_lock (token_hash, open_until, challenge, challenge_until) VALUES (?, 0, ?, ?)
+       ON CONFLICT(token_hash) DO UPDATE SET challenge = excluded.challenge, challenge_until = excluded.challenge_until`,
+    ).bind(s.hash, challenge, Date.now() + CHALLENGE_TTL_MS),
+    keysQuery(db, s.chatId),
+  ]);
+  const keys = found!.results;
   const mine = keys.filter((k) => k.id === s.key);
   const open = ({ id, transports }: KeyRow) => ({ id, transports: JSON.parse(transports) as string[] });
-  return { challenge, ask: (mine.length ? mine : keys).map(open), all: keys.map(open) };
+  return { keys, ask: { challenge, ask: (mine.length ? mine : keys).map(open), all: keys.map(open) } };
 }
 
-/** Đúng loại việc, đúng trang này, đúng đề bài đang chờ. Đề bài bị xoá ngay khi đem ra dùng, dù sau đó có hỏng. */
-async function checkClient(
+export const startKey = async (db: D1Database, s: Session) => (await askKey(db, s)).ask;
+
+/**
+ * Đúng loại việc, đúng trang này; trả về câu lệnh tiêu đề bài, phải đổi đúng một dòng mới là đúng đề bài đang chờ.
+ * Đề bài bị xoá ngay khi đem ra dùng, dù sau đó có hỏng.
+ */
+function useChallenge(
   db: D1Database, s: Session, raw: Uint8Array, type: string, origin: string,
-): Promise<boolean> {
+): D1PreparedStatement | null {
   let c: Record<string, unknown>;
-  try { c = JSON.parse(new TextDecoder().decode(raw)) as Record<string, unknown>; } catch { return false; }
-  if (typeof c !== 'object' || c === null || c.type !== type || c.origin !== origin || c.crossOrigin === true) return false;
-  if (typeof c.challenge !== 'string') return false;
-  const used = await db.prepare(
+  try { c = JSON.parse(new TextDecoder().decode(raw)) as Record<string, unknown>; } catch { return null; }
+  if (typeof c !== 'object' || c === null || c.type !== type || c.origin !== origin || c.crossOrigin === true) return null;
+  if (typeof c.challenge !== 'string') return null;
+  return db.prepare(
     'UPDATE web_lock SET challenge = NULL WHERE token_hash = ? AND challenge = ? AND challenge_until > ?',
-  ).bind(s.hash, c.challenge, Date.now()).run();
-  return used.meta.changes === 1;
+  ).bind(s.hash, c.challenge, Date.now());
 }
 
 const PRESENT = 0x01;
@@ -124,7 +140,8 @@ export async function addKey(env: Env, s: Session, url: URL, body: Body, device:
   const [id, spki, auth, client] = [body?.id, body?.key, body?.auth, body?.client].map(fromBase64Url);
   const alg = body?.alg;
   if (!id || !spki || !auth || !client || (alg !== ES256 && alg !== RS256)) return null;
-  if (!await checkClient(env.DB, s, client, 'webauthn.create', url.origin)) return null;
+  const used = useChallenge(env.DB, s, client, 'webauthn.create', url.origin);
+  if (!used || (await used.run()).meta.changes !== 1) return null;
   if (!await checkDevice(auth, url.hostname, HAS_KEY)) return null;
   // Sau 37 byte đầu là 16 byte loại máy, 2 byte độ dài, rồi id.
   const size = ((auth[53] ?? 0) << 8) | (auth[54] ?? 0);
@@ -154,32 +171,40 @@ const useKey = (db: D1Database, s: Session, id: string) => db.prepare(
    ON CONFLICT(token_hash) DO UPDATE SET passkey = excluded.passkey`,
 ).bind(s.hash, id).run();
 
-/** Vân tay vừa quét có đúng là của một máy đã cài cho tài khoản này không. */
-export async function checkKey(db: D1Database, s: Session, url: URL, body: Body): Promise<boolean> {
+/** Vân tay vừa quét là của máy nào đã cài cho tài khoản này; `null` = không nhận. */
+export async function checkKey(db: D1Database, s: Session, url: URL, body: Body): Promise<string | null> {
   const [auth, client, signature] = [body?.auth, body?.client, body?.signature].map(fromBase64Url);
-  if (!isId(body?.id) || !auth || !client || !signature) return false;
-  if (!await checkClient(db, s, client, 'webauthn.get', url.origin)) return false;
-  if (!await checkDevice(auth, url.hostname)) return false;
-  const row = await db.prepare('SELECT public_key, alg FROM web_passkey WHERE id = ? AND chat_id = ?')
-    .bind(body.id, s.chatId).first<{ public_key: string; alg: number }>();
-  if (!row) return false;
+  if (!isId(body?.id) || !auth || !client || !signature) return null;
+  const use = useChallenge(db, s, client, 'webauthn.get', url.origin);
+  if (!use) return null;
+  // Gộp hai câu vào một lượt đi về: người dùng đang chờ trang mở.
+  const [used, found] = await db.batch<{ public_key: string; alg: number }>([
+    use, db.prepare('SELECT public_key, alg FROM web_passkey WHERE id = ? AND chat_id = ?').bind(body.id, s.chatId),
+  ]);
+  const row = found!.results[0];
+  if (used!.meta.changes !== 1 || !row || !await checkDevice(auth, url.hostname)) return null;
 
   const signed = new Uint8Array(auth.length + 32);
   signed.set(auth);
   signed.set(new Uint8Array(await crypto.subtle.digest('SHA-256', client)), auth.length);
   const sig = row.alg === ES256 ? rawSignature(signature) : signature;
   const how = row.alg === ES256 ? { name: 'ECDSA', hash: 'SHA-256' } : { name: 'RSASSA-PKCS1-v1_5' };
-  if (!sig || !await crypto.subtle.verify(how, await importKey(fromBase64Url(row.public_key)!, row.alg), sig, signed)) return false;
+  if (!sig || !await crypto.subtle.verify(how, await importKey(fromBase64Url(row.public_key)!, row.alg), sig, signed)) return null;
 
   // Máy có đếm số lần ký thì số phải tăng; không tăng nghĩa là khoá có thể đã bị chép. Máy không đếm luôn gửi 0.
   const counter = new DataView(auth.buffer).getUint32(33);
   const fresh = await db.prepare(
     'UPDATE web_passkey SET counter = ?1 WHERE id = ?2 AND (?1 > counter OR (?1 = 0 AND counter = 0))',
   ).bind(counter, body.id).run();
-  if (fresh.meta.changes !== 1) return false;
-  await useKey(db, s, body.id);
-  return true;
+  if (fresh.meta.changes !== 1) return null;
+  return body.id;
 }
+
+/** Mở khoá bằng vân tay `id`, và nhớ đó là vân tay của máy này. */
+export const openWith = (db: D1Database, s: Session, id: string) => db.prepare(
+  `INSERT INTO web_lock (token_hash, open_until, passkey) VALUES (?, ?, ?)
+   ON CONFLICT(token_hash) DO UPDATE SET open_until = excluded.open_until, passkey = excluded.passkey`,
+).bind(s.hash, Date.now() + openMs(s.minutes), id).run();
 
 export type RuleResult = 'ok' | 'invalid' | 'finger';
 
@@ -192,7 +217,11 @@ export async function saveRule(db: D1Database, s: Session, url: URL, body: Body)
   if (minutes !== null && !(Number.isInteger(minutes) && (minutes as number) >= 0 && (minutes as number) <= MAX_MINUTES)) return 'invalid';
   const next = minutes as number | null;
   const weaker = s.minutes !== null && (next === null || next > s.minutes);
-  if (weaker && (await keysOf(db, s.chatId)).length && !await checkKey(db, s, url, body)) return 'finger';
+  if (weaker && (await keysOf(db, s.chatId)).length) {
+    const id = await checkKey(db, s, url, body);
+    if (id === null) return 'finger';
+    await useKey(db, s, id);
+  }
   await db.prepare(
     `INSERT INTO web_lock_rule (chat_id, minutes) VALUES (?, ?)
      ON CONFLICT(chat_id) DO UPDATE SET minutes = excluded.minutes`,

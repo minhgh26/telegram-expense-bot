@@ -15,6 +15,9 @@ export function d1Of(
     first: async () => run(sql, args).get(...args) ?? null,
     all: async () => ({ results: run(sql, args).all(...args) }),
     run: async () => ({ meta: { changes: Number(run(sql, args).run(...args).changes) } }),
+    inBatch: async () => (/^\s*SELECT/i.test(sql)
+      ? { results: run(sql, args).all(...args), meta: { changes: 0 } }
+      : { results: [], meta: { changes: Number(run(sql, args).run(...args).changes) } }),
   });
   return {
     prepare: (sql: string) => statement(sql, []),
@@ -22,7 +25,7 @@ export function d1Of(
       sqlite.exec('SAVEPOINT b');
       try {
         const out = [];
-        for (const s of list) out.push(await s.run());
+        for (const s of list) out.push(await s.inBatch());
         sqlite.exec('RELEASE b');
         return out;
       } catch (err) {

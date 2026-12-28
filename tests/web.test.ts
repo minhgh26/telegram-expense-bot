@@ -1030,7 +1030,11 @@ describe('khoá vân tay', () => {
     expect(t.state.replies.at(-1)!.markup).toContain('web:out');
     vi.setSystemTime(NOW + 6 * MIN);
     expect(await t.status(cookie)).toBe(423);
-    expect(await t.lockOf(cookie)).toEqual({ open: false, minutes: 5, mine: true, any: true, add: true });
+    // Đề bài kèm sẵn trong câu trả lời: quét luôn được, không phải hỏi thêm.
+    const { start, ...rest } = await t.lockOf(cookie) as { start: { challenge: string } };
+    expect(rest).toEqual({ open: false, minutes: 5, mine: true, any: true, add: true });
+    expect((await t.post('unlock', cookie, await p.get(start.challenge))).status).toBe(200);
+    vi.setSystemTime(NOW + 12 * MIN);
     expect((await t.start(cookie)).ask).toEqual([{ id: p.id, transports: ['internal'] }]);
     expect((await t.unlock(cookie, p)).status).toBe(200);
     expect(await t.status(cookie)).toBe(200);
@@ -1179,6 +1183,15 @@ describe('khoá vân tay', () => {
     expect(await t.lockOf(pc)).toMatchObject({ open: true, any: true, add: false });
     expect((await t.install(pc, await phone())).status).toBe(400);
     expect((await t.install(await t.signIn(), await phone())).status).toBe(200);
+  });
+
+  it('Worker vừa thức dậy: tạo bảng và đọc phiên trong một lượt đi về D1', async () => {
+    const t = locked({ migrated: false });
+    const batch = vi.spyOn(t.env.DB, 'batch');
+    const prepare = vi.spyOn(t.env.DB, 'prepare');
+    expect((await t.call('/web/api/lock', { cookie: `__Host-phien=${'A'.repeat(43)}` })).status).toBe(401);
+    expect(batch).toHaveBeenCalledTimes(1);
+    expect(prepare.mock.calls.length).toBe((batch.mock.calls[0]![0] as unknown[]).length);
   });
 
   it('khoá ngay', async () => {
