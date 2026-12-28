@@ -79,7 +79,6 @@ function showLogin() {
   locked = false;
   door('login-code');
   $('login-error').textContent = '';
-  if ($('lock-set').matches(':popover-open')) $('lock-set').hidePopover();
   if ($('photo-big').matches(':popover-open')) $('photo-big').hidePopover();
   for (const s of slips) clearTimeout(s.leaveTimer);
   // Chỉ giữ ảnh chưa gửi được: đăng nhập lại là gửi tiếp.
@@ -93,7 +92,7 @@ function showLogin() {
   $('toast').replaceChildren();
   $('photo-big').firstElementChild.width = 1;
   if (cal.matches(':popover-open')) cal.hidePopover();
-  for (const id of ['add', 'month', 'inbox', 'tabs', 'month-fold']) $(id).hidden = true;
+  for (const id of ['add', 'month', 'inbox', 'settings', 'tabs', 'month-fold']) $(id).hidden = true;
   $('login').hidden = false;
   renderTray();
   const m = /^#ma-([0-9A-Z-]+)$/.exec(location.hash);
@@ -278,17 +277,21 @@ function drawRule() {
     : rule.add ? 'Máy này chưa cài vân tay.' : 'Máy này chưa cài vân tay. Muốn cài thì đăng xuất rồi vào lại bằng mã /web.';
   $('lock-enrol').hidden = rule.mine || !rule.add;
 }
-$('lock-setting').addEventListener('click', async () => {
-  try { rule = await api('lock'); } catch (err) { if (inside()) toast(err.message); return; }
-  if (!inside()) return;
+function fillRule() {
   $('lock-on').checked = rule.minutes !== null;
   $('lock-minutes').value = rule.minutes === null ? 5 : rule.minutes;
-  $('lock-note').textContent = '';
   drawRule();
-  $('lock-set').showPopover();
-});
+}
+const ruleTyped = () => $('lock-on').checked + $('lock-minutes').value;
+/** Hiện ngay cài đặt đang biết, rồi hỏi lại máy chủ vì máy khác có thể vừa đổi. Đang sửa dở thì giữ chỗ đang sửa. */
+async function openSettings() {
+  $('lock-note').textContent = '';
+  fillRule();
+  const before = ruleTyped();
+  try { rule = await api('lock'); } catch (err) { if (inside()) toast(err.message); return; }
+  if (ruleTyped() === before) fillRule(); else drawRule();
+}
 $('lock-on').addEventListener('change', drawRule);
-$('lock-close').addEventListener('click', () => $('lock-set').hidePopover());
 $('lock-enrol').addEventListener('click', async () => {
   if (scanning) return;
   $('lock-note').textContent = '';
@@ -312,10 +315,7 @@ $('lock-form').addEventListener('submit', async (e) => {
     await api('lock-set', { minutes, ...(weaker && rule.any ? await scan() : {}) });
     rule.minutes = minutes;
     lastTouch = Date.now();
-    if (inside()) {
-      $('lock-set').hidePopover();
-      toast(minutes === null ? 'Đã tắt khoá vân tay.' : minutes ? 'Rời trang ' + minutes + ' phút là khoá.' : 'Rời màn hình là khoá ngay.');
-    }
+    if (inside()) toast(minutes === null ? 'Đã tắt khoá vân tay.' : minutes ? 'Đã lưu. Rời trang ' + minutes + ' phút là khoá.' : 'Đã lưu. Rời màn hình là khoá ngay.');
   } catch (err) { $('lock-note').textContent = err instanceof DOMException ? 'Cần quét vân tay để đổi. Bạn thử lại giúp.' : err.message; }
   $('lock-save').disabled = false;
 });
@@ -1651,7 +1651,9 @@ async function goBack(s) {
 /** Màn hình rộng thì hai trang nằm cạnh nhau, khớp với cỡ trong style.css. */
 const wide = matchMedia('(min-width:900px)');
 
-const PAGES = { ghi: 'add', anh: 'inbox', thang: 'month' };
+const PAGES = { ghi: 'add', anh: 'inbox', thang: 'month', 'cai-dat': 'settings' };
+/** Máy tính: chỉ ghi tay và tháng này nằm cạnh nhau, các trang khác đứng riêng. */
+const PAIR = ['ghi', 'thang'];
 
 /** Máy tính: người dùng đang ẩn cột tháng này. Chỉ nhớ lựa chọn này trên máy, không nhớ số liệu nào. */
 const FOLD = 'an-thang';
@@ -1671,19 +1673,19 @@ $('month-fold').addEventListener('click', () => {
   loadMonth();
 });
 
-/** Trang nào đang hiện. Máy tính: ghi tay và tháng này nằm cạnh nhau, ảnh là trang riêng. */
+/** Trang nào đang hiện. */
 function layout(now) {
-  for (const [name, id] of Object.entries(PAGES)) $(id).hidden = name !== now && !(wide.matches && now !== 'anh' && name !== 'anh');
+  for (const [name, id] of Object.entries(PAGES)) $(id).hidden = name !== now && !(wide.matches && PAIR.includes(now) && PAIR.includes(name));
   // Mở thẳng "Xem tháng này" thì vẫn hiện, dù đang ẩn.
   if (wide.matches && now === 'ghi' && folded) $('month').hidden = true;
-  $('month-fold').hidden = !wide.matches || now === 'anh';
+  $('month-fold').hidden = !wide.matches || !PAIR.includes(now);
   $('month-fold').querySelector('span').textContent = $('month').hidden ? 'Hiện tháng này' : 'Ẩn tháng này';
 }
 
 function route() {
   if (location.hash.startsWith('#ma-')) { showLogin(); return; }
   if (!inside()) return;
-  const now = location.hash === '#thang' ? 'thang' : location.hash === '#anh' ? 'anh' : 'ghi';
+  const now = Object.hasOwn(PAGES, location.hash.slice(1)) ? location.hash.slice(1) : 'ghi';
   const old = document.querySelector('#tabs [aria-current]');
   layout(now);
   const tab = $('tab-' + (wide.matches && now === 'thang' ? 'ghi' : now));
@@ -1698,6 +1700,7 @@ function route() {
   $('toast').hidden = true;
   scrollTo(0, 0);
   if (!$('month').hidden) loadMonth();
+  if (now === 'cai-dat') openSettings();
   if (now === 'anh') { drawSlips(); polls = 0; loadSlips(); }
 }
 addEventListener('hashchange', route);
