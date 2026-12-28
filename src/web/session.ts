@@ -26,7 +26,8 @@ const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
 /**
  * Cùng câu lệnh với migrations/0006_web.sql, 0007_web_device.sql, 0008_web_order.sql,
- * 0009_web_quick.sql, 0010_web_photo.sql, 0015_web_slip.sql và 0016_web_lock.sql.
+ * 0009_web_quick.sql, 0010_web_photo.sql, 0015_web_slip.sql, 0016_web_lock.sql và
+ * 0017_web_lock_free.sql.
  */
 const TABLES = [
   `CREATE TABLE IF NOT EXISTS web_code (
@@ -52,6 +53,7 @@ const TABLES = [
      id TEXT PRIMARY KEY, chat_id INTEGER NOT NULL, public_key TEXT NOT NULL, alg INTEGER NOT NULL,
      counter INTEGER NOT NULL, transports TEXT NOT NULL, device TEXT NOT NULL, created_at INTEGER NOT NULL)`,
   'CREATE TABLE IF NOT EXISTS web_lock_rule (chat_id INTEGER PRIMARY KEY, minutes INTEGER NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS web_lock_free (chat_id INTEGER NOT NULL, page TEXT NOT NULL, PRIMARY KEY (chat_id, page))',
 ];
 
 const ready = new WeakSet<D1Database>();
@@ -146,6 +148,8 @@ export interface Session {
   since: number;
   /** Không bị khoá: đã quét vân tay hay nhập mã cách đây chưa lâu, hoặc người dùng tắt khoá. */
   open: boolean;
+  /** Trang vẫn dùng được khi phiên đang khoá. */
+  free: string[];
   /** Rời trang bao nhiêu phút thì khoá; `null` = tắt khoá. */
   minutes: number | null;
   /** Vân tay của máy đang giữ phiên này. */
@@ -163,8 +167,11 @@ export async function findSession(env: Env, req: Request): Promise<Session | nul
   const r = await firstRow<{
     chat_id: number; expires_at: number; last_seen: number; device: string | null;
     open_until: number | null; passkey: string | null; minutes: number | null;
+    free: string | null;
   }>(env.DB, env.DB.prepare(
-    `SELECT s.chat_id, expires_at, last_seen, device, open_until, passkey, minutes FROM web_session s
+    `SELECT s.chat_id, expires_at, last_seen, device, open_until, passkey, minutes,
+            (SELECT group_concat(page) FROM web_lock_free f WHERE f.chat_id = s.chat_id) AS free
+       FROM web_session s
        LEFT JOIN web_device USING (token_hash) LEFT JOIN web_lock USING (token_hash)
        LEFT JOIN web_lock_rule r ON r.chat_id = s.chat_id
       WHERE token_hash = ? AND expires_at > ? AND last_seen > ?`,
@@ -180,6 +187,7 @@ export async function findSession(env: Env, req: Request): Promise<Session | nul
   return {
     chatId: r.chat_id, hash, since: r.expires_at - SESSION_MAX_MS, minutes,
     open: minutes === null || (r.open_until ?? 0) > now, key: r.passkey,
+    free: r.free?.split(',') ?? [],
   };
 }
 

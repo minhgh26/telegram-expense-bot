@@ -18,6 +18,9 @@ Từ 28/12/2026, mở trang phải quét vân tay, và quét lại sau khi rời
 - **Tắt khoá hay nới dài phải quét vân tay ngay lúc đó**, nếu đã có máy cài vân tay. Rút ngắn thì không.
 - **Đã có máy cài vân tay thì máy khác chỉ cài được trong 10 phút sau khi nhập mã `/web`.** Nếu không, người ngồi vào một
   trang đang mở cài được vân tay của họ rồi dùng nó để tắt khoá.
+- **Khoá theo từng trang, mặc định khoá hết.** Mỗi trang có danh sách việc của nó ở máy chủ; phiên đang khoá chỉ làm được
+  việc của trang đã bỏ khoá. Việc mới mà quên ghi vào danh sách thì tự nhiên bị khoá. Bỏ khoá một trang phải quét vân
+  tay như khi tắt khoá. Cài đặt không bỏ khoá được, vì đó là nơi tắt khoá.
 - **Đang khoá vẫn gửi được ảnh biên lai.** Chỉ gửi vào, không xem được gì, và chưa ghi vào sổ. Nhờ vậy chia sẻ ảnh từ app
   ngân hàng không phải quét và không mất ảnh.
 - **Mở trang chỉ hỏi máy chủ hai lượt.** Câu trả lời "đang khoá" kèm luôn đề bài để máy quét ngay. Mỗi lượt gộp các câu
@@ -33,6 +36,8 @@ Từ 28/12/2026, mở trang phải quét vân tay, và quét lại sau khi rời
   rồi vào được. Nên bật khoá riêng của Telegram.
 - Rớt mạng đúng lúc rời trang rồi app bị tắt hẳn: máy chủ vẫn cho vào tới khi hết khoảng 6 phút từ lần chạm cuối, hoặc
   số phút đã đặt cộng 1 nếu đặt lâu hơn. Đặt 0 thì không bị.
+- Trang đã bỏ khoá thì ai cầm máy cũng xem, ghi và sửa được ở trang đó. Trang Ghi khoản hiện các khoản hay ghi kèm số
+  tiền; trang Ảnh hiện ảnh biên lai đang chờ.
 - Ai cầm máy trước khi hết số phút đã đặt thì vẫn vào được. Đặt 0 để bỏ khoảng này.
 - Ai cầm phiên đang khoá có thể gửi ảnh rác vào hàng chờ, tốn lượt đọc trong ngày. Không ghi được khoản nào.
 - Mã độc chạy trên máy lúc trang đang mở thì vẫn đọc được những gì trang hiện ra.

@@ -11,7 +11,7 @@ import { deviceOf, keyAlert, loginAlert, logoutAllButton } from '../telegram/web
 import { CLIENT_JS, SW_JS } from './client';
 import { addQuick, frequentEntries, hideQuick, readEntry, saveOrder, topCategories } from './entry';
 import { ICON_192, ICON_512 } from './icons';
-import { addKey, checkKey, dropKey, keepOpen, lockState, openWith, saveRule, startKey } from './lock';
+import { addKey, checkKey, dropKey, keepOpen, lockState, openWith, saveRule, startKey, type Page } from './lock';
 import { MAX_PHOTO_BODY } from './photo';
 import { NoWorkbookError, dueOverview, monthOverview } from './overview';
 import { HTML, MANIFEST, SHARE_PATH, STYLE_CSS } from './page';
@@ -129,6 +129,16 @@ async function saveKey(env: Env, req: Request, url: URL, s: Session): Promise<Re
  */
 const WHILE_LOCKED = new Set(['GET lock', 'POST key-start', 'POST unlock', 'POST slip']);
 
+/** Việc mỗi trang cần. Người dùng bỏ khoá trang nào thì đang khoá vẫn làm được việc của trang đó, và chỉ trang đó. */
+const PAGE_ROUTES: Record<Page, ReadonlySet<string>> = {
+  ghi: new Set(['GET frequent', 'GET top-categories', 'POST order', 'POST quick', 'POST quick-hide', 'POST entry', 'POST flush']),
+  anh: new Set(['GET slips', 'GET slip-image', 'GET top-categories', 'POST slip-read', 'POST slip-edit', 'POST slip-drop',
+    'POST slip-save', 'POST flush']),
+  thang: new Set(['GET month', 'GET history', 'GET due', 'POST history-back', 'POST logout']),
+};
+const mayDo = (free: string[], route: string) =>
+  WHILE_LOCKED.has(route) || free.some((page) => Object.hasOwn(PAGE_ROUTES, page) && PAGE_ROUTES[page as Page].has(route));
+
 /** Báo tin rồi chuyển khoản vào Excel, sau khi đã trả lời trình duyệt. */
 async function moveSoon(env: Env, ctx: ExecutionContext | undefined, tell: () => Promise<void>): Promise<void> {
   const rest = tell().then(() => drainQueue(env, SOON)).catch((err) => console.error('drainQueue', err));
@@ -237,7 +247,7 @@ export async function handleWeb(req: Request, env: Env, ctx?: ExecutionContext):
 
     const session = await findSession(env, req);
     if (session === null) return fail('Chưa đăng nhập.', 401);
-    if (!session.open && !WHILE_LOCKED.has(route)) return fail('Trang đang khoá.', 423);
+    if (!session.open && !mayDo(session.free, route)) return fail('Trang đang khoá.', 423);
     const { chatId } = session;
     switch (route) {
       case 'GET lock': return json(await lockState(env.DB, session));
@@ -258,7 +268,7 @@ export async function handleWeb(req: Request, env: Env, ctx?: ExecutionContext):
       case 'POST lock-set': {
         const r = await saveRule(env.DB, session, url, await readBody(req));
         if (r === 'finger') return fail(NO_FINGER, 403);
-        return r === 'ok' ? json({ ok: true }) : fail('Số phút phải là số nguyên từ 0 đến 1440.', 422);
+        return r === 'ok' ? json({ ok: true }) : fail('Cài đặt không hợp lệ. Số phút từ 0 đến 1440.', 422);
       }
       case 'POST logout':
         await closeSession(env.DB, req);
