@@ -105,8 +105,9 @@ export const HTML = `<!doctype html>
 </main>
 
 <main id="inbox" hidden>
-  <header><h1 id="slips-title">Ảnh biên lai</h1><div id="slips" role="group" aria-label="Các tờ đang chờ"></div><button type="button" class="slips-add" aria-label="Thêm ảnh">${icon('add')}<span>Thêm ảnh</span></button></header>
+  <header><h1 id="slips-title">Ảnh biên lai</h1><div id="slips-view" role="group" aria-label="Cách xem" hidden><button type="button" value="tung-to">Từng tờ</button><button type="button" value="ngay">Theo ngày</button></div><p id="slips-sum" hidden></p><div id="slips" role="group" aria-label="Các tờ đang chờ"></div><button type="button" class="slips-add" aria-label="Thêm ảnh">${icon('add')}<span>Thêm ảnh</span></button></header>
   <input type="file" id="slips-file" accept="image/*" multiple hidden>
+  <div id="slip-days" hidden></div>
   <article id="slip" hidden>
     <button type="button" id="slip-pic" aria-label="Xem ảnh cỡ lớn"></button>
     <div class="slip-body">
@@ -199,16 +200,59 @@ export const STYLE_CSS = `
 html,body{margin:0;min-height:100%}
 body{background:var(--bg);color:var(--ink);font:16px/1.45 Roboto,system-ui,sans-serif;padding-bottom:calc(56px + max(45px,var(--tray,0px)) + env(safe-area-inset-bottom));-webkit-tap-highlight-color:transparent}
 #inbox{padding:calc(14px + env(safe-area-inset-top)) 14px 0;--teal:color-mix(in srgb,var(--brand2),#fff var(--lift))}
-#inbox header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 2px 8px}
+#inbox>header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 2px 8px}
 #inbox h1{flex:none;font-size:20px;line-height:1.2}
-#inbox header button{display:flex;align-items:center;gap:6px;flex:none;padding:0 14px 0 10px;background:color-mix(in srgb,var(--brand2) 12%,var(--card));color:var(--teal);box-shadow:none;font-size:14px;font-weight:600}
-#inbox header svg{width:18px;height:18px}
+#inbox .slips-add{display:flex;align-items:center;gap:6px;flex:none;padding:0 14px 0 10px;background:color-mix(in srgb,var(--brand2) 12%,var(--card));color:var(--teal);box-shadow:none;font-size:14px;font-weight:600}
+#inbox>header svg{width:18px;height:18px}
 #slips{display:flex;flex:1;gap:9px;overflow-x:auto;padding:4px;scrollbar-width:none}
 #slips button{position:relative;flex:none;width:40px;height:50px;min-height:0;padding:3px;border-radius:8px;background:none;box-shadow:none;opacity:.62}
 #slips canvas{display:block;width:34px;height:44px;border-radius:5px;box-shadow:0 0 0 1px rgb(16 40 40/.16)}
 #slips .on{opacity:1;box-shadow:0 0 0 2.5px var(--brand2)}
 #slips .flag::after{content:"";position:absolute;top:-2px;right:-2px;width:11px;height:11px;border-radius:50%;background:#d9640d;box-shadow:0 0 0 2px var(--bg)}
-#slip{border-radius:22px;overflow:hidden;background:var(--card);box-shadow:0 2px 6px rgb(16 40 40/.08),0 14px 34px rgb(16 40 40/.12);touch-action:pan-y;transition:transform .15s}
+#slip{border-radius:22px;overflow:hidden;background:var(--card);box-shadow:0 2px 6px rgb(16 40 40/.08),0 14px 34px rgb(16 40 40/.12);touch-action:pan-y}
+/* Tờ kia lúc đang lật, xem "Lật tờ" trong client.ts. */
+#slip.sheet{position:absolute;margin:0;pointer-events:none}
+#slips-view{display:flex;flex:none;gap:2px;padding:3px;border-radius:13px;background:var(--track)}
+#slips-view button{min-height:38px;padding:0 10px;border-radius:10px;background:none;box-shadow:none;color:var(--muted);font-size:13px;font-weight:600;white-space:nowrap}
+#slips-view [aria-pressed=true]{background:var(--pill);color:var(--ink);box-shadow:0 1px 3px rgb(16 40 40/.16)}
+#slips-sum{flex:1;min-width:0;overflow:hidden;color:var(--muted);font-size:14px;text-overflow:ellipsis;white-space:nowrap}
+#slip-days{padding-bottom:20px}
+#slip-days .day{margin:0;padding:0}
+.day-head{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;margin:10px 2px 6px}
+.day:first-child .day-head{margin-top:0}
+.day-head h2{margin:0;font-size:17px;line-height:1.25}
+.day-head small{display:block;margin:0;color:var(--muted);font-size:14px;font-weight:400}
+.day-head button{flex:none;min-height:44px;padding:0 14px;border-radius:22px;background:var(--brand2);color:#fff;font-size:14px;font-weight:600;box-shadow:none}
+.day-row{background:var(--card)}
+.day-row+.day-row{border-top:1px solid var(--rule)}
+.day-head+.day-row{border-radius:16px 16px 0 0}.day-row:last-child{border-radius:0 0 16px 16px}.day-head+.day-row:last-child{border-radius:16px}
+.day-row.flag{background:color-mix(in srgb,#d9640d 9%,var(--card))}
+.day-row.flag small{color:color-mix(in srgb,#a84700,#fff var(--lift));font-weight:600}
+.day-line{display:flex;align-items:center;gap:8px;min-height:72px;padding:6px 8px 6px 12px}
+.day-line canvas,.day-blank{flex:none;width:36px;height:47px;border-radius:5px;background:var(--track);box-shadow:0 0 0 1px rgb(16 40 40/.16)}
+.day-main{display:flex;align-items:center;gap:11px;flex:1;min-width:0;min-height:56px;padding:0;border-radius:8px;background:none;box-shadow:none;text-align:left;line-height:1.3}
+.day-main>span{min-width:0}
+.day-main b{display:-webkit-box;overflow:hidden;overflow-wrap:anywhere;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.day-main small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.day-main small{color:var(--muted);font-size:13px}
+.day-side{display:flex;flex-direction:column;align-items:flex-end;flex:none;max-width:40%}
+.day-side b{font-variant-numeric:tabular-nums}
+.day-cat{display:flex;align-items:center;gap:5px;max-width:100%;min-height:34px;padding:0 9px 0 7px;border-radius:17px;background:color-mix(in srgb,var(--c) 11%,var(--card));color:color-mix(in srgb,var(--c),var(--ink) 45%);box-shadow:none;font-size:12.5px;line-height:1.1;text-align:left}
+.day-cat svg{flex:none;width:16px;height:16px}
+.day-ok{flex:none;display:grid;place-items:center;width:44px;height:44px;padding:0;border-radius:50%;background:none;box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--brand2) 45%,var(--card))}
+.day-ok::after{content:"";width:8px;height:14px;margin-top:-4px;border:solid var(--teal);border-width:0 2.5px 2.5px 0;transform:rotate(45deg)}
+.day-ok:active{background:var(--brand2)}.day-ok:active::after{border-color:#fff}
+.day-row.open .day-ok{display:none}
+.day-wait{flex:1;color:var(--muted);font-size:15px;animation:wait 1.2s ease-in-out infinite alternate}
+.day-cats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:2px 12px 12px}
+.day-gone{position:absolute;z-index:1;border-radius:16px;background:var(--card);pointer-events:none}
+#slip-days #slip{display:block;border-radius:0;background:none;box-shadow:none;touch-action:auto}
+#slip-days #slip-pic{height:150px;max-height:none;padding:0;border-radius:12px;width:calc(100% - 24px);margin:0 12px}
+#slip-days #slip-pic canvas{width:100%;height:100%;max-width:none;max-height:none;border-radius:12px;object-fit:cover;box-shadow:none}
+#slip-days .slip-body{padding:10px 12px 4px}
+#slip-days #slip-act{position:static;padding:6px 12px 12px;background:none}
+#slip-days #slip-later{display:none}
+#slip-days #slip-ok{flex:1}
 #slip-pic{display:block;width:100%;height:84px;padding:0;border-radius:0;background:color-mix(in srgb,var(--brand2) 16%,var(--card));box-shadow:none;cursor:zoom-in}
 #slip-pic canvas{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 37%}
 .slip-body,#slip-fields{display:grid;gap:8px}
@@ -229,13 +273,13 @@ body{background:var(--bg);color:var(--ink);font:16px/1.45 Roboto,system-ui,sans-
 #slip-amount::placeholder,#slip-description::placeholder{color:#d9640d;opacity:1}
 #slip-cats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 #slip-cats.few{grid-template-columns:repeat(4,minmax(0,1fr))}
-#slip-cats button{display:flex;align-items:center;gap:7px;min-height:44px;padding:4px 9px;box-shadow:none;background:var(--track);color:var(--muted);font-size:13px;line-height:1.15;text-align:left}
+#slip-cats button,.day-cats button{display:flex;align-items:center;gap:7px;min-height:44px;padding:4px 9px;box-shadow:none;background:var(--track);color:var(--muted);font-size:13px;line-height:1.15;text-align:left}
 #slip-cats.few button{justify-content:center;padding:2px;font-size:12px;letter-spacing:-.01em;text-align:center}
 #slip-cats.few svg{display:none}
 #slip-cats .more::after{content:"";flex:none;width:5px;height:5px;margin:-3px 3px 0 -3px;border:solid;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
-#slip-cats .cat{background:color-mix(in srgb,var(--c) 10%,var(--card));color:color-mix(in srgb,var(--c),var(--ink) 45%)}
-#slip-cats svg{width:18px;height:18px}
-#slip-cats .cat[aria-pressed=true]{background:var(--c);color:#fff;font-weight:600}
+#slip-cats .cat,.day-cats .cat{background:color-mix(in srgb,var(--c) 10%,var(--card));color:color-mix(in srgb,var(--c),var(--ink) 45%)}
+#slip-cats svg,.day-cats svg{width:18px;height:18px}
+#slip-cats .cat[aria-pressed=true],.day-cats .cat[aria-pressed=true]{background:var(--c);color:#fff;font-weight:600}
 #slip-day{display:flex;align-items:center;gap:9px;flex:none;padding:0 12px;background:var(--bg);box-shadow:none;font-size:15px;font-weight:600;line-height:1.2;text-align:left}
 #slip-day small{display:block;color:var(--muted);font-size:12px;font-weight:400}
 #slip-day svg{width:19px;height:19px;color:var(--teal)}
@@ -467,7 +511,7 @@ nav a[aria-current]{color:color-mix(in srgb,var(--brand2),#fff var(--lift));font
 #tray .more{display:flex;align-items:center;justify-content:center;gap:5px;width:44px;min-height:28px;padding:0;background:color-mix(in srgb,var(--c) 14%,var(--card));color:color-mix(in srgb,var(--c),var(--ink) 25%);box-shadow:none}
 #tray .more::after{content:"";width:6px;height:6px;margin-top:3px;border:solid currentColor;border-width:2px 0 0 2px;transform:rotate(45deg)}
 #tray .more.open::after{margin-top:-3px;transform:rotate(225deg)}
-@media(prefers-reduced-motion:reduce){#save,.cell::after,.pick span,.tiles svg,.tiles span::before,nav a{transition:none!important}#tray .mark{animation:none!important}#tray .track i{transition:none}#tray .binned,#tray .binned .lid,#slip-note.busy{animation:none}#slip{transition:none}}
+@media(prefers-reduced-motion:reduce){#save,.cell::after,.pick span,.tiles svg,.tiles span::before,nav a{transition:none!important}#tray .mark{animation:none!important}#tray .track i{transition:none}#tray .binned,#tray .binned .lid,#slip-note.busy,.day-wait{animation:none}}
 #toast{position:fixed;z-index:1;left:14px;right:14px;top:calc(12px + env(safe-area-inset-top));max-width:492px;margin:0 auto;padding:14px 16px;border-radius:14px;background:var(--ink);color:var(--bg);box-shadow:0 8px 28px rgb(0 0 0/.28)}
 #toast:has(button){display:flex;align-items:center;gap:12px}
 #toast button{flex:none;margin-left:auto;min-height:36px;padding:0 14px;background:color-mix(in srgb,var(--bg) 18%,var(--ink));color:inherit;box-shadow:none;font-weight:600}
@@ -492,8 +536,11 @@ section:not(.hero),fieldset{margin-top:14px}
 #slip{flex:1 0 auto;display:flex;flex-direction:column}
 #slip-pic{flex:1 1 56px;max-height:calc((min(100vw,520px) - 28px)*var(--tall,2))}
 #slip:has(#slip-cats:not(.few)) #slip-pic{flex-basis:0;min-height:0}
-#inbox header:has(#slips:not([hidden])) .slips-add{width:44px;padding:0;justify-content:center}
-#inbox header:has(#slips:not([hidden])) .slips-add span{display:none}
+#inbox>header:has(#slips-view:not([hidden])) .slips-add{width:44px;padding:0;justify-content:center}
+#inbox>header:has(#slips-view:not([hidden])) .slips-add span{display:none}
+/* Số tờ đã có ở thanh dưới, nhường chỗ cho nút đổi cách xem. */
+#inbox>header:has(#slips-view:not([hidden])) h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#inbox:has(.sheet,.day-gone){overflow-x:hidden}
 }
 @media(max-width:350px){
 #slip-amount{font-size:26px}
@@ -522,11 +569,16 @@ body:has(>#month[hidden])>#add{grid-column:1/-1;justify-self:center;max-width:56
 /* Thanh chờ nằm ở khoảng trống bên phải, không đè lên nút Lưu. */
 body:has(>#add:not([hidden])):has(>#month[hidden])>#tray{right:16px;width:min(460px,50vw - 304px)}
 body:has(>:is(#inbox,#settings):not([hidden])){display:flex;flex-direction:column;padding:24px 24px max(45px,var(--tray,0px))}
-#inbox{width:100%;max-width:940px;padding:24px 0 0}
+#inbox{position:relative;width:100%;max-width:940px;padding:24px 0 0}
+#inbox:has(.sheet){overflow-x:clip}
+#slip-days{display:grid;grid-template-columns:repeat(auto-fit,minmax(400px,1fr));align-items:start;gap:18px 24px}
+#slip-days:has(>:only-child){grid-template-columns:minmax(0,620px)}
+.day .day-head{margin-top:0}
+#slips-view button{padding:0 16px;font-size:14px}
 #settings{width:100%;max-width:560px;padding:24px 0 0}
 #inbox h1,#settings h1{font-size:28px}
 #lock-form{padding:22px 24px}
-#inbox header{margin-bottom:6px}
+#inbox>header{margin-bottom:6px}
 #slip{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr)}
 #slip-pic{height:clamp(360px,100vh - 335px,600px);padding:20px}
 #slip-pic canvas{width:auto;height:auto;max-width:100%;max-height:100%;margin:auto;border-radius:12px;object-fit:contain;box-shadow:0 8px 24px rgb(16 40 40/.2)}
