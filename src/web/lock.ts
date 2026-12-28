@@ -57,6 +57,7 @@ export async function lockState(db: D1Database, s: Session) {
   const keys = start ? start.keys : await keysOf(db, s.chatId);
   return {
     open: s.open, minutes: s.minutes, mine: keys.some((k) => k.id === s.key), any: keys.length > 0, add: mayAdd(s, keys),
+    free: s.free,
     ...(start && keys.length ? { start: start.ask } : {}),
   };
 }
@@ -206,6 +207,10 @@ export const openWith = (db: D1Database, s: Session, id: string) => db.prepare(
    ON CONFLICT(token_hash) DO UPDATE SET open_until = excluded.open_until, passkey = excluded.passkey`,
 ).bind(s.hash, Date.now() + openMs(s.minutes), id).run();
 
+/** Trang người dùng được chọn có khoá hay không. Trang Cài đặt không nằm ở đây: nó luôn khoá. */
+export const PAGES = ['ghi', 'anh', 'thang'] as const;
+export type Page = typeof PAGES[number];
+
 export type RuleResult = 'ok' | 'invalid' | 'finger';
 
 /**
@@ -215,17 +220,25 @@ export type RuleResult = 'ok' | 'invalid' | 'finger';
 export async function saveRule(db: D1Database, s: Session, url: URL, body: Body): Promise<RuleResult> {
   const minutes = body?.minutes;
   if (minutes !== null && !(Number.isInteger(minutes) && (minutes as number) >= 0 && (minutes as number) <= MAX_MINUTES)) return 'invalid';
+  // Trang mở từ trước bản có mục này không gửi `free`: giữ nguyên.
+  const free = body?.free === undefined ? s.free : body.free;
+  if (!Array.isArray(free) || !free.every((p) => (PAGES as readonly unknown[]).includes(p))) return 'invalid';
   const next = minutes as number | null;
-  const weaker = s.minutes !== null && (next === null || next > s.minutes);
+  const weaker = s.minutes !== null && (next === null || next > s.minutes || free.some((p) => !s.free.includes(p as string)));
   if (weaker && (await keysOf(db, s.chatId)).length) {
     const id = await checkKey(db, s, url, body);
     if (id === null) return 'finger';
     await useKey(db, s, id);
   }
-  await db.prepare(
-    `INSERT INTO web_lock_rule (chat_id, minutes) VALUES (?, ?)
-     ON CONFLICT(chat_id) DO UPDATE SET minutes = excluded.minutes`,
-  ).bind(s.chatId, next ?? -1).run();
+  await db.batch([
+    db.prepare(
+      `INSERT INTO web_lock_rule (chat_id, minutes) VALUES (?, ?)
+       ON CONFLICT(chat_id) DO UPDATE SET minutes = excluded.minutes`,
+    ).bind(s.chatId, next ?? -1),
+    db.prepare('DELETE FROM web_lock_free WHERE chat_id = ?').bind(s.chatId),
+    ...[...new Set(free)].map((page) =>
+      db.prepare('INSERT INTO web_lock_free (chat_id, page) VALUES (?, ?)').bind(s.chatId, page)),
+  ]);
   await keepOpen(db, s, next);
   return 'ok';
 }

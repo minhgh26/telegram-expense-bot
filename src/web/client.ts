@@ -37,7 +37,7 @@ async function api(path, body, more) {
   const data = await res.json().catch(() => ({ error: 'Máy chủ đang lỗi. Bạn thử lại sau ít phút.' }));
   if (res.status === 401 && path !== 'login') { showLogin(); throw new Error(data.error); }
   // Câu trả lời về muộn của yêu cầu gửi trước lần mở khoá vừa rồi thì không tính.
-  if (res.status === 423) { if (!locked && sentAt === unlocks) relock(false); throw new Error(data.error); }
+  if (res.status === 423) { if (!locked && sentAt === unlocks) relock(false); throw Object.assign(new Error(data.error), { shut: true }); }
   if (!res.ok && !data.choices) throw Object.assign(new Error(data.error), { status: res.status });
   return data;
 }
@@ -60,27 +60,20 @@ function categoryBadge(label) {
 }
 
 // ── Đăng nhập ──────────────────────────────────────────────
-function clearNumbers() {
-  for (const id of ['frequent-list', 'spend', 'others', 'due', 'entries', 'past-steps']) $(id).replaceChildren();
+function clearMonth() {
+  for (const id of ['spend', 'others', 'due', 'entries', 'past-steps']) $(id).replaceChildren();
   $('history').hidden = true;
   $('past-title').textContent = $('past-now').textContent = '';
   if ($('past').matches(':popover-open')) $('past').hidePopover();
   past = null;
-  $('frequent').hidden = true;
   $('total').textContent = '…';
   $('compare').textContent = '';
 }
-
-/** Phần nào của màn hình ngoài cửa đang hiện: vân tay, ô nhập mã, hay lời mời cài vân tay. */
-function door(...parts) {
-  for (const id of ['lock', 'login-code', 'enrol']) $(id).hidden = !parts.includes(id);
+function clearFrequent() {
+  $('frequent-list').replaceChildren();
+  $('frequent').hidden = true;
 }
-
-function showLogin() {
-  clearNumbers();
-  locked = false;
-  door('login-code');
-  $('login-error').textContent = '';
+function clearSlips() {
   if ($('photo-big').matches(':popover-open')) $('photo-big').hidePopover();
   for (const s of slips) clearTimeout(s.leaveTimer);
   // Chỉ giữ ảnh chưa gửi được: đăng nhập lại là gửi tiếp.
@@ -90,9 +83,24 @@ function showLogin() {
   $('slip-pic').replaceChildren();
   for (const id of ['slip-amount', 'slip-description']) { $(id).value = ''; delete $(id).dataset.was; }
   $('slip-day').lastChild.textContent = '';
+  $('slips-count').textContent = '';
+  $('photo-big').firstElementChild.width = 1;
+}
+
+/** Phần nào của màn hình ngoài cửa đang hiện: vân tay, ô nhập mã, hay lời mời cài vân tay. */
+function door(...parts) {
+  for (const id of ['lock', 'login-code', 'enrol']) $(id).hidden = !parts.includes(id);
+}
+
+function showLogin() {
+  clearMonth();
+  clearFrequent();
+  clearSlips();
+  locked = false;
+  door('login-code');
+  $('login-error').textContent = '';
   $('toast').hidden = true;
   $('toast').replaceChildren();
-  $('photo-big').firstElementChild.width = 1;
   if (cal.matches(':popover-open')) cal.hidePopover();
   for (const id of ['add', 'month', 'inbox', 'settings', 'tabs', 'month-fold']) $(id).hidden = true;
   $('login').hidden = false;
@@ -112,6 +120,7 @@ $('login-form').addEventListener('submit', async (e) => {
     // Đang khoá mà mở bằng mã thì về đúng chỗ đang xem.
     if (!locked || !PAGES[location.hash.slice(1)]) history.replaceState(null, '', slips.length ? '/web#anh' : '/web#ghi');
     locked = false;
+    $('tabs').hidden = true;
     rule = await api('lock');
     if (canScan && rule.minutes !== null) { $('login-error').textContent = ''; door('enrol'); } else enter();
   } catch (err) {
@@ -126,8 +135,9 @@ $('login-form').addEventListener('submit', async (e) => {
 const canScan = !!window.PublicKeyCredential;
 const MINUTE = 60000;
 let locked = false;
-/** Cài đặt khoá: minutes (null = tắt), mine (máy này đã cài vân tay), any (có máy nào đó đã cài). */
-let rule = { minutes: 5 };
+/** Cài đặt khoá: minutes (null = tắt), mine (máy này đã cài vân tay), any (có máy nào đó đã cài),
+    free (trang không cần vân tay). */
+let rule = { minutes: 5, free: [] };
 let lastTouch = 0;
 let lastStay = 0;
 let leftAt = 0;
@@ -136,7 +146,13 @@ let scanning = false;
 let unlocks = 0;
 /** Lời báo rời trang đang trên đường tới máy chủ. */
 let leaving = null;
-const inside = () => !$('tabs').hidden;
+/** Lần hỏi khoá mới nhất, và đã quá giờ mà chưa kịp bảo máy chủ khoá. */
+let asks = 0;
+let overdue = false;
+/** Đang xem một trang, không phải đứng ở màn hình đăng nhập hay màn hình khoá. */
+const inside = () => $('login').hidden;
+/** Dùng được trang này không. Đang khoá thì chỉ dùng được trang đã bỏ khoá; máy chủ cũng chặn đúng như vậy. */
+const may = (page) => !locked || rule.free.includes(page);
 
 const bytesOf = (b64) => Uint8Array.from(atob(b64.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 const textOf = (buffer) => btoa(String.fromCharCode(...new Uint8Array(buffer))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -203,31 +219,53 @@ function showLock() {
   showLogin();
   locked = true;
   door();
+  // Còn trang không khoá thì thanh dưới vẫn ở đó để sang.
+  $('tabs').hidden = !rule.free.length;
+}
+/** Khoá trong lúc đang ở trang không cần vân tay: trang này giữ nguyên, số liệu các trang khác thì xoá đi. */
+function lockRest() {
+  locked = true;
+  if (!may('thang')) clearMonth();
+  if (!may('ghi')) clearFrequent();
+  if (!may('anh')) clearSlips();
+  layout(pageNow());
+  renderTray();
 }
 /**
  * Che ngay, rồi hỏi máy chủ xem còn mở không. "auto": hỏi vân tay luôn, khỏi phải bấm nút.
  * "due": đã biết chắc là hết giờ. Lời báo "đã rời trang" có thể đã rớt mạng, nên bảo máy chủ khoá luôn.
  */
 async function relock(auto, due) {
-  showLock();
+  const mine = ++asks;
+  if (due) overdue = true;
+  if (inside() && rule.free.includes(pageNow())) lockRest(); else showLock();
   await settle();
   // Lời báo rời trang mà tới sau lần quét sắp tới thì máy chủ khoá lại ngay sau khi vừa mở.
   await Promise.race([leaving, new Promise((done) => setTimeout(done, 5000))]);
   try {
-    rule = await api('lock');
+    if (mine !== asks) return;
+    const now = await api('lock');
+    if (mine !== asks) return;
+    rule = now;
     rule.at = Date.now();
     // Đặt 0 phút: tải lại trang cũng phải quét.
-    if (rule.open && (rule.minutes === 0 || (due && rule.minutes !== null))) { await api('lock-now', {}); rule.open = false; }
+    if (rule.open && (rule.minutes === 0 || (overdue && rule.minutes !== null))) { await api('lock-now', {}); rule.open = false; }
+    overdue = false;
   } catch (err) {
-    if (!locked) return;
+    if (!locked || mine !== asks || inside()) return;
     $('login-error').textContent = err.message;
     door('lock');
     $('lock-open').hidden = true;
     $('lock-retry').hidden = false;
     return;
   }
-  if (!locked) return;
+  if (!locked || mine !== asks) return;
   if (rule.open) { enter(); return; }
+  if (may(pageNow())) { if (inside()) lockRest(); else show(); return; }
+  // Máy khác vừa bật khoá cho trang đang xem.
+  if (inside()) showLock();
+  $('tabs').hidden = !rule.free.length;
+  markTab();
   const scannable = canScan && rule.any;
   door(scannable ? 'lock' : 'login-code');
   $('lock-open').hidden = !scannable;
@@ -245,7 +283,7 @@ const settle = () => Promise.race([
 /** Người dùng vừa chạm vào trang: mỗi phút báo máy chủ một lần. */
 function touch() {
   const now = Date.now();
-  if (!inside() || document.hidden || now - lastTouch > idleLimit()) return;
+  if (locked || !inside() || document.hidden || now - lastTouch > idleLimit()) return;
   lastTouch = now;
   if (rule.minutes === null || now - lastStay < MINUTE) return;
   lastStay = now;
@@ -256,33 +294,35 @@ for (const type of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'scroll'])
 
 // Để yên không ai chạm: hỏi máy chủ trước, vì có thể đang dùng trang này ở một thẻ khác.
 setInterval(async () => {
-  if (!inside() || document.hidden || scanning || Date.now() - lastTouch <= idleLimit()) return;
+  if (locked || !inside() || document.hidden || scanning || Date.now() - lastTouch <= idleLimit()) return;
   readLines();
   try { if ((await api('lock')).open) return; } catch { /* mất mạng: cứ khoá */ }
-  if (inside()) relock(false);
+  if (inside() && !locked) relock(false);
 }, 30000);
 
 async function leavePage() {
-  if (rule.minutes === null || !inside()) return;
+  if (rule.minutes === null || locked || !inside()) return;
   leftAt = Date.now();
   // Ảnh thu nhỏ của app lúc chuyển ứng dụng cũng không được lộ số.
-  if (rule.minutes === 0) document.documentElement.classList.add('away');
+  if (rule.minutes === 0 && !rule.free.includes(pageNow())) document.documentElement.classList.add('away');
   await settle();
   // Khung quét vân tay của máy cũng có thể che trang: đó không phải là rời trang.
   if (document.hidden && !scanning) leaving = api('stay', { left: true }).catch(() => {});
 }
-/** true = đã khoá, trang không cần tải lại gì nữa. */
+/** true = đã khoá trang đang xem, không cần tải lại gì nữa. */
 function comeBack() {
   const away = leftAt && Date.now() - leftAt;
-  const due = leftAt && !scanning && inside() && rule.minutes !== null && away >= rule.minutes * MINUTE;
+  const due = leftAt && !scanning && !locked && inside() && rule.minutes !== null && away >= rule.minutes * MINUTE;
   leftAt = 0;
   if (due) relock(true, true); else if (inside()) { lastTouch = Date.now(); lastStay = 0; touch(); }
   document.documentElement.classList.remove('away');
-  return due;
+  return due && !inside();
 }
 
 // ── Cài đặt khoá ───────────────────────────────────────────
+const LOCKABLE = ['ghi', 'anh', 'thang'];
 function drawRule() {
+  for (const page of LOCKABLE) $('lock-' + page).disabled = !$('lock-on').checked;
   $('lock-minutes').disabled = !$('lock-on').checked;
   $('lock-device').hidden = !canScan;
   $('lock-device').firstElementChild.textContent = rule.mine ? 'Máy này đã cài vân tay.'
@@ -292,9 +332,11 @@ function drawRule() {
 function fillRule() {
   $('lock-on').checked = rule.minutes !== null;
   $('lock-minutes').value = rule.minutes === null ? 5 : rule.minutes;
+  for (const page of LOCKABLE) $('lock-' + page).checked = !rule.free.includes(page);
   drawRule();
 }
-const ruleTyped = () => $('lock-on').checked + $('lock-minutes').value;
+const freeTyped = () => LOCKABLE.filter((page) => !$('lock-' + page).checked);
+const ruleTyped = () => [$('lock-on').checked, $('lock-minutes').value, ...freeTyped()].join();
 /** Hiện ngay cài đặt đang biết, rồi hỏi lại máy chủ vì máy khác có thể vừa đổi. Đang sửa dở thì giữ chỗ đang sửa. */
 async function openSettings() {
   $('lock-note').textContent = '';
@@ -317,15 +359,16 @@ $('lock-form').addEventListener('submit', async (e) => {
   if (scanning) return;
   const text = $('lock-minutes').value.trim();
   const minutes = $('lock-on').checked ? Number(text) : null;
+  const free = freeTyped();
   if (minutes !== null && (!/^\d+$/.test(text) || minutes > 1440)) { $('lock-note').textContent = 'Nhập số phút từ 0 đến 1440.'; return; }
   $('lock-save').disabled = true;
   $('lock-note').textContent = '';
   try {
-    // Tắt hay nới dài thì máy chủ đòi quét ngay lúc này, để người cầm máy đang mở không tự tắt được.
-    const weaker = rule.minutes !== null && (minutes === null || minutes > rule.minutes);
+    // Tắt, nới dài hay bỏ khoá một trang thì máy chủ đòi quét ngay lúc này, để người cầm máy đang mở không tự tắt được.
+    const weaker = rule.minutes !== null && (minutes === null || minutes > rule.minutes || free.some((p) => !rule.free.includes(p)));
     if (weaker && rule.any && !canScan) throw new Error('Trình duyệt này không quét được vân tay. Bạn đổi trên máy đã cài vân tay giúp.');
-    await api('lock-set', { minutes, ...(weaker && rule.any ? await scan() : {}) });
-    rule.minutes = minutes;
+    await api('lock-set', { minutes, free, ...(weaker && rule.any ? await scan() : {}) });
+    Object.assign(rule, { minutes, free });
     lastTouch = Date.now();
     if (inside()) toast(minutes === null ? 'Đã tắt khoá vân tay.' : minutes ? 'Đã lưu. Rời trang ' + minutes + ' phút là khoá.' : 'Đã lưu. Rời màn hình là khoá ngay.');
   } catch (err) { $('lock-note').textContent = err instanceof DOMException ? 'Cần quét vân tay để đổi. Bạn thử lại giúp.' : err.message; }
@@ -537,7 +580,7 @@ async function pumpAll() {
   clearTimeout(retryTimer);
   let wrote = false;
   let job;
-  while ($('login').hidden && (job = having('wait')[0])) {
+  while (inside() && may('ghi') && (job = having('wait')[0])) {
     job.state = 'send';
     renderTray();
     try {
@@ -548,7 +591,7 @@ async function pumpAll() {
     } catch (err) {
       offline = !!err.offline;
       // Mất mạng hoặc hết phiên: chưa rõ đã ghi chưa, giữ lại để gửi tiếp với đúng id này.
-      if (offline || !$('login').hidden) { job.state = 'wait'; break; }
+      if (offline || err.shut || !inside()) { job.state = 'wait'; break; }
       Object.assign(job, { state: 'fail', error: err.message, invalid: err.status === 422 });
     }
   }
@@ -691,7 +734,7 @@ function renderTray() {
   const waiting = having('wait', 'send');
   const stuck = having('ask', 'fail', 'gone');
   const opening = $('tray').hidden;
-  $('tray').hidden = !jobs.length || !$('login').hidden;
+  $('tray').hidden = !jobs.length || !inside() || !may('ghi');
   if (opening && !$('tray').hidden) motion($('tray'), [{ opacity: 0, translate: '0 10px' }, {}], 200, { easing: 'ease-out' });
   if (jobs.length) {
     const left = [...stuck, ...waiting];
@@ -875,13 +918,14 @@ function pollSlips() {
 }
 
 async function loadSlips(brief) {
+  if (!may('anh')) return;
   let list;
   try { list = await api(brief ? 'slips?brief' : 'slips'); } catch (err) {
     if (!err.offline) console.error(err);
     pollSlips();
     return;
   }
-  if (!$('login').hidden) return;
+  if (!inside() || !may('anh')) return;
   slipsLoaded = true;
   for (const r of list) if (goneSlips.has(r.id)) dropAgain(r.id);
   const known = new Map(slips.map((s) => [s.id, s]));
@@ -1226,13 +1270,16 @@ if (sw) {
 }
 
 async function loadTopCats() {
+  if (!may('ghi') && !may('anh')) return;
   try { topCats = await api('top-categories'); drawSlips(); } catch (err) { if (!err.offline) console.error(err); }
 }
 
 async function loadFrequent() {
+  if (!may('ghi')) return;
   let list;
   const version = orderVersion;
   try { list = await api('frequent'); } catch (err) { if (!err.offline) console.error(err); return; }
+  if (!may('ghi')) return;
   // Đang kéo, hoặc vừa kéo xong mà câu trả lời còn theo thứ tự cũ: bỏ, dropHeld sẽ tải lại.
   if (held || version !== orderVersion) return;
   $('frequent').hidden = false;
@@ -1464,7 +1511,7 @@ function dueText(d) {
 let loading = false;
 let again = false;
 // Đăng xuất trong lúc đang tải thì số liệu về muộn không được hiện lên trang đăng nhập.
-const mustBeIn = () => { if (!$('login').hidden) throw new Error('Đã đăng xuất.'); };
+const mustBeIn = () => { if (!inside() || !may('thang')) throw new Error('Đã đăng xuất.'); };
 async function loadMonth() {
   // Vừa ghi thêm khoản trong lúc đang tải: tải xong thì tải lại, không thì tổng thiếu khoản đó.
   if (loading) { again = true; return; }
@@ -1572,7 +1619,7 @@ async function loadEntries(more) {
   $('entries-more').disabled = true;
   try {
     const r = await api('history' + (more ? '?before=' + olderFrom : ''));
-    if (mine !== entriesAsk || !$('login').hidden) return;
+    if (mine !== entriesAsk || !inside() || !may('thang')) return;
     const rows = r.entries.map(entryRow);
     const ids = r.entries.map((e) => e.id);
     const old = [...$('entries').children];
@@ -1673,6 +1720,7 @@ let folded = false;
 try { folded = localStorage.getItem(FOLD) === '1'; } catch { /* trình duyệt chặn: mỗi lần mở lại hiện như thường */ }
 
 $('month-fold').addEventListener('click', () => {
+  if (!may('thang')) { location.hash = '#thang'; return; }
   folded = !$('month').hidden;
   try { if (folded) localStorage.setItem(FOLD, '1'); else localStorage.removeItem(FOLD); } catch { /* như trên */ }
   if (location.hash === '#thang') history.replaceState(null, '', '/web#ghi');
@@ -1687,22 +1735,38 @@ $('month-fold').addEventListener('click', () => {
 
 /** Trang nào đang hiện. */
 function layout(now) {
-  for (const [name, id] of Object.entries(PAGES)) $(id).hidden = name !== now && !(wide.matches && PAIR.includes(now) && PAIR.includes(name));
+  for (const [name, id] of Object.entries(PAGES)) $(id).hidden = name !== now && !(wide.matches && PAIR.includes(now) && PAIR.includes(name) && may(name));
   // Mở thẳng "Xem tháng này" thì vẫn hiện, dù đang ẩn.
   if (wide.matches && now === 'ghi' && folded) $('month').hidden = true;
-  $('month-fold').hidden = !wide.matches || !PAIR.includes(now);
+  $('month-fold').hidden = !wide.matches || !PAIR.includes(now) || !may('ghi');
   $('month-fold').querySelector('span').textContent = $('month').hidden ? 'Hiện tháng này' : 'Ẩn tháng này';
+}
+
+const pageNow = () => (Object.hasOwn(PAGES, location.hash.slice(1)) ? location.hash.slice(1) : 'ghi');
+
+/** Đánh dấu mục đang chọn ở thanh dưới. */
+function markTab() {
+  const now = pageNow();
+  // Máy tính: Tháng này nằm cạnh Ghi khoản nên không có mục riêng, trừ khi chỉ mình nó không khoá.
+  const alone = !may('ghi') && may('thang');
+  $('tab-thang').classList.toggle('alone', alone);
+  for (const name in PAGES) $('tab-' + name).removeAttribute('aria-current');
+  const tab = $('tab-' + (wide.matches && now === 'thang' && !alone ? 'ghi' : now));
+  tab.setAttribute('aria-current', 'page');
+  return tab;
 }
 
 function route() {
   if (location.hash.startsWith('#ma-')) { showLogin(); return; }
-  if (!inside()) return;
-  const now = Object.hasOwn(PAGES, location.hash.slice(1)) ? location.hash.slice(1) : 'ghi';
+  const now = pageNow();
+  if (!inside()) {
+    if (!locked) return;
+    if (may(now)) { show(); return; }
+  }
   const old = document.querySelector('#tabs [aria-current]');
+  const tab = markTab();
+  if (!may(now)) { relock(true); return; }
   layout(now);
-  const tab = $('tab-' + (wide.matches && now === 'thang' ? 'ghi' : now));
-  for (const name in PAGES) $('tab-' + name).removeAttribute('aria-current');
-  tab.setAttribute('aria-current', 'page');
   if (old && old !== tab) {
     // Trang mới trồi lên chứ không lướt ngang: lướt ngang làm trình duyệt điện thoại nới khung, đẩy lệch thanh dưới.
     slide(old, tab);
@@ -1716,32 +1780,40 @@ function route() {
   if (now === 'anh') { drawSlips(); polls = 0; loadSlips(); }
 }
 addEventListener('hashchange', route);
-wide.addEventListener('change', route);
+wide.addEventListener('change', () => { if (inside()) route(); });
 
+/** Ảnh vừa chia sẻ không tới được trang. */
+let lost = false;
 function start() {
   if (location.hash.startsWith('#ma-')) { showLogin(); return; }
   // Vừa bấm Chia sẻ từ app khác: ảnh gửi được khi đang khoá, nên không bật khung vân tay lên che.
   const shared = location.hash === '#chia-se';
-  if (shared) history.replaceState(null, '', '/web#anh');
+  lost = location.hash === '#anh-loi';
+  if (shared || lost) history.replaceState(null, '', '/web#anh');
   relock(!shared);
 }
 
 /** Vào trang sau khi máy chủ đã cho. "fresh": máy chủ vừa tính giờ lại từ đầu. */
-async function enter(fresh) {
+function enter(fresh) {
   locked = false;
   unlocks++;
   leftAt = 0;
+  overdue = false;
   lastTouch = Date.now();
   lastStay = fresh ? lastTouch : 0;
+  show();
+}
+
+/** Hiện trang đang chọn. Đang khoá mà trang đó không cần vân tay thì cũng vào bằng lối này. */
+async function show() {
   $('login').hidden = true;
   $('tabs').hidden = false;
   // Vào mà không phải quét thì giờ khoá vẫn đang đếm từ lần rời trang trước: báo ngay là đang dùng, không thì
   // tab đầu tiên cần số liệu sẽ bị đòi quét.
   touch();
-  const lost = location.hash === '#anh-loi';
-  if (lost) history.replaceState(null, '', '/web#anh');
   route();
   if (lost) toast('Chưa nhận được ảnh. Bạn chia sẻ lại lần nữa giúp.');
+  lost = false;
   pump();
   sendSlips();
   if ($('inbox').hidden) loadSlips();

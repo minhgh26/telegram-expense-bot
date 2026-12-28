@@ -1032,7 +1032,7 @@ describe('khoá vân tay', () => {
     expect(await t.status(cookie)).toBe(423);
     // Đề bài kèm sẵn trong câu trả lời: quét luôn được, không phải hỏi thêm.
     const { start, ...rest } = await t.lockOf(cookie) as { start: { challenge: string } };
-    expect(rest).toEqual({ open: false, minutes: 5, mine: true, any: true, add: true });
+    expect(rest).toEqual({ open: false, minutes: 5, mine: true, any: true, add: true, free: [] });
     expect((await t.post('unlock', cookie, await p.get(start.challenge))).status).toBe(200);
     vi.setSystemTime(NOW + 12 * MIN);
     expect((await t.start(cookie)).ask).toEqual([{ id: p.id, transports: ['internal'] }]);
@@ -1101,6 +1101,59 @@ describe('khoá vân tay', () => {
     expect([await t.status(a), await t.status(b), await t.status(other)]).toEqual([200, 200, 423]);
     expect((await t.post('lock-set', a, { minutes: 3 })).status).toBe(200);
     expect([await t.status(a), await t.status(b)]).toEqual([200, 423]);
+  });
+
+  it('bỏ khoá trang nào thì đang khoá chỉ làm được việc của trang đó; bỏ thì phải quét, khoá lại thì không', async () => {
+    const t = locked();
+    const a = await t.signIn();
+    const b = await t.signIn();
+    const other = await t.signIn(OTHER);
+    const p = await phone();
+    await t.install(a, p);
+    const proof = async () => p.get((await t.start(a)).challenge);
+    expect((await t.post('lock-set', a, { minutes: 5, free: ['anh'] })).status).toBe(403);
+    expect((await t.post('lock-set', a, { minutes: 5, free: ['anh'], ...await proof() })).status).toBe(200);
+    vi.setSystemTime(NOW + 6 * MIN);
+    expect(await t.lockOf(b)).toMatchObject({ open: false, free: ['anh'] });
+    const status = async (path: string, cookie: string) => (await t.call(`/web/api/${path}`, { cookie })).status;
+    expect([await status('slips', b), await status('frequent', b), await status('slips', other)]).toEqual([200, 423, 423]);
+    // Đang khoá thì không tự đổi được cài đặt, kể cả siết lại.
+    expect((await t.post('lock-set', b, { minutes: 5, free: ['anh', 'thang'] })).status).toBe(423);
+    expect((await t.unlock(a, p)).status).toBe(200);
+    // Trang mở từ bản cũ không gửi mục này: giữ nguyên.
+    expect((await t.post('lock-set', a, { minutes: 4 })).status).toBe(200);
+    expect(await t.lockOf(a)).toMatchObject({ minutes: 4, free: ['anh'] });
+    expect((await t.post('lock-set', a, { minutes: 4, free: [] })).status).toBe(200);
+    expect(await status('slips', b)).toBe(423);
+  });
+
+  it('đang khoá: từng việc của máy chủ chỉ mở cho đúng trang cần nó', async () => {
+    const all = [...readFileSync('src/web/server.ts', 'utf8').matchAll(/case '((?:GET|POST) [a-z-]+)'/g)].map((m) => m[1]!);
+    expect(all.length).toBeGreaterThan(25);
+    const always = ['GET lock', 'POST key-start', 'POST unlock', 'POST slip'];
+    const pages: Record<string, string[]> = {
+      ghi: ['GET frequent', 'GET top-categories', 'POST order', 'POST quick', 'POST quick-hide', 'POST entry', 'POST flush'],
+      anh: ['GET slips', 'GET slip-image', 'GET top-categories', 'POST slip-read', 'POST slip-edit', 'POST slip-drop', 'POST slip-save', 'POST flush'],
+      thang: ['GET month', 'GET history', 'GET due', 'POST history-back', 'POST logout'],
+    };
+    for (const [page, may] of Object.entries({ '': [], ...pages })) {
+      const open: string[] = [];
+      for (const route of all) {
+        const t = locked();
+        const cookie = await t.signIn();
+        expect((await t.post('lock-set', cookie, { minutes: 5, free: page ? [page] : [] })).status).toBe(200);
+        await t.post('lock-now', cookie);
+        const [method, path] = route.split(' ');
+        const res = method === 'GET' ? await t.call(`/web/api/${path}`, { cookie }) : await t.post(path!, cookie);
+        if (res.status !== 423) open.push(route);
+      }
+      expect(open.sort()).toEqual([...always, ...may].sort());
+    }
+  });
+
+  it.each([['cai-dat'], 'anh', [['anh']], ['anh', 1], null].map((free) => [free]))('trang lạ %j → 422', async (free) => {
+    const t = locked();
+    expect((await t.post('lock-set', await t.signIn(), { minutes: 5, free })).status).toBe(422);
   });
 
   it.each([-1, 1441, 1.5, '5', undefined, {}, true])('số phút lạ %s → 422', async (minutes) => {

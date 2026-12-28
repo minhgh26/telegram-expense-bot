@@ -150,7 +150,7 @@ sau 30 ngày. `/web thoat all` kết thúc mọi phiên của mọi tài khoản
 
 **Khoá trang**:
 Trạng thái của một **phiên** còn đăng nhập nhưng phải quét vân tay (hoặc nhập **mã đăng nhập**) mới xem và ghi được. Khoá
-sau khi rời trang đủ số phút đã đặt. Khác với đăng xuất: phiên vẫn còn.
+sau khi rời trang đủ số phút đã đặt. Người dùng bỏ khoá được từng trang (Ghi khoản, Ảnh, Tháng này). Khác với đăng xuất: phiên vẫn còn.
 _Tránh_: "hết phiên", "đăng xuất".
 
 **Khoản hay ghi**:

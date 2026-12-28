@@ -143,6 +143,12 @@ export const HTML = `<!doctype html>
     <h2>Khoá vân tay</h2>
     <label class="lock-row"><span>Hỏi vân tay khi mở trang</span><input type="checkbox" id="lock-on" role="switch"></label>
     <label class="lock-row"><span>Hỏi lại sau khi rời trang (phút)<small>0 là rời màn hình thì khoá ngay</small></span><input id="lock-minutes" inputmode="numeric" maxlength="4"></label>
+    <fieldset id="lock-pages"><legend>Trang cần vân tay</legend>
+      <label class="lock-row"><span>Ghi khoản</span><input type="checkbox" id="lock-ghi" role="switch"></label>
+      <label class="lock-row"><span>Ảnh</span><input type="checkbox" id="lock-anh" role="switch"></label>
+      <label class="lock-row"><span>Tháng này</span><input type="checkbox" id="lock-thang" role="switch"></label>
+      <small>Trang nào tắt thì ai cầm máy cũng xem và sửa được trang đó. Cài đặt luôn cần vân tay.</small>
+    </fieldset>
     <div class="lock-row" id="lock-device"><span></span><button type="button" id="lock-enrol">Cài vân tay</button></div>
     <p id="lock-note" role="status"></p>
     <button class="main" id="lock-save">Lưu cài đặt</button>
@@ -383,12 +389,16 @@ button:disabled{opacity:.55}
 .lock-row{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:56px;padding:6px 0;border-bottom:1px solid var(--rule)}
 .lock-row small{display:block;color:var(--muted);font-size:13px}
 #lock-minutes{flex:none;width:76px;height:44px;border:0;border-radius:12px;background:var(--track);text-align:center;font-size:18px;font-weight:700}
-#lock-minutes:disabled{opacity:.45}
-#lock-on{appearance:none;flex:none;position:relative;width:50px;height:30px;margin:0;border-radius:15px;background:color-mix(in srgb,var(--ink) 28%,var(--card));cursor:pointer;transition:background .2s}
-#lock-on::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:translate .2s}
-#lock-on:checked{background:var(--brand2)}
-#lock-on:checked::after{translate:20px}
-:is(#lock-on,#lock-minutes):focus-visible{outline:3px solid var(--brand2);outline-offset:2px}
+#lock-form :disabled{opacity:.45}
+#lock-pages{margin:14px 0 0;padding:0;border:0}
+#lock-pages legend{padding:0;font-size:14px;font-weight:600;color:var(--muted)}
+#lock-pages .lock-row{min-height:48px}
+#lock-pages small{display:block;padding:8px 0;color:var(--muted);font-size:13px;border-bottom:1px solid var(--rule)}
+#lock-form [role=switch]{appearance:none;flex:none;position:relative;width:50px;height:30px;margin:0;border-radius:15px;background:color-mix(in srgb,var(--ink) 28%,var(--card));cursor:pointer;transition:background .2s}
+#lock-form [role=switch]::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:translate .2s}
+#lock-form [role=switch]:checked{background:var(--brand2)}
+#lock-form [role=switch]:checked::after{translate:20px}
+#lock-form :is([role=switch],#lock-minutes):focus-visible{outline:3px solid var(--brand2);outline-offset:2px}
 #lock-enrol{flex:none;background:var(--track);box-shadow:none;font-size:14px;font-weight:600}
 #lock-save{width:100%;margin:14px 0 0}
 #past-note.bad{color:var(--bad);font-weight:600}
@@ -512,7 +522,7 @@ body{padding:0 0 max(45px,var(--tray,0px))}
 body:has(>#add:not([hidden])){display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:24px;align-items:start;max-width:1240px;margin:0 auto;padding:24px 24px calc(24px + max(45px,var(--tray,0px)))}
 #add,#month{width:100%;max-width:none;margin:0}
 #tabs{position:static;order:-1;grid-column:1/-1;width:380px;margin:0 auto;border-radius:16px;box-shadow:var(--shade)}
-#tab-thang{display:none}
+#tab-thang:not(.alone){display:none}
 /* Nút ẩn/hiện nằm cùng hàng với thanh chọn trang, đứng yên một chỗ dù đang ẩn hay hiện. */
 #tabs,#month-fold{grid-row:1}
 #add,#month{grid-row:2}
@@ -521,9 +531,11 @@ body:has(>#add:not([hidden])){display:grid;grid-template-columns:minmax(0,5fr) m
 body:has(>#month[hidden])>#add{grid-column:1/-1;justify-self:center;max-width:560px}
 /* Thanh chờ nằm ở khoảng trống bên phải, không đè lên nút Lưu. */
 body:has(>#add:not([hidden])):has(>#month[hidden])>#tray{right:16px;width:min(460px,50vw - 304px)}
-body:has(>:is(#inbox,#settings):not([hidden])){display:flex;flex-direction:column;padding:24px 24px max(45px,var(--tray,0px))}
+body:has(>:is(#inbox,#settings):not([hidden])),body:has(>#add[hidden]):has(>#month:not([hidden])),body:has(>#login:not([hidden])):has(>#tabs:not([hidden])){display:flex;flex-direction:column;padding:24px 24px max(45px,var(--tray,0px))}
 #inbox{width:100%;max-width:940px;padding:24px 0 0}
 #settings{width:100%;max-width:560px;padding:24px 0 0}
+#add[hidden]~#month{max-width:820px;margin:24px auto 0}
+#login{width:100%}
 #inbox h1,#settings h1{font-size:28px}
 #lock-form{padding:22px 24px}
 #inbox header{margin-bottom:6px}
