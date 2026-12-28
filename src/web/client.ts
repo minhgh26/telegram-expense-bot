@@ -145,8 +145,8 @@ const keyList = (keys) => keys.map((k) => ({ type: 'public-key', id: bytesOf(k.i
 /** Hỏi vân tay. Trả về thứ máy chủ cần để kiểm. */
 async function scan() {
   scanning = true;
-  // Đề bài kèm sẵn trong lần hỏi khoá. Dùng một lần; để lâu quá thì xin cái mới.
-  const start = rule.start && Date.now() - rule.at < 4 * MINUTE ? rule.start : null;
+  // Đề bài kèm sẵn trong lần hỏi khoá. Dùng một lần; để lâu thì thẻ khác có thể đã xin đề mới, nên xin lại.
+  const start = rule.start && Date.now() - rule.at < 10000 ? rule.start : null;
   rule.start = null;
   try {
     const { challenge, ask } = start || await api('key-start', {});
@@ -249,7 +249,7 @@ function touch() {
   lastTouch = now;
   if (rule.minutes === null || now - lastStay < MINUTE) return;
   lastStay = now;
-  api('stay', {}).then((r) => { rule.minutes = r.minutes; }, () => { lastStay = 0; });
+  api('stay', {}).then((r) => { rule.minutes = r.minutes; }, () => { lastStay = now - MINUTE + 10000; });
 }
 const idleLimit = () => (rule.minutes === null ? Infinity : Math.max(rule.minutes, 5) * MINUTE);
 for (const type of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'scroll']) addEventListener(type, touch, { capture: true, passive: true });

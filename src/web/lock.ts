@@ -217,7 +217,11 @@ export async function saveRule(db: D1Database, s: Session, url: URL, body: Body)
   if (minutes !== null && !(Number.isInteger(minutes) && (minutes as number) >= 0 && (minutes as number) <= MAX_MINUTES)) return 'invalid';
   const next = minutes as number | null;
   const weaker = s.minutes !== null && (next === null || next > s.minutes);
-  if (weaker && (await keysOf(db, s.chatId)).length && !await checkKey(db, s, url, body)) return 'finger';
+  if (weaker && (await keysOf(db, s.chatId)).length) {
+    const id = await checkKey(db, s, url, body);
+    if (id === null) return 'finger';
+    await useKey(db, s, id);
+  }
   await db.prepare(
     `INSERT INTO web_lock_rule (chat_id, minutes) VALUES (?, ?)
      ON CONFLICT(chat_id) DO UPDATE SET minutes = excluded.minutes`,
