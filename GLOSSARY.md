@@ -148,6 +148,11 @@ _Tránh_: "mật khẩu" — không có mật khẩu nào cả.
 Một thiết bị đang đăng nhập trang web. Hết khi người dùng đăng xuất, sau 7 ngày không dùng, hoặc
 sau 30 ngày. `/web thoat all` kết thúc mọi phiên của mọi tài khoản được phép.
 
+**Khoá trang**:
+Trạng thái của một **phiên** còn đăng nhập nhưng phải quét vân tay (hoặc nhập **mã đăng nhập**) mới xem và ghi được. Khoá
+sau khi rời trang đủ số phút đã đặt. Khác với đăng xuất: phiên vẫn còn.
+_Tránh_: "hết phiên", "đăng xuất".
+
 **Khoản hay ghi**:
 Khoản có cùng nhóm, mô tả, số tiền và nguồn đã ghi từ 2 lần trong 90 ngày; trang web hiện thành nút
 bấm để điền sẵn vào ô nhập, chưa ghi. Người dùng tự thêm được khoản chưa

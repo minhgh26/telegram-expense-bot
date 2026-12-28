@@ -57,10 +57,23 @@ export const HTML = `<!doctype html>
   <form id="login-form" class="hero" autocomplete="off">
     <img src="/web/icon-192.png" alt="" width="72" height="72">
     <h1>Chi tiêu</h1>
+    <div id="lock" hidden>
+      <p>Trang đang khoá.</p>
+      <button type="button" class="main" id="lock-open">Quét vân tay</button>
+      <button type="button" class="main" id="lock-retry" hidden>Thử lại</button>
+      <button type="button" class="quiet" id="lock-code">Dùng mã từ Telegram</button>
+    </div>
+    <div id="enrol" hidden>
+      <p>Cài vân tay cho máy này, lần sau mở trang chỉ cần quét. Vân tay nằm lại trên máy, không gửi đi đâu.</p>
+      <button type="button" class="main" id="enrol-ok">Cài vân tay</button>
+      <button type="button" class="quiet" id="enrol-skip">Để sau</button>
+    </div>
+    <div id="login-code">
     <p>Gửi <b>/web</b> cho bot trên Telegram, chép mã rồi dán vào đây.</p>
     <label for="code">Mã đăng nhập</label>
     <input id="code" class="line" maxlength="20" autocapitalize="characters" autocomplete="one-time-code" spellcheck="false" placeholder="XXXX-XXXX-XXXX" required>
     <button class="main">Đăng nhập</button>
+    </div>
     <p id="login-error" class="error" role="alert"></p>
   </form>
 </main>
@@ -120,7 +133,7 @@ export const HTML = `<!doctype html>
   <section class="card wide" id="history" hidden><h2>Khoản đã ghi</h2><ul id="entries"></ul><button type="button" id="entries-more" hidden>Xem thêm</button></section>
   <section class="card wide"><h2>Tiền vào và để dành</h2><div id="others" class="rows"></div></section>
   <section class="card"><h2>Thẻ và ví chưa trả</h2><ul id="due" class="dues"></ul></section>
-  <section class="foot"><button id="reload" type="button">Tải lại</button><button id="logout" type="button">Đăng xuất</button></section>
+  <section class="foot"><button id="reload" type="button">Tải lại</button><button id="lock-setting" type="button">Khoá vân tay</button><button id="logout" type="button">Đăng xuất</button></section>
 </main>
 
 <p id="toast" role="status" hidden></p>
@@ -135,6 +148,16 @@ export const HTML = `<!doctype html>
 <div class="past-head"><div class="grow"><b id="past-title"></b><small id="past-now"></small></div><button type="button" id="past-close" aria-label="Đóng">${icon('close')}</button></div>
 <p id="past-note" role="status"></p>
 <ol id="past-steps"></ol>
+</div>
+<div id="lock-set" popover role="dialog" aria-labelledby="lock-title">
+<form id="lock-form" autocomplete="off">
+<div class="past-head"><b id="lock-title" class="grow">Khoá vân tay</b><button type="button" id="lock-close" aria-label="Đóng">${icon('close')}</button></div>
+<label class="lock-row"><span>Hỏi vân tay khi mở trang</span><input type="checkbox" id="lock-on" role="switch"></label>
+<label class="lock-row"><span>Hỏi lại sau khi rời trang (phút)<small>0 là rời màn hình thì khoá ngay</small></span><input id="lock-minutes" inputmode="numeric" maxlength="4"></label>
+<div class="lock-row" id="lock-device"><span></span><button type="button" id="lock-enrol">Cài vân tay</button></div>
+<p id="lock-note" role="status"></p>
+<button class="main" id="lock-save">Lưu cài đặt</button>
+</form>
 </div>
 <div id="photo-big" popover role="dialog" aria-label="Ảnh đang ghi, bấm để đóng"><canvas></canvas></div>
 <template id="bin"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="lid" d="M4.5 6.5h15M9.5 6.5V4h5v2.5"/><path d="M6.5 9.5 7.4 20h9.2l.9-10.5M10.4 12.5v4.5M13.6 12.5v4.5"/></svg></template>
@@ -270,6 +293,8 @@ button{min-height:44px;border:0;border-radius:12px;background:var(--card);box-sh
 button:active{transform:scale(.98)}
 button:disabled{opacity:.55}
 .main{display:block;width:calc(100% - 28px);margin:12px 14px 0;min-height:48px;border-radius:14px;background:linear-gradient(135deg,var(--brand),var(--brand2));color:var(--on);font-weight:700;font-size:17px;box-shadow:0 4px 14px rgb(11 93 99/.3)}
+#login .quiet{display:block;width:100%;margin-top:10px;background:none;color:var(--on);box-shadow:none;text-decoration:underline;text-underline-offset:3px}
+.away body{visibility:hidden}
 #login .main{width:100%;margin:16px 0 0;min-height:52px;background:#fff;color:#0b5d63}
 .error{margin-top:14px;font-weight:600}
 
@@ -340,13 +365,25 @@ button:disabled{opacity:.55}
 #entries .sum{flex:none;font-weight:600;font-variant-numeric:tabular-nums}
 #entries :is(.undone,.removed) .grow b,#entries :is(.undone,.removed) .sum{color:var(--muted);text-decoration:line-through}
 #entries-more{width:100%;margin-top:6px;background:var(--track);box-shadow:none;font-size:14px}
-#past{position:fixed;inset:auto 8px calc(8px + env(safe-area-inset-bottom));width:auto;max-width:504px;max-height:78vh;overflow-y:auto;overscroll-behavior:contain;margin:0 auto;padding:14px 16px 16px;border:0;border-radius:22px;background:var(--card);color:var(--ink);box-shadow:0 0 0 1px var(--rule),0 12px 40px rgb(6 30 32/.28)}
-#past::backdrop{background:rgb(6 24 26/.35)}
+#past,#lock-set{position:fixed;inset:auto 8px calc(8px + env(safe-area-inset-bottom));width:auto;max-width:504px;max-height:78vh;overflow-y:auto;overscroll-behavior:contain;margin:0 auto;padding:14px 16px 16px;border:0;border-radius:22px;background:var(--card);color:var(--ink);box-shadow:0 0 0 1px var(--rule),0 12px 40px rgb(6 30 32/.28)}
+#past::backdrop,#lock-set::backdrop{background:rgb(6 24 26/.35)}
 .past-head{display:flex;align-items:center;gap:12px}
-#past-title{font-size:17px}
-#past-close{display:grid;place-items:center;flex:none;width:44px;padding:0;margin-right:-10px;background:none;box-shadow:none;color:var(--muted)}
+#past-title,#lock-title{font-size:17px}
+#past-close,#lock-close{display:grid;place-items:center;flex:none;width:44px;padding:0;margin-right:-10px;background:none;box-shadow:none;color:var(--muted)}
 #past-note{margin:8px 0 0;padding:9px 12px;border-radius:12px;background:var(--track);font-size:14px}
 #past-note:empty{display:none}
+#lock-note{margin-top:8px;font-size:14px;font-weight:600}
+.lock-row{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:56px;padding:6px 0;border-bottom:1px solid var(--rule)}
+.lock-row small{display:block;color:var(--muted);font-size:13px}
+#lock-minutes{flex:none;width:76px;height:44px;border:0;border-radius:12px;background:var(--track);text-align:center;font-size:18px;font-weight:700}
+#lock-minutes:disabled{opacity:.45}
+#lock-on{appearance:none;flex:none;position:relative;width:50px;height:30px;margin:0;border-radius:15px;background:color-mix(in srgb,var(--ink) 28%,var(--card));cursor:pointer;transition:background .2s}
+#lock-on::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:translate .2s}
+#lock-on:checked{background:var(--brand2)}
+#lock-on:checked::after{translate:20px}
+:is(#lock-on,#lock-minutes):focus-visible{outline:3px solid var(--brand2);outline-offset:2px}
+#lock-enrol{flex:none;background:var(--track);box-shadow:none;font-size:14px;font-weight:600}
+#lock-save{width:100%;margin:14px 0 0}
 #past-note.bad{color:var(--bad);font-weight:600}
 #past-steps{margin-top:10px}
 #past-steps li{position:relative;display:flex;align-items:center;gap:10px;min-height:52px;padding:6px 0 6px 22px;font-size:15px;line-height:1.3}
@@ -495,7 +532,7 @@ body:has(>#inbox:not([hidden])){display:flex;flex-direction:column;padding:24px 
 #trash{max-width:360px;bottom:16px}
 #cal{inset:auto;width:316px;margin:0;border-radius:18px}
 #cal::backdrop{background:none}
-#past{inset:0;width:460px;height:fit-content;margin:auto}
+#past,#lock-set{inset:0;width:460px;height:fit-content;margin:auto}
 #entries{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:28px}
 #entries li:nth-child(2){border-top:0}
 #entries-more{width:auto}
