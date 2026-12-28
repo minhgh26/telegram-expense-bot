@@ -36,8 +36,9 @@ async function api(path, body, more) {
   }
   const data = await res.json().catch(() => ({ error: 'Máy chủ đang lỗi. Bạn thử lại sau ít phút.' }));
   if (res.status === 401 && path !== 'login') { showLogin(); throw new Error(data.error); }
-  // Câu trả lời về muộn của yêu cầu gửi trước lần mở khoá vừa rồi thì không tính.
-  if (res.status === 423) { if (!locked && sentAt === unlocks) relock(false); throw Object.assign(new Error(data.error), { shut: true }); }
+  // Câu trả lời về muộn của yêu cầu gửi trước lần mở khoá vừa rồi thì không tính. Đang ở trang
+  // không khoá mà vẫn bị chặn: máy khác vừa bật khoá cho trang này, nên hỏi lại.
+  if (res.status === 423) { if (sentAt === unlocks && (!locked || inside())) relock(false); throw Object.assign(new Error(data.error), { shut: true }); }
   if (!res.ok && !data.choices) throw Object.assign(new Error(data.error), { status: res.status });
   return data;
 }
@@ -119,8 +120,7 @@ $('login-form').addEventListener('submit', async (e) => {
     $('code').value = '';
     // Đang khoá mà mở bằng mã thì về đúng chỗ đang xem.
     if (!locked || !PAGES[location.hash.slice(1)]) history.replaceState(null, '', slips.length ? '/web#anh' : '/web#ghi');
-    locked = false;
-    $('tabs').hidden = true;
+    showLogin();
     rule = await api('lock');
     if (canScan && rule.minutes !== null) { $('login-error').textContent = ''; door('enrol'); } else enter();
   } catch (err) {
@@ -229,6 +229,7 @@ function lockRest() {
   if (!may('ghi')) clearFrequent();
   if (!may('anh')) clearSlips();
   layout(pageNow());
+  markTab();
   renderTray();
 }
 /**
@@ -238,8 +239,11 @@ function lockRest() {
 async function relock(auto, due) {
   const mine = ++asks;
   if (due) overdue = true;
+  // Việc vừa bấm phải lên đường trước khi màn hình bị xoá, kể cả tờ còn trong mấy giây chờ hoàn tác.
+  if (inside()) { readLines(); commitAll(); }
+  const sent = settle();
   if (inside() && rule.free.includes(pageNow())) lockRest(); else showLock();
-  await settle();
+  await sent;
   // Lời báo rời trang mà tới sau lần quét sắp tới thì máy chủ khoá lại ngay sau khi vừa mở.
   await Promise.race([leaving, new Promise((done) => setTimeout(done, 5000))]);
   try {
@@ -304,7 +308,7 @@ async function leavePage() {
   if (rule.minutes === null || locked || !inside()) return;
   leftAt = Date.now();
   // Ảnh thu nhỏ của app lúc chuyển ứng dụng cũng không được lộ số.
-  if (rule.minutes === 0 && !rule.free.includes(pageNow())) document.documentElement.classList.add('away');
+  if (rule.minutes === 0 && Object.entries(PAGES).some(([page, id]) => !$(id).hidden && !rule.free.includes(page))) document.documentElement.classList.add('away');
   await settle();
   // Khung quét vân tay của máy cũng có thể che trang: đó không phải là rời trang.
   if (document.hidden && !scanning) leaving = api('stay', { left: true }).catch(() => {});
@@ -609,6 +613,7 @@ async function pumpAll() {
 let flushing = false;
 let flushAgain = false;
 async function flush() {
+  if (!may('ghi') && !may('anh')) return;
   if (flushing) { flushAgain = true; return; }
   flushing = true;
   let left = Infinity;
@@ -1551,7 +1556,7 @@ async function loadMonth() {
     if (!due.length) $('due').append(el('li', '', 'Chưa đặt hạn trả nào. Gửi /han cho bot để đặt.'));
     else $('due').append(el('li', '', el('small', '', 'Cộng từ khoản đã ghi, chưa gồm phí và lãi. Đối chiếu với app trước khi trả.')));
   } catch (err) {
-    toast(err.message);
+    if (may('thang')) toast(err.message);
   }
   loading = false;
   $('reload').disabled = false;
@@ -1674,6 +1679,7 @@ $('past').addEventListener('toggle', (e) => { if (e.newState === 'closed' && !re
 
 async function goBack(s) {
   if (reverting) return;
+  const gone = () => !inside() || !may('thang');
   reverting = true;
   const { id, now: { description } } = past;
   drawPast(past);
@@ -1688,20 +1694,20 @@ async function goBack(s) {
     text = err.offline ? 'Mất kết nối, chưa rõ đã đổi xong chưa. Bạn xem lại sau ít giây.' : err.message;
   }
   reverting = false;
-  if (!$('login').hidden) return;
+  if (gone()) return;
   if ($('past').matches(':popover-open') && past && past.id === id) pastNote(text, bad);
   else { past = null; toast(description + ': ' + text); }
   try {
     const e = await api('history?id=' + id);
-    if (!$('login').hidden) return;
+    if (gone()) return;
     const row = document.querySelector('#entries [data-id="' + id + '"]');
     if (row) row.replaceWith(entryRow(e));
     if (past && past.id === id) drawPast(e);
   } catch (err) {
     console.error(err);
-    if (past && past.id === id && $('login').hidden) drawPast(past);
+    if (past && past.id === id && !gone()) drawPast(past);
   }
-  if (!$('login').hidden) return;
+  if (gone()) return;
   // Lấy lại khoản đã hoàn tác thì nó còn phải vào Excel.
   if (!bad) { flush(); loadMonth(); }
 }
