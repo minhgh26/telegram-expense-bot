@@ -10,6 +10,7 @@ import { CLIENT_JS, SW_JS } from '../src/web/client';
 import { HTML, MANIFEST } from '../src/web/page';
 import { failureReason } from '../src/ai/ask';
 import { readAmount } from '../src/web/photo';
+import { rawSignature } from '../src/web/lock';
 
 const CHAT = 111;
 const OTHER = 222;
@@ -17,12 +18,19 @@ const NOW = Date.UTC(2026, 7, 10, 5, 0); // 12:00 ngày 10/08/2026 giờ VN
 const ORIGIN = 'https://bot.example.workers.dev';
 const DAY = 86_400_000;
 
-/** `migrated: false` = D1 trên cloud chưa chạy migration 0006, bot phải tự tạo bảng. */
-function setup({ migrated = true } = {}) {
+/**
+ * `migrated: false` = D1 trên cloud chưa chạy migration 0006 và 0016, bot phải tự tạo bảng.
+ * `lock: false` = người dùng đã tắt khoá vân tay, để các test khác tua thời gian thoải mái.
+ */
+function setup({ migrated = true, lock = false } = {}) {
   const sqlite = new DatabaseSync(':memory:');
   for (const f of readdirSync('migrations').sort()) {
-    if (!migrated && f.startsWith('0006')) continue;
+    if (!migrated && /^00(06|16)/.test(f)) continue;
     sqlite.exec(readFileSync(`migrations/${f}`, 'utf8'));
+  }
+  if (!lock) {
+    sqlite.exec('CREATE TABLE IF NOT EXISTS web_lock_rule (chat_id INTEGER PRIMARY KEY, minutes INTEGER NOT NULL)');
+    sqlite.exec(`INSERT INTO web_lock_rule VALUES (${CHAT}, -1), (${OTHER}, -1)`);
   }
   sqlite.prepare('INSERT INTO ms_token VALUES (1, ?, ?, ?)').run('RT', 'AT', NOW + 365 * DAY);
   const env = {
@@ -946,5 +954,241 @@ describe('mã chạy trong trình duyệt', () => {
   it('khung trang không có script, style hay sự kiện viết thẳng (CSP sẽ chặn)', () => {
     expect(HTML).not.toMatch(/<style|\sstyle=|\son\w+=|<script>/);
     for (const [, id] of CLIENT_JS.matchAll(/\$\('([\w-]+)'\)/g)) expect(HTML).toContain(`id="${id}"`);
+  });
+});
+
+const b64 = (b: Uint8Array | ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const utf8 = (v: string) => new TextEncoder().encode(v);
+const sha = async (b: Uint8Array) => new Uint8Array(await crypto.subtle.digest('SHA-256', b as Uint8Array<ArrayBuffer>));
+/** Hai số 32 byte → DER, như máy thật gửi. */
+const der = (raw: Uint8Array) => {
+  const int = (n: Uint8Array) => {
+    let v = [...n];
+    while (v.length > 1 && v[0] === 0) v = v.slice(1);
+    if (v[0]! & 0x80) v = [0, ...v];
+    return [2, v.length, ...v];
+  };
+  const body = [...int(raw.subarray(0, 32)), ...int(raw.subarray(32))];
+  return new Uint8Array([0x30, body.length, ...body]);
+};
+
+type Bend = { origin?: string; host?: string; flags?: number; type?: string; challenge?: string; count?: number };
+/** Một máy có đầu đọc vân tay. `Bend` làm sai từng phần để thử máy chủ. */
+async function phone(alg: -7 | -257 = -7) {
+  const algo = alg === -7 ? { name: 'ECDSA', namedCurve: 'P-256' }
+    : { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]) };
+  const pair = await crypto.subtle.generateKey(algo, true, ['sign', 'verify']) as CryptoKeyPair;
+  const raw = crypto.getRandomValues(new Uint8Array(32));
+  const id = b64(raw);
+  let count = 0;
+  const parts = async (type: string, challenge: string, flags: number, o: Bend) => {
+    const head = new Uint8Array(37);
+    head.set(await sha(utf8(o.host ?? new URL(ORIGIN).hostname)));
+    head[32] = o.flags ?? flags;
+    new DataView(head.buffer).setUint32(33, o.count ?? ++count);
+    return { head, client: utf8(JSON.stringify({ type: o.type ?? type, challenge: o.challenge ?? challenge, origin: o.origin ?? ORIGIN, crossOrigin: false })) };
+  };
+  return {
+    id,
+    async create(challenge: string, o: Bend = {}) {
+      const { head, client } = await parts('webauthn.create', challenge, 0x45, o);
+      const auth = new Uint8Array([...head, ...new Uint8Array(16), 0, 32, ...raw]);
+      const key = b64(await crypto.subtle.exportKey('spki', pair.publicKey) as ArrayBuffer);
+      return { id, key, alg, auth: b64(auth), client: b64(client), transports: ['internal', 'lạ'] };
+    },
+    async get(challenge: string, o: Bend = {}) {
+      const { head, client } = await parts('webauthn.get', challenge, 0x05, o);
+      const signed = new Uint8Array([...head, ...await sha(client)]);
+      const sig = new Uint8Array(await crypto.subtle.sign(alg === -7 ? { name: 'ECDSA', hash: 'SHA-256' } : algo, pair.privateKey, signed));
+      return { id, auth: b64(head), client: b64(client), signature: b64(alg === -7 ? der(sig) : sig) };
+    },
+  };
+}
+
+describe('khoá vân tay', () => {
+  const MIN = 60_000;
+  const locked = (o: Parameters<typeof setup>[0] = {}) => {
+    const t = setup({ lock: true, ...o });
+    const post = (path: string, cookie: string, body: unknown = {}) => t.call(`/web/api/${path}`, { cookie, body });
+    const status = async (cookie: string) => (await t.call('/web/api/frequent', { cookie })).status;
+    const state = async (cookie: string) => (await t.call('/web/api/lock', { cookie })).json();
+    const start = async (cookie: string) => (await post('key-start', cookie)).json() as Promise<{ challenge: string; ask: { id: string; transports: string[] }[]; all: unknown[] }>;
+    const install = async (cookie: string, p: Awaited<ReturnType<typeof phone>>, o: Bend = {}) =>
+      post('key-add', cookie, await p.create((await start(cookie)).challenge, o));
+    const unlock = async (cookie: string, p: Awaited<ReturnType<typeof phone>>, o: Bend = {}) =>
+      post('unlock', cookie, await p.get((await start(cookie)).challenge, o));
+    return { ...t, post, status, lockOf: state, start, install, unlock };
+  };
+
+  it.each([-7, -257] as const)('cài rồi quét là mở, khoá lại khi hết giờ (thuật toán %s), kể cả D1 chưa chạy migration', async (alg) => {
+    const t = locked({ migrated: false });
+    const cookie = await t.signIn();
+    expect(await t.status(cookie)).toBe(200);
+    const p = await phone(alg);
+    expect((await t.install(cookie, p)).status).toBe(200);
+    expect(t.state.replies.at(-1)!.text).toContain('Vừa cài vân tay');
+    expect(t.state.replies.at(-1)!.markup).toContain('web:out');
+    vi.setSystemTime(NOW + 6 * MIN);
+    expect(await t.status(cookie)).toBe(423);
+    expect(await t.lockOf(cookie)).toEqual({ open: false, minutes: 5, mine: true, any: true });
+    expect((await t.start(cookie)).ask).toEqual([{ id: p.id, transports: ['internal'] }]);
+    expect((await t.unlock(cookie, p)).status).toBe(200);
+    expect(await t.status(cookie)).toBe(200);
+  });
+
+  it('đang khoá: mọi việc bị chặn, trừ gửi ảnh vào hàng chờ; ảnh gửi rồi cũng không xem lại được', async () => {
+    const t = locked();
+    const cookie = await t.signIn();
+    vi.setSystemTime(NOW + 6 * MIN);
+    vi.mocked(fetch).mockClear();
+    for (const p of ['frequent', 'month', 'due', 'history', 'slips', 'slip-image?id=x', 'top-categories']) {
+      const r = await t.call(`/web/api/${p}`, { cookie });
+      expect([p, r.status, await r.json()]).toEqual([p, 423, { error: 'Trang đang khoá.' }]);
+    }
+    for (const p of ['entry', 'order', 'quick', 'quick-hide', 'history-back', 'flush', 'slip-read', 'slip-edit', 'slip-drop', 'slip-save', 'logout', 'stay', 'lock-set', 'key-add']) {
+      expect([p, (await t.post(p, cookie, entry())).status]).toEqual([p, 423]);
+    }
+    expect(fetch).not.toHaveBeenCalled();
+    const image = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==';
+    const r = await t.post('slip', cookie, { id: crypto.randomUUID(), image, thumb: image });
+    expect([r.status, await r.json()]).toEqual([200, { status: 'saved' }]);
+    expect((await t.call('/web/api/slips', { cookie })).status).toBe(423);
+  });
+
+  it('còn dùng thì không khoá; rời trang thì khoá sau đúng số phút đã đặt', async () => {
+    const t = locked();
+    const cookie = await t.signIn();
+    for (let m = 1; m <= 20; m++) {
+      vi.setSystemTime(NOW + m * MIN);
+      expect((await t.post('stay', cookie)).status).toBe(200);
+    }
+    await t.post('stay', cookie, { left: true });
+    vi.setSystemTime(NOW + 25 * MIN - 1);
+    expect(await t.status(cookie)).toBe(200);
+    vi.setSystemTime(NOW + 25 * MIN);
+    expect(await t.status(cookie)).toBe(423);
+    // Đã khoá thì báo "còn dùng" cũng không mở lại được.
+    expect((await t.post('stay', cookie)).status).toBe(423);
+  });
+
+  it('đặt 0 phút: rời trang là khoá ngay', async () => {
+    const t = locked();
+    const cookie = await t.signIn();
+    expect((await t.post('lock-set', cookie, { minutes: 0 })).status).toBe(200);
+    expect(await t.status(cookie)).toBe(200);
+    await t.post('stay', cookie, { left: true });
+    expect(await t.status(cookie)).toBe(423);
+  });
+
+  it('tắt hay nới dài phải quét vân tay; rút ngắn thì không; áp dụng cho mọi máy của tài khoản đó', async () => {
+    const t = locked();
+    const a = await t.signIn();
+    const b = await t.signIn();
+    const other = await t.signIn(OTHER);
+    const p = await phone();
+    await t.install(a, p);
+    for (const minutes of [null, 60]) expect((await t.post('lock-set', a, { minutes })).status).toBe(403);
+    expect((await t.post('lock-set', a, { minutes: 2 })).status).toBe(200);
+    expect(await t.lockOf(b)).toMatchObject({ minutes: 2 });
+    expect(await t.lockOf(other)).toMatchObject({ minutes: 5, any: false });
+    const proof = async () => p.get((await t.start(a)).challenge);
+    expect((await t.post('lock-set', a, { minutes: null, ...await proof() })).status).toBe(200);
+    vi.setSystemTime(NOW + DAY);
+    expect([await t.status(a), await t.status(b), await t.status(other)]).toEqual([200, 200, 423]);
+    expect((await t.post('lock-set', a, { minutes: 3 })).status).toBe(200);
+    expect([await t.status(a), await t.status(b)]).toEqual([200, 423]);
+  });
+
+  it.each([-1, 1441, 1.5, '5', undefined, {}, true])('số phút lạ %s → 422', async (minutes) => {
+    const t = locked();
+    expect((await t.post('lock-set', await t.signIn(), { minutes })).status).toBe(422);
+  });
+
+  it('vân tay sai kiểu gì cũng không mở', async () => {
+    const t = locked();
+    const cookie = await t.signIn();
+    const other = await t.signIn(OTHER);
+    const p = await phone();
+    const theirs = await phone();
+    await t.install(cookie, p);
+    await t.install(other, theirs);
+    vi.setSystemTime(NOW + 6 * MIN);
+    const bends: Bend[] = [
+      { origin: 'https://khac.example.workers.dev' }, { host: 'khac.example.workers.dev' }, { type: 'webauthn.create' },
+      { flags: 0x01 }, { flags: 0x04 }, { challenge: 'A'.repeat(43) }, { count: 1 }, { count: 0 },
+    ];
+    for (const o of bends) expect([o, (await t.unlock(cookie, p, o)).status]).toEqual([o, 403]);
+    // Máy của tài khoản khác, máy chưa cài, chữ ký của máy khác dưới tên máy này.
+    expect((await t.unlock(cookie, theirs)).status).toBe(403);
+    expect((await t.unlock(cookie, await phone())).status).toBe(403);
+    const fake = await theirs.get((await t.start(cookie)).challenge);
+    expect((await t.post('unlock', cookie, { ...fake, id: p.id })).status).toBe(403);
+    for (const body of [{}, { id: p.id }, { ...fake, signature: 'AAAA' }, { ...fake, client: b64(utf8('null')) }, { ...fake, auth: 'A' }]) {
+      expect((await t.post('unlock', cookie, body)).status).toBe(403);
+    }
+    expect(await t.status(cookie)).toBe(423);
+    expect((await t.unlock(cookie, p, { count: 50 })).status).toBe(200);
+  });
+
+  it('đề bài: dùng một lần, chỉ cho đúng phiên, hết hạn sau 5 phút', async () => {
+    const t = locked();
+    const cookie = await t.signIn();
+    const p = await phone();
+    await t.install(cookie, p);
+    const second = await t.signIn();
+    vi.setSystemTime(NOW + 6 * MIN);
+    const once = await p.get((await t.start(cookie)).challenge);
+    expect((await t.post('unlock', second, once)).status).toBe(403);
+    expect((await t.post('unlock', cookie, once)).status).toBe(200);
+    expect((await t.post('unlock', cookie, once)).status).toBe(403);
+    const { challenge } = await t.start(cookie);
+    vi.setSystemTime(NOW + 11 * MIN);
+    expect((await t.post('unlock', cookie, await p.get(challenge))).status).toBe(403);
+  });
+
+  it('cài vân tay: từ chối bản sai; không báo được qua Telegram thì không lưu', async () => {
+    const t = locked();
+    const cookie = await t.signIn();
+    const p = await phone();
+    for (const o of [{ flags: 0x41 }, { flags: 0x05 }, { origin: 'https://x.dev' }, { host: 'x.dev' }, { type: 'webauthn.get' }]) {
+      expect((await t.install(cookie, p, o)).status).toBe(400);
+    }
+    const good = await p.create((await t.start(cookie)).challenge);
+    expect((await t.post('key-add', cookie, { ...good, id: b64(new Uint8Array(32)) })).status).toBe(400);
+    t.state.telegramDown = true;
+    expect((await t.install(cookie, p)).status).toBe(503);
+    expect(t.sqlite.prepare('SELECT * FROM web_passkey').all()).toEqual([]);
+  });
+
+  it('mở bằng mã khi đang khoá: vào được, phiên cũ của máy này mất', async () => {
+    const t = locked();
+    const old = await t.signIn();
+    vi.setSystemTime(NOW + 6 * MIN);
+    const r = await t.call('/web/api/login', { cookie: old, body: { code: await t.newCode() } });
+    expect(await t.status(t.cookieOf(r))).toBe(200);
+    expect(await t.status(old)).toBe(401);
+  });
+
+  it('phiên có từ trước khi có khoá: khoá, không phải được vào', async () => {
+    const t = locked();
+    const cookie = await t.signIn();
+    t.sqlite.exec('DELETE FROM web_lock');
+    expect(await t.status(cookie)).toBe(423);
+    expect((await t.start(cookie)).challenge).toHaveLength(43);
+    expect(await t.status(cookie)).toBe(423);
+  });
+
+  it('đăng xuất tất cả gỡ luôn mọi vân tay', async () => {
+    const t = locked();
+    await t.install(await t.signIn(), await phone());
+    await t.press('web:out');
+    for (const table of ['web_passkey', 'web_lock']) expect(t.sqlite.prepare(`SELECT * FROM ${table}`).all()).toEqual([]);
+  });
+
+  it('chữ ký DER hỏng → null, không ném lỗi', () => {
+    for (const bad of [[], [0x30], [0x30, 0], [0x30, 2, 2, 0], [0x30, 3, 2, 5, 1], [0x30, 6, 2, 1, 1, 2, 9, 1], [0x31, 6, 2, 1, 1, 2, 1, 1]]) {
+      expect(rawSignature(new Uint8Array(bad))).toBeNull();
+    }
+    expect(rawSignature(new Uint8Array([0x30, 6, 2, 1, 1, 2, 1, 1]))).toHaveLength(64);
   });
 });

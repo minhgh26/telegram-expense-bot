@@ -35,6 +35,7 @@ async function api(path, body, more) {
   }
   const data = await res.json().catch(() => ({ error: 'Máy chủ đang lỗi. Bạn thử lại sau ít phút.' }));
   if (res.status === 401 && path !== 'login') { showLogin(); throw new Error(data.error); }
+  if (res.status === 423) { if (!locked) relock(false); throw new Error(data.error); }
   if (!res.ok && !data.choices) throw Object.assign(new Error(data.error), { status: res.status });
   return data;
 }
@@ -68,8 +69,17 @@ function clearNumbers() {
   $('compare').textContent = '';
 }
 
+/** Phần nào của màn hình ngoài cửa đang hiện: vân tay, ô nhập mã, hay lời mời cài vân tay. */
+function door(...parts) {
+  for (const id of ['lock', 'login-code', 'enrol']) $(id).hidden = !parts.includes(id);
+}
+
 function showLogin() {
   clearNumbers();
+  locked = false;
+  door('login-code');
+  $('login-error').textContent = '';
+  if ($('lock-set').matches(':popover-open')) $('lock-set').hidePopover();
   if ($('photo-big').matches(':popover-open')) $('photo-big').hidePopover();
   for (const s of slips) clearTimeout(s.leaveTimer);
   // Chỉ giữ ảnh chưa gửi được: đăng nhập lại là gửi tiếp.
@@ -98,12 +108,212 @@ $('login-form').addEventListener('submit', async (e) => {
   try {
     await api('login', { code: $('code').value });
     $('code').value = '';
-    history.replaceState(null, '', slips.length ? '/web#anh' : '/web#ghi');
-    await start();
+    // Đang khoá mà mở bằng mã thì về đúng chỗ đang xem.
+    if (!locked || !PAGES[location.hash.slice(1)]) history.replaceState(null, '', slips.length ? '/web#anh' : '/web#ghi');
+    locked = false;
+    rule = await api('lock');
+    if (canScan && rule.minutes !== null) { $('login-error').textContent = ''; door('enrol'); } else enter();
   } catch (err) {
     $('login-error').textContent = err.message;
   }
   button.disabled = false;
+});
+
+// ── Khoá bằng vân tay ──────────────────────────────────────
+// Máy chủ mới là nơi giữ khoá; ở đây chỉ che số liệu và hỏi vân tay. Đang khoá thì vẫn gửi được ảnh vào hàng chờ,
+// còn khoản chờ ghi và chữ đang gõ dở thì giữ nguyên tới khi mở khoá.
+const canScan = !!window.PublicKeyCredential;
+const MINUTE = 60000;
+let locked = false;
+/** Cài đặt khoá: minutes (null = tắt), mine (máy này đã cài vân tay), any (có máy nào đó đã cài). */
+let rule = { minutes: 5 };
+let lastTouch = 0;
+let lastStay = 0;
+let leftAt = 0;
+let scanning = false;
+const inside = () => !$('tabs').hidden;
+
+const bytesOf = (b64) => Uint8Array.from(atob(b64.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+const textOf = (buffer) => btoa(String.fromCharCode(...new Uint8Array(buffer))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const keyList = (keys) => keys.map((k) => ({ type: 'public-key', id: bytesOf(k.id), ...(k.transports.length ? { transports: k.transports } : {}) }));
+
+/** Hỏi vân tay. Trả về thứ máy chủ cần để kiểm. */
+async function scan() {
+  scanning = true;
+  try {
+    const { challenge, ask } = await api('key-start', {});
+    const { id, response: r } = await navigator.credentials.get({ publicKey: {
+      challenge: bytesOf(challenge), allowCredentials: keyList(ask), userVerification: 'required', timeout: 120000 } });
+    return { id, auth: textOf(r.authenticatorData), client: textOf(r.clientDataJSON), signature: textOf(r.signature) };
+  } finally { scanning = false; }
+}
+/** Lời của trình duyệt bằng tiếng Anh, nên chỉ dùng lời của mình. */
+const scanError = (err) => (err instanceof DOMException ? 'Chưa quét được vân tay. Bạn thử lại, hoặc dùng mã /web.' : err.message);
+
+async function unlock() {
+  if (scanning) return;
+  $('lock-open').disabled = true;
+  $('login-error').textContent = '';
+  try {
+    await api('unlock', await scan());
+    if (locked) { rule.mine = rule.any = true; enter(); }
+  } catch (err) { if (locked) $('login-error').textContent = scanError(err); }
+  $('lock-open').disabled = false;
+}
+
+/** Cài vân tay cho máy này. Máy đã cài từ trước thì chỉ cần quét để nhận lại. */
+async function enrol() {
+  scanning = true;
+  try {
+    const { challenge, all } = await api('key-start', {});
+    const here = await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().catch(() => false);
+    const { id, response: r } = await navigator.credentials.create({ publicKey: {
+      challenge: bytesOf(challenge), rp: { name: 'Chi tiêu' }, attestation: 'none', timeout: 120000,
+      user: { id: new TextEncoder().encode('chi-tieu'), name: 'Chi tiêu', displayName: 'Chi tiêu' },
+      pubKeyCredParams: [-7, -257].map((alg) => ({ type: 'public-key', alg })), excludeCredentials: keyList(all),
+      authenticatorSelection: { userVerification: 'required', residentKey: 'discouraged', ...(here ? { authenticatorAttachment: 'platform' } : {}) } } });
+    await api('key-add', { id, key: textOf(r.getPublicKey()), alg: r.getPublicKeyAlgorithm(), auth: textOf(r.getAuthenticatorData()),
+      client: textOf(r.clientDataJSON), transports: r.getTransports() });
+  } catch (err) {
+    if (err.name !== 'InvalidStateError') throw err;
+    await api('unlock', await scan());
+  } finally { scanning = false; }
+  rule.mine = rule.any = true;
+}
+$('enrol-ok').addEventListener('click', async () => {
+  if (scanning) return;
+  $('login-error').textContent = '';
+  try { await enrol(); if (!$('enrol').hidden) enter(); } catch (err) {
+    if (!$('enrol').hidden) $('login-error').textContent = err instanceof DOMException ? 'Chưa cài được. Bạn thử lại, hoặc để sau.' : err.message;
+  }
+});
+$('enrol-skip').addEventListener('click', () => { if (!scanning) enter(); });
+$('lock-open').addEventListener('click', unlock);
+$('lock-code').addEventListener('click', () => { door('login-code'); $('code').focus(); });
+
+function showLock() {
+  showLogin();
+  locked = true;
+  door();
+}
+/** Che ngay, rồi hỏi máy chủ xem còn mở không. "auto": hỏi vân tay luôn, khỏi phải bấm nút. */
+async function relock(auto) {
+  showLock();
+  await settle();
+  try {
+    rule = await api('lock');
+    // Đặt 0 phút: mở lại trang là phải quét, kể cả khi lời báo "đã rời trang" chưa kịp tới máy chủ.
+    if (rule.open && rule.minutes === 0) { await api('stay', { left: true }); rule.open = false; }
+  } catch (err) {
+    if (!locked) return;
+    $('login-error').textContent = err.message;
+    door('lock');
+    $('lock-open').hidden = true;
+    $('lock-retry').hidden = false;
+    return;
+  }
+  if (!locked) return;
+  if (rule.open) { enter(); return; }
+  const scannable = canScan && rule.any;
+  door(scannable ? 'lock' : 'login-code');
+  $('lock-open').hidden = !scannable;
+  $('lock-retry').hidden = true;
+  const left = having('wait').length;
+  if (left) $('login-error').textContent = 'Còn ' + left + ' khoản chờ ghi. Mở khoá là gửi tiếp, đừng đóng trang.';
+  if (auto && scannable && rule.mine && !document.hidden) unlock();
+}
+$('lock-retry').addEventListener('click', () => relock(true));
+
+/** Chờ các việc vừa bấm đi tới máy chủ, để khoá không chặn mất chúng. */
+const settle = () => Promise.race([
+  Promise.allSettled([pumpRun, ...slips.flatMap((s) => [s.saving, s.commitRun])]), new Promise((done) => setTimeout(done, 15000))]);
+
+/** Người dùng vừa chạm vào trang: mỗi phút báo máy chủ một lần. */
+function touch() {
+  const now = Date.now();
+  if (!inside() || document.hidden || now - lastTouch > idleLimit()) return;
+  lastTouch = now;
+  if (rule.minutes === null || now - lastStay < MINUTE) return;
+  lastStay = now;
+  api('stay', {}).then((r) => { rule.minutes = r.minutes; }, () => {});
+}
+const idleLimit = () => (rule.minutes === null ? Infinity : Math.max(rule.minutes, 5) * MINUTE);
+for (const type of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'scroll']) addEventListener(type, touch, { capture: true, passive: true });
+
+// Để yên không ai chạm: hỏi máy chủ trước, vì có thể đang dùng trang này ở một thẻ khác.
+setInterval(async () => {
+  if (!inside() || document.hidden || scanning || Date.now() - lastTouch <= idleLimit()) return;
+  readLines();
+  try { if ((await api('lock')).open) return; } catch { /* mất mạng: cứ khoá */ }
+  if (inside()) relock(false);
+}, 30000);
+
+async function leavePage() {
+  if (rule.minutes === null || !inside()) return;
+  leftAt = Date.now();
+  // Ảnh thu nhỏ của app lúc chuyển ứng dụng cũng không được lộ số.
+  if (rule.minutes === 0) document.documentElement.classList.add('away');
+  await settle();
+  // Khung quét vân tay của máy cũng có thể che trang: đó không phải là rời trang.
+  if (document.hidden && !scanning) api('stay', { left: true }).catch(() => {});
+}
+/** true = đã khoá, trang không cần tải lại gì nữa. */
+function comeBack() {
+  const away = leftAt && Date.now() - leftAt;
+  const due = leftAt && !scanning && inside() && rule.minutes !== null && away >= rule.minutes * MINUTE;
+  leftAt = 0;
+  if (due) relock(true); else if (inside()) { lastTouch = Date.now(); lastStay = 0; touch(); }
+  document.documentElement.classList.remove('away');
+  return due;
+}
+
+// ── Cài đặt khoá ───────────────────────────────────────────
+function drawRule() {
+  $('lock-minutes').disabled = !$('lock-on').checked;
+  $('lock-device').hidden = !canScan;
+  $('lock-device').firstElementChild.textContent = rule.mine ? 'Máy này đã cài vân tay.' : 'Máy này chưa cài vân tay, mở khoá phải dùng mã /web.';
+  $('lock-enrol').hidden = !!rule.mine;
+}
+$('lock-setting').addEventListener('click', async () => {
+  try { rule = await api('lock'); } catch (err) { if (inside()) toast(err.message); return; }
+  if (!inside()) return;
+  $('lock-on').checked = rule.minutes !== null;
+  $('lock-minutes').value = rule.minutes === null ? 5 : rule.minutes;
+  $('lock-note').textContent = '';
+  drawRule();
+  $('lock-set').showPopover();
+});
+$('lock-on').addEventListener('change', drawRule);
+$('lock-close').addEventListener('click', () => $('lock-set').hidePopover());
+$('lock-enrol').addEventListener('click', async () => {
+  if (scanning) return;
+  $('lock-note').textContent = '';
+  try { await enrol(); $('lock-note').textContent = 'Đã cài vân tay cho máy này.'; } catch (err) {
+    $('lock-note').textContent = err instanceof DOMException ? 'Chưa cài được. Bạn thử lại giúp.' : err.message;
+  }
+  drawRule();
+});
+$('lock-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (scanning) return;
+  const text = $('lock-minutes').value.trim();
+  const minutes = $('lock-on').checked ? Number(text) : null;
+  if (minutes !== null && (!/^\d+$/.test(text) || minutes > 1440)) { $('lock-note').textContent = 'Nhập số phút từ 0 đến 1440.'; return; }
+  $('lock-save').disabled = true;
+  $('lock-note').textContent = '';
+  try {
+    // Tắt hay nới dài thì máy chủ đòi quét ngay lúc này, để người cầm máy đang mở không tự tắt được.
+    const weaker = rule.minutes !== null && (minutes === null || minutes > rule.minutes);
+    if (weaker && rule.any && !canScan) throw new Error('Trình duyệt này không quét được vân tay. Bạn đổi trên máy đã cài vân tay giúp.');
+    await api('lock-set', { minutes, ...(weaker && rule.any ? await scan() : {}) });
+    rule.minutes = minutes;
+    lastTouch = Date.now();
+    if (inside()) {
+      $('lock-set').hidePopover();
+      toast(minutes === null ? 'Đã tắt khoá vân tay.' : minutes ? 'Rời trang ' + minutes + ' phút là khoá.' : 'Rời màn hình là khoá ngay.');
+    }
+  } catch (err) { $('lock-note').textContent = err instanceof DOMException ? 'Cần quét vân tay để đổi. Bạn thử lại giúp.' : err.message; }
+  $('lock-save').disabled = false;
 });
 
 $('logout').addEventListener('click', async () => {
@@ -290,7 +500,7 @@ for (const type of ['resize', 'scroll']) addEventListener(type, () => { if (cal.
 // tranh nhau file Excel. Mỗi khoản giữ một id: gửi lại sau khi rớt mạng không ra hai dòng.
 // state: wait (chờ gửi), send (đang gửi), done, ask (phải chọn số tiền), fail, gone (vừa bỏ, còn lấy lại được).
 let jobs = [];
-let pumping = false;
+let pumpRun = null;
 let offline = false;
 let retryTimer;
 let clearTimer;
@@ -306,9 +516,8 @@ function enqueue(entry) {
   pump();
 }
 
-async function pump() {
-  if (pumping) return;
-  pumping = true;
+const pump = () => (pumpRun ||= pumpAll().finally(() => { pumpRun = null; }));
+async function pumpAll() {
   clearTimeout(retryTimer);
   let wrote = false;
   let job;
@@ -327,9 +536,8 @@ async function pump() {
       Object.assign(job, { state: 'fail', error: err.message, invalid: err.status === 422 });
     }
   }
-  pumping = false;
   const left = having('wait').length;
-  if (left && !$('login').hidden) $('login-error').textContent = 'Còn ' + left + ' khoản chờ ghi. Đăng nhập lại là gửi tiếp, đừng đóng trang.';
+  if (left && !$('login').hidden) $('login-error').textContent = 'Còn ' + left + ' khoản chờ ghi. ' + (locked ? 'Mở khoá' : 'Đăng nhập lại') + ' là gửi tiếp, đừng đóng trang.';
   if (offline) retryTimer = setTimeout(pump, 15000);
   renderTray();
   if (wrote && $('login').hidden) {
@@ -611,12 +819,14 @@ async function takePhotos(files) {
 const dropAgain = (id) => api('slip-drop', { id }).catch(console.error);
 let sendRun = null;
 const sendSlips = () => (sendRun ||= sendAll().finally(() => { sendRun = null; }));
+/** Đang khoá vẫn gửi ảnh vào hàng chờ được, chỉ chưa đăng nhập thì không. */
+const canSend = () => $('login').hidden || locked;
 async function sendAll() {
-  if (!$('login').hidden) return;
+  if (!canSend()) return;
   clearTimeout(sendTimer);
   let slip;
   let sent = 0;
-  while ($('login').hidden && (slip = slips.findLast((s) => s.local && !s.leaving))) {
+  while (canSend() && (slip = slips.findLast((s) => s.local && !s.leaving))) {
     try {
       // Trình duyệt chỉ cho keepalive tới 64 KB, ảnh lớn hơn thế.
       await api('slip', { id: slip.id, ...slip.body }, { keepalive: false });
@@ -626,9 +836,10 @@ async function sendAll() {
     } catch (err) {
       // Lỗi mạng không có nghĩa là máy chủ chưa nhận ảnh.
       if (goneSlips.has(slip.id)) { await dropAgain(slip.id); continue; }
-      if (!$('login').hidden) break;
+      if (!canSend()) break;
       if (err.status === 400 || err.status === 422) { slips = slips.filter((s) => s !== slip); toast(err.message); continue; }
       for (const s of slips) if (s.local) s.note = (err.offline ? 'Mất mạng' : 'Máy chủ đang bận') + ', trang sẽ tự gửi lại. Đừng đóng trang.';
+      if (locked) toast('Ảnh chưa gửi được. ' + slip.note);
       sendTimer = setTimeout(sendSlips, 15000);
       break;
     }
@@ -643,7 +854,7 @@ addEventListener('online', sendSlips);
 /** Còn tờ đang đọc thì hỏi lại, thưa dần: AI thường xong trong vài giây, hỏng thì máy chủ tự đọc lại sau. */
 function pollSlips() {
   clearTimeout(pollTimer);
-  if (document.hidden || !$('login').hidden || !slips.some((s) => !s.local && s.state === 'reading')) return;
+  if (document.hidden || !inside() || !slips.some((s) => !s.local && s.state === 'reading')) return;
   pollTimer = setTimeout(() => loadSlips(true), polls++ < 15 ? 2000 : 20000);
 }
 
@@ -871,7 +1082,8 @@ function leave(slip, path) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { $('toast').hidden = true; }, UNDO_MS - 200);
 }
-async function commit(slip) {
+const commit = (slip) => (slip.committing ? slip.commitRun : (slip.commitRun = commitNow(slip)));
+async function commitNow(slip) {
   const path = slip.leaving;
   if (!path || slip.committing) return;
   clearTimeout(slip.leaveTimer);
@@ -892,8 +1104,8 @@ async function commit(slip) {
 const commitAll = () => { for (const s of slips) if (s.leaving) commit(s); };
 addEventListener('pagehide', commitAll);
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) commitAll();
-  else if ($('login').hidden && !$('tabs').hidden) { polls = 0; loadSlips(true); }
+  if (document.hidden) { readLines(); commitAll(); leavePage(); }
+  else if (!comeBack() && inside()) { polls = 0; loadSlips(true); }
 });
 
 let confirming = false;
@@ -1465,7 +1677,8 @@ function layout(now) {
 }
 
 function route() {
-  if (!$('login').hidden || location.hash.startsWith('#ma-')) { showLogin(); return; }
+  if (location.hash.startsWith('#ma-')) { showLogin(); return; }
+  if (!inside()) return;
   const now = location.hash === '#thang' ? 'thang' : location.hash === '#anh' ? 'anh' : 'ghi';
   const old = document.querySelector('#tabs [aria-current]');
   layout(now);
@@ -1486,8 +1699,19 @@ function route() {
 addEventListener('hashchange', route);
 wide.addEventListener('change', route);
 
-async function start() {
+function start() {
   if (location.hash.startsWith('#ma-')) { showLogin(); return; }
+  // Vừa bấm Chia sẻ từ app khác: ảnh gửi được khi đang khoá, nên không bật khung vân tay lên che.
+  const shared = location.hash === '#chia-se';
+  if (shared) history.replaceState(null, '', '/web#anh');
+  relock(!shared);
+}
+
+/** Vào trang sau khi máy chủ đã cho. */
+async function enter() {
+  locked = false;
+  leftAt = 0;
+  lastTouch = lastStay = Date.now();
   $('login').hidden = true;
   $('tabs').hidden = false;
   const lost = location.hash === '#anh-loi';
@@ -1519,7 +1743,7 @@ addEventListener('fetch', (e) => {
   e.respondWith((async () => {
     const files = await e.request.formData().then((form) => form.getAll('anh'), () => []);
     images = files.filter((f) => f instanceof File);
-    return Response.redirect('/web' + (images.length ? '#anh' : '#anh-loi'), 303);
+    return Response.redirect('/web' + (images.length ? '#chia-se' : '#anh-loi'), 303);
   })());
   // Giữ cho trình duyệt không tắt mã này trước khi trang kịp hỏi lấy ảnh.
   e.waitUntil(new Promise((resolve) => { done = resolve; setTimeout(resolve, 60000); }).then(() => { images = []; }));

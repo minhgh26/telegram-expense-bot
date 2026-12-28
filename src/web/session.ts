@@ -11,6 +11,8 @@ export const CODE_TTL_MS = 5 * 60_000;
 export const SESSION_IDLE_MS = 7 * 86_400_000;
 export const SESSION_MAX_MS = 30 * 86_400_000;
 /** `last_seen` ghi thưa để đỡ tốn lượt ghi D1, nên có thể cũ hơn thực tế chừng này. */
+/** Rời trang bao nhiêu phút thì khoá, khi người dùng chưa đặt. */
+export const DEFAULT_MINUTES = 5;
 export const TOUCH_EVERY_MS = 5 * 60_000;
 const ENTRY_ID_TTL_MS = 2 * 86_400_000;
 
@@ -24,7 +26,7 @@ const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
 /**
  * Cùng câu lệnh với migrations/0006_web.sql, 0007_web_device.sql, 0008_web_order.sql,
- * 0009_web_quick.sql, 0010_web_photo.sql và 0015_web_slip.sql.
+ * 0009_web_quick.sql, 0010_web_photo.sql, 0015_web_slip.sql và 0016_web_lock.sql.
  */
 const TABLES = [
   `CREATE TABLE IF NOT EXISTS web_code (
@@ -43,6 +45,13 @@ const TABLES = [
      id TEXT PRIMARY KEY, chat_id INTEGER NOT NULL, created_at INTEGER NOT NULL,
      image TEXT, thumb TEXT, entry TEXT, error TEXT,
      tries INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0)`,
+  `CREATE TABLE IF NOT EXISTS web_lock (
+     token_hash TEXT PRIMARY KEY, open_until INTEGER NOT NULL,
+     challenge TEXT, challenge_until INTEGER, passkey TEXT)`,
+  `CREATE TABLE IF NOT EXISTS web_passkey (
+     id TEXT PRIMARY KEY, chat_id INTEGER NOT NULL, public_key TEXT NOT NULL, alg INTEGER NOT NULL,
+     counter INTEGER NOT NULL, transports TEXT NOT NULL, device TEXT NOT NULL, created_at INTEGER NOT NULL)`,
+  'CREATE TABLE IF NOT EXISTS web_lock_rule (chat_id INTEGER PRIMARY KEY, minutes INTEGER NOT NULL)',
 ];
 
 const ready = new WeakSet<D1Database>();
@@ -80,14 +89,15 @@ export async function redeemCode(env: Env, raw: string): Promise<number | null> 
   return r && allowedChatIds(env).includes(String(r.chat_id)) ? r.chat_id : null;
 }
 
-/** Mở phiên mới. `cookie` là header Set-Cookie, `cancel` xoá phiên khi chưa kịp dùng. */
+/** Mở phiên mới, chưa mở khoá trang (xem lock.ts). `cookie` là header Set-Cookie, `cancel` xoá phiên khi chưa kịp dùng. */
 export async function openSession(
   db: D1Database, chatId: number, req: Request,
-): Promise<{ cookie: string; cancel: () => Promise<unknown> }> {
+): Promise<{ cookie: string; hash: string; cancel: () => Promise<unknown> }> {
   const now = Date.now();
   await db.prepare('DELETE FROM web_session WHERE expires_at <= ? OR last_seen <= ?')
     .bind(now, now - SESSION_IDLE_MS).run();
   await db.prepare('DELETE FROM web_device WHERE token_hash NOT IN (SELECT token_hash FROM web_session)').run();
+  await db.prepare('DELETE FROM web_lock WHERE token_hash NOT IN (SELECT token_hash FROM web_session)').run();
   await db.prepare('DELETE FROM web_entry WHERE created_at <= ?').bind(now - ENTRY_ID_TTL_MS).run();
 
   const bytes = crypto.getRandomValues(new Uint8Array(32));
@@ -99,6 +109,7 @@ export async function openSession(
   ).bind(hash, chatId, now + SESSION_MAX_MS, now).run();
   await saveDevice(db, hash, deviceOf(req));
   return {
+    hash,
     cookie: `${COOKIE}=${token}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${SESSION_MAX_MS / 1000}`,
     cancel: () => db.prepare('DELETE FROM web_session WHERE token_hash = ?').bind(hash).run(),
   };
@@ -119,18 +130,37 @@ function tokenOf(req: Request): string | null {
   return null;
 }
 
-/** Tài khoản của phiên, `null` nếu chưa đăng nhập, hết hạn, hoặc tài khoản không còn được phép. */
-export async function sessionChat(env: Env, req: Request): Promise<number | null> {
+export interface Session {
+  chatId: number;
+  /** SHA-256 của cookie. */
+  hash: string;
+  /** Không bị khoá: đã quét vân tay hay nhập mã cách đây chưa lâu, hoặc người dùng tắt khoá. */
+  open: boolean;
+  /** Rời trang bao nhiêu phút thì khoá; `null` = tắt khoá. */
+  minutes: number | null;
+  /** Vân tay của máy đang giữ phiên này. */
+  key: string | null;
+}
+
+export const isId = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{1,1400}$/.test(v);
+
+/** Phiên của yêu cầu này, `null` nếu chưa đăng nhập, hết hạn, hoặc tài khoản không còn được phép. */
+export async function findSession(env: Env, req: Request): Promise<Session | null> {
   const token = tokenOf(req);
   if (!token) return null;
   await ensureWebTables(env.DB);
   const now = Date.now();
   const hash = await sha256Base64Url(token);
   const r = await env.DB.prepare(
-    `SELECT chat_id, last_seen, device FROM web_session LEFT JOIN web_device USING (token_hash)
+    `SELECT s.chat_id, last_seen, device, open_until, passkey, minutes FROM web_session s
+       LEFT JOIN web_device USING (token_hash) LEFT JOIN web_lock USING (token_hash)
+       LEFT JOIN web_lock_rule r ON r.chat_id = s.chat_id
       WHERE token_hash = ? AND expires_at > ? AND last_seen > ?`,
   ).bind(hash, now, now - SESSION_IDLE_MS)
-    .first<{ chat_id: number; last_seen: number; device: string | null }>();
+    .first<{
+      chat_id: number; last_seen: number; device: string | null;
+      open_until: number | null; passkey: string | null; minutes: number | null;
+    }>();
   if (!r || !allowedChatIds(env).includes(String(r.chat_id))) return null;
   if (now - r.last_seen > TOUCH_EVERY_MS) {
     await env.DB.prepare('UPDATE web_session SET last_seen = ? WHERE token_hash = ?').bind(now, hash).run();
@@ -138,7 +168,8 @@ export async function sessionChat(env: Env, req: Request): Promise<number | null
   // Giữ nơi dùng gần nhất, không phải nơi đăng nhập: cookie bị lấy sang máy khác thì /web ls thấy được.
   const device = deviceOf(req);
   if (device !== r.device) await saveDevice(env.DB, hash, device);
-  return r.chat_id;
+  const minutes = r.minutes === null ? DEFAULT_MINUTES : r.minutes < 0 ? null : r.minutes;
+  return { chatId: r.chat_id, hash, minutes, open: minutes === null || (r.open_until ?? 0) > now, key: r.passkey };
 }
 
 export interface OpenSession {
@@ -168,10 +199,12 @@ export async function closeSession(db: D1Database, req: Request): Promise<void> 
     .bind(await sha256Base64Url(token)).run();
 }
 
-/** Đăng xuất mọi thiết bị của mọi tài khoản và huỷ mã đang chờ: tất cả là của cùng một người. */
+/** Đăng xuất mọi thiết bị của mọi tài khoản, huỷ mã đang chờ và mọi vân tay đã cài: tất cả là của cùng một người. */
 export async function closeAllSessions(db: D1Database): Promise<number> {
   await ensureWebTables(db);
   await db.prepare('DELETE FROM web_code').run();
   await db.prepare('DELETE FROM web_device').run();
+  await db.prepare('DELETE FROM web_lock').run();
+  await db.prepare('DELETE FROM web_passkey').run();
   return (await db.prepare('DELETE FROM web_session').run()).meta.changes;
 }

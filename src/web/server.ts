@@ -7,15 +7,16 @@ import { type EntryHistory, entryHistory, listHistory, versionAt } from '../hist
 import { loadNote, noteAtHand } from '../note';
 import { countQueued } from '../queue';
 import { sendMessage } from '../telegram/api';
-import { loginAlert, logoutAllButton } from '../telegram/web';
+import { deviceOf, keyAlert, loginAlert, logoutAllButton } from '../telegram/web';
 import { CLIENT_JS, SW_JS } from './client';
 import { addQuick, frequentEntries, hideQuick, readEntry, saveOrder, topCategories } from './entry';
 import { ICON_192, ICON_512 } from './icons';
+import { addKey, checkKey, dropKey, keepOpen, lockState, saveRule, startKey } from './lock';
 import { MAX_PHOTO_BODY } from './photo';
 import { NoWorkbookError, dueOverview, monthOverview } from './overview';
 import { HTML, MANIFEST, SHARE_PATH, STYLE_CSS } from './page';
 import {
-  EXPIRED_COOKIE, closeSession, openSession, redeemCode, sessionChat,
+  EXPIRED_COOKIE, type Session, closeSession, openSession, findSession, redeemCode,
 } from './session';
 import {
   type SlipFailure, addSlip, confirmSlip, dropSlip, editSlip, listSlips, readSlip, retrySlip, slipImage,
@@ -103,8 +104,30 @@ async function login(env: Env, req: Request): Promise<Response> {
     await session.cancel();
     return fail('Chưa báo được qua Telegram nên chưa cho đăng nhập. Thử lại với mã mới.', 503);
   }
+  // Máy đang khoá mà mở bằng mã: phiên cũ của chính máy này không còn ai dùng.
+  await closeSession(env.DB, req);
+  // Có mã nghĩa là đang cầm tài khoản Telegram, nên vào thẳng, chưa hỏi vân tay.
+  await keepOpen(env.DB, { hash: session.hash }, null);
   return json({ ok: true }, 200, { 'set-cookie': session.cookie });
 }
+
+const NO_FINGER = 'Chưa nhận ra vân tay này. Bạn quét lại, hoặc dùng mã /web.';
+
+/** Không báo được qua Telegram thì không lưu: không có vân tay nào được cài âm thầm. */
+async function saveKey(env: Env, req: Request, url: URL, s: Session): Promise<Response> {
+  const id = await addKey(env, s, url, await readBody(req), deviceOf(req));
+  if (id === null) return fail('Chưa cài được vân tay. Bạn thử lại giúp.', 400);
+  const told = await sendMessage(env, s.chatId, keyAlert(req), logoutAllButton()).catch(() => null);
+  if (told !== null) return json({ ok: true });
+  await dropKey(env.DB, id);
+  return fail('Chưa báo được qua Telegram nên chưa cài vân tay. Bạn thử lại sau.', 503);
+}
+
+/**
+ * Việc duy nhất làm được khi trang đang khoá, ngoài mở khoá: gửi ảnh vào hàng chờ. Chỉ gửi vào, không xem được gì
+ * và chưa ghi vào sổ, nên chia sẻ ảnh từ app ngân hàng không phải quét vân tay và không mất ảnh.
+ */
+const WHILE_LOCKED = new Set(['GET lock', 'POST key-start', 'POST unlock', 'POST slip']);
 
 /** Báo tin rồi chuyển khoản vào Excel, sau khi đã trả lời trình duyệt. */
 async function moveSoon(env: Env, ctx: ExecutionContext | undefined, tell: () => Promise<void>): Promise<void> {
@@ -190,7 +213,7 @@ async function goBack(env: Env, req: Request, ctx: ExecutionContext | undefined)
   return json({ text: 'Đã lấy lại, đang chuyển vào Excel.' });
 }
 
-/** Cổng duy nhất của `/web`. Mọi đường dẫn có số liệu đều nằm sau `sessionChat`. */
+/** Cổng duy nhất của `/web`. Mọi đường dẫn có số liệu đều nằm sau `findSession` và khoá vân tay. */
 export async function handleWeb(req: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
   const url = new URL(req.url);
   const path = url.pathname;
@@ -212,9 +235,26 @@ export async function handleWeb(req: Request, env: Env, ctx?: ExecutionContext):
     const route = `${req.method} ${path.slice('/web/api/'.length)}`;
     if (route === 'POST login') return await login(env, req);
 
-    const chatId = await sessionChat(env, req);
-    if (chatId === null) return fail('Chưa đăng nhập.', 401);
+    const session = await findSession(env, req);
+    if (session === null) return fail('Chưa đăng nhập.', 401);
+    if (!session.open && !WHILE_LOCKED.has(route)) return fail('Trang đang khoá.', 423);
+    const { chatId } = session;
     switch (route) {
+      case 'GET lock': return json(await lockState(env.DB, session));
+      case 'POST key-start': return json(await startKey(env.DB, session));
+      case 'POST unlock':
+        if (!await checkKey(env.DB, session, url, await readBody(req))) return fail(NO_FINGER, 403);
+        await keepOpen(env.DB, session, session.minutes);
+        return json({ ok: true });
+      case 'POST key-add': return await saveKey(env, req, url, session);
+      case 'POST stay':
+        await keepOpen(env.DB, session, session.minutes, (await readBody(req))?.left === true);
+        return json({ minutes: session.minutes });
+      case 'POST lock-set': {
+        const r = await saveRule(env.DB, session, url, await readBody(req));
+        if (r === 'finger') return fail(NO_FINGER, 403);
+        return r === 'ok' ? json({ ok: true }) : fail('Số phút phải là số nguyên từ 0 đến 1440.', 422);
+      }
       case 'POST logout':
         await closeSession(env.DB, req);
         return json({ ok: true }, 200, { 'set-cookie': EXPIRED_COOKIE });

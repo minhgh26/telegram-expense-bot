@@ -64,6 +64,15 @@ export function sessionList(sessions: OpenSession[], now: number, justNowMs: num
   ].join('\n');
 }
 
+/** Báo mỗi lần có thiết bị cài vân tay. */
+export function keyAlert(req: Request): string {
+  return [
+    '👆 <b>Vừa cài vân tay mở trang web</b>',
+    esc(deviceOf(req)),
+    'Không phải bạn thì bấm nút dưới: mọi thiết bị bị đăng xuất, mọi vân tay đã cài bị gỡ.',
+  ].join('\n');
+}
+
 /** Báo mỗi lần có thiết bị đăng nhập. */
 export function loginAlert(req: Request): string {
   return [

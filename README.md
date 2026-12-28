@@ -147,12 +147,17 @@ bằng **Chrome**, đăng nhập, rồi menu ⋮ > **Thêm vào màn hình chín
 - **Tháng này:** tổng chi, so cùng kỳ tháng trước, chi theo nhóm, số chưa trả và hạn của thẻ, ví. Trên máy tính phần
   này nằm cạnh ô ghi; nút ở góc phải trên ẩn hoặc hiện nó, máy đó nhớ lựa chọn cho lần sau.
 
+- **Khoá vân tay:** mở trang phải quét vân tay, rời trang 5 phút thì quét lại. Đăng nhập bằng mã xong, trang mời cài vân
+  tay cho máy đó. Nút **Khoá vân tay** ở cuối phần Tháng này để tắt, bật hoặc đặt số phút (0 đến 1440); `0` là rời màn hình thì
+  khoá ngay. Cài đặt áp dụng cho mọi máy; tắt hoặc nới dài phải quét vân tay. Trang mở mà không ai chạm 5 phút cũng khoá.
+  Vân tay không nhận thì bấm **Dùng mã từ Telegram**. Đang khoá vẫn chia sẻ ảnh biên lai vào hàng chờ được, không phải quét.
+
 **Bảo mật.** Không có mật khẩu: chỉ tài khoản Telegram được phép mới lấy được mã, mã dùng một lần và
 hết hạn sau 5 phút. Mỗi lần có thiết bị đăng nhập, bot nhắn kèm nút đăng xuất tất cả; `/web thoat all` cũng
-làm việc đó. `/web ls` liệt kê thiết bị đang đăng nhập kèm vị trí ở lần dùng gần nhất (đoán theo mạng, có thể
+làm việc đó và gỡ mọi vân tay đã cài. `/web ls` liệt kê thiết bị đang đăng nhập kèm vị trí ở lần dùng gần nhất (đoán theo mạng, có thể
 lệch thành phố). Phiên hết sau 7 ngày không dùng, lâu nhất 30 ngày. Trang không lưu số liệu trên máy.
 Ảnh biên lai được gửi tới AI của Cloudflare để đọc và nằm trong D1 tới khi bạn xác nhận hoặc xoá tờ đó, lâu nhất 30 ngày. Lý do và các rủi ro còn lại:
-[ADR-0003](docs/adr/0003-dang-nhap-trang-web-bang-ma-telegram.md), [ADR-0004](docs/adr/0004-doc-anh-bien-lai-bang-ai.md).
+[ADR-0003](docs/adr/0003-dang-nhap-trang-web-bang-ma-telegram.md), [ADR-0004](docs/adr/0004-doc-anh-bien-lai-bang-ai.md), [ADR-0007](docs/adr/0007-khoa-trang-web-bang-van-tay.md).
 
 ### Sao lưu và dòng nghi trùng
 

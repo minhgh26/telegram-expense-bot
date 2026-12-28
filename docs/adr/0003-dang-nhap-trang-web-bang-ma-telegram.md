@@ -30,7 +30,7 @@ này: gõ `/web`, bot gửi **mã đăng nhập** vào chat riêng, mã đổi l
   vào được trang. Telegram nên bật xác minh hai bước.
   `/reauth` còn in refresh token OneDrive vào chat riêng: ai đọc được tin đó lúc token còn sống thì vào
   được cả OneDrive, không chỉ trang web. Lệnh này vì thế bị từ chối trong nhóm.
-- Ai cầm điện thoại đang mở khoá thì mở được app trong thời hạn của phiên.
+- Ai cầm điện thoại đang mở khoá thì mở được app trong thời hạn của phiên. Từ 28/12/2026 có khoá vân tay, xem ADR-0007.
 - Mã độc hoặc tiện ích trình duyệt trên máy đã đăng nhập đọc được những gì trang hiện ra.
 - Người lạ gửi thật nhiều yêu cầu có thể làm hết hạn mức miễn phí của Cloudflare trong ngày. Lúc đó bot
   và trang ngừng chạy, nhưng số liệu không lộ. Rủi ro này đã có từ trước khi có trang.
