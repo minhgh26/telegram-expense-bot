@@ -11,7 +11,7 @@ import { deviceOf, keyAlert, loginAlert, logoutAllButton } from '../telegram/web
 import { CLIENT_JS, SW_JS } from './client';
 import { addQuick, frequentEntries, hideQuick, readEntry, saveOrder, topCategories } from './entry';
 import { ICON_192, ICON_512 } from './icons';
-import { addKey, checkKey, dropKey, keepOpen, lockState, saveRule, startKey } from './lock';
+import { addKey, checkKey, dropKey, keepOpen, lockState, openWith, saveRule, startKey } from './lock';
 import { MAX_PHOTO_BODY } from './photo';
 import { NoWorkbookError, dueOverview, monthOverview } from './overview';
 import { HTML, MANIFEST, SHARE_PATH, STYLE_CSS } from './page';
@@ -242,10 +242,12 @@ export async function handleWeb(req: Request, env: Env, ctx?: ExecutionContext):
     switch (route) {
       case 'GET lock': return json(await lockState(env.DB, session));
       case 'POST key-start': return json(await startKey(env.DB, session));
-      case 'POST unlock':
-        if (!await checkKey(env.DB, session, url, await readBody(req))) return fail(NO_FINGER, 403);
-        await keepOpen(env.DB, session, session.minutes);
+      case 'POST unlock': {
+        const id = await checkKey(env.DB, session, url, await readBody(req));
+        if (id === null) return fail(NO_FINGER, 403);
+        await openWith(env.DB, session, id);
         return json({ ok: true });
+      }
       case 'POST key-add': return await saveKey(env, req, url, session);
       case 'POST stay':
         await keepOpen(env.DB, session, session.minutes, (await readBody(req))?.left === true);

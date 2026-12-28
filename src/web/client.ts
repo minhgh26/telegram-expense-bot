@@ -23,6 +23,7 @@ const el = (tag, cls, ...kids) => {
 
 async function api(path, body, more) {
   let res;
+  const sentAt = unlocks;
   // Mạng chập chờn có thể treo mãi không báo lỗi, làm kẹt các khoản đang chờ phía sau.
   const signal = AbortSignal.timeout(60000);
   try {
@@ -35,7 +36,8 @@ async function api(path, body, more) {
   }
   const data = await res.json().catch(() => ({ error: 'Máy chủ đang lỗi. Bạn thử lại sau ít phút.' }));
   if (res.status === 401 && path !== 'login') { showLogin(); throw new Error(data.error); }
-  if (res.status === 423) { if (!locked) relock(false); throw new Error(data.error); }
+  // Câu trả lời về muộn của yêu cầu gửi trước lần mở khoá vừa rồi thì không tính.
+  if (res.status === 423) { if (!locked && sentAt === unlocks) relock(false); throw new Error(data.error); }
   if (!res.ok && !data.choices) throw Object.assign(new Error(data.error), { status: res.status });
   return data;
 }
@@ -130,6 +132,10 @@ let lastTouch = 0;
 let lastStay = 0;
 let leftAt = 0;
 let scanning = false;
+/** Số lần đã vào trang. */
+let unlocks = 0;
+/** Lời báo rời trang đang trên đường tới máy chủ. */
+let leaving = null;
 const inside = () => !$('tabs').hidden;
 
 const bytesOf = (b64) => Uint8Array.from(atob(b64.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
@@ -139,8 +145,11 @@ const keyList = (keys) => keys.map((k) => ({ type: 'public-key', id: bytesOf(k.i
 /** Hỏi vân tay. Trả về thứ máy chủ cần để kiểm. */
 async function scan() {
   scanning = true;
+  // Đề bài kèm sẵn trong lần hỏi khoá. Dùng một lần; để lâu quá thì xin cái mới.
+  const start = rule.start && Date.now() - rule.at < 4 * MINUTE ? rule.start : null;
+  rule.start = null;
   try {
-    const { challenge, ask } = await api('key-start', {});
+    const { challenge, ask } = start || await api('key-start', {});
     const { id, response: r } = await navigator.credentials.get({ publicKey: {
       challenge: bytesOf(challenge), allowCredentials: keyList(ask), userVerification: 'required', timeout: 120000 } });
     return { id, auth: textOf(r.authenticatorData), client: textOf(r.clientDataJSON), signature: textOf(r.signature) };
@@ -155,7 +164,7 @@ async function unlock() {
   $('login-error').textContent = '';
   try {
     await api('unlock', await scan());
-    if (locked) { rule.mine = rule.any = true; enter(); }
+    if (locked) { rule.mine = rule.any = true; enter(true); }
   } catch (err) { if (locked) $('login-error').textContent = scanError(err); }
   $('lock-open').disabled = false;
 }
@@ -202,8 +211,11 @@ function showLock() {
 async function relock(auto, due) {
   showLock();
   await settle();
+  // Lời báo rời trang mà tới sau lần quét sắp tới thì máy chủ khoá lại ngay sau khi vừa mở.
+  await Promise.race([leaving, new Promise((done) => setTimeout(done, 5000))]);
   try {
     rule = await api('lock');
+    rule.at = Date.now();
     // Đặt 0 phút: tải lại trang cũng phải quét.
     if (rule.open && (rule.minutes === 0 || (due && rule.minutes !== null))) { await api('lock-now', {}); rule.open = false; }
   } catch (err) {
@@ -237,7 +249,7 @@ function touch() {
   lastTouch = now;
   if (rule.minutes === null || now - lastStay < MINUTE) return;
   lastStay = now;
-  api('stay', {}).then((r) => { rule.minutes = r.minutes; }, () => {});
+  api('stay', {}).then((r) => { rule.minutes = r.minutes; }, () => { lastStay = 0; });
 }
 const idleLimit = () => (rule.minutes === null ? Infinity : Math.max(rule.minutes, 5) * MINUTE);
 for (const type of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'scroll']) addEventListener(type, touch, { capture: true, passive: true });
@@ -257,7 +269,7 @@ async function leavePage() {
   if (rule.minutes === 0) document.documentElement.classList.add('away');
   await settle();
   // Khung quét vân tay của máy cũng có thể che trang: đó không phải là rời trang.
-  if (document.hidden && !scanning) api('stay', { left: true }).catch(() => {});
+  if (document.hidden && !scanning) leaving = api('stay', { left: true }).catch(() => {});
 }
 /** true = đã khoá, trang không cần tải lại gì nữa. */
 function comeBack() {
@@ -1714,13 +1726,18 @@ function start() {
   relock(!shared);
 }
 
-/** Vào trang sau khi máy chủ đã cho. */
-async function enter() {
+/** Vào trang sau khi máy chủ đã cho. "fresh": máy chủ vừa tính giờ lại từ đầu. */
+async function enter(fresh) {
   locked = false;
+  unlocks++;
   leftAt = 0;
-  lastTouch = lastStay = Date.now();
+  lastTouch = Date.now();
+  lastStay = fresh ? lastTouch : 0;
   $('login').hidden = true;
   $('tabs').hidden = false;
+  // Vào mà không phải quét thì giờ khoá vẫn đang đếm từ lần rời trang trước: báo ngay là đang dùng, không thì
+  // tab đầu tiên cần số liệu sẽ bị đòi quét.
+  touch();
   const lost = location.hash === '#anh-loi';
   if (lost) history.replaceState(null, '', '/web#anh');
   route();

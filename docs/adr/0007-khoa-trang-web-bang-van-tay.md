@@ -20,6 +20,10 @@ Từ 28/12/2026, mở trang phải quét vân tay, và quét lại sau khi rời
   trang đang mở cài được vân tay của họ rồi dùng nó để tắt khoá.
 - **Đang khoá vẫn gửi được ảnh biên lai.** Chỉ gửi vào, không xem được gì, và chưa ghi vào sổ. Nhờ vậy chia sẻ ảnh từ app
   ngân hàng không phải quét và không mất ảnh.
+- **Mở trang chỉ hỏi máy chủ hai lượt.** Câu trả lời "đang khoá" kèm luôn đề bài để máy quét ngay. Mỗi lượt gộp các câu
+  lệnh D1 lại, kể cả tạo bảng, vì mỗi lượt đi về D1 cộng thẳng vào lúc chờ.
+- **Quét một lần là dùng được mọi tab.** Trang chờ lời báo "đã rời trang" tới nơi rồi mới hỏi vân tay, để lời báo đó không
+  khoá lại phiên vừa mở. Vào mà không phải quét thì trang báo ngay là đang dùng, để giờ khoá không hết giữa chừng.
 - **Cài vân tay thì bot nhắn vào Telegram.** Không nhắn được thì không lưu. `/web thoat all` gỡ mọi vân tay.
 
 ## Rủi ro còn lại

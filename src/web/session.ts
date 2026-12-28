@@ -59,8 +59,16 @@ const ready = new WeakSet<D1Database>();
 /** Tự tạo bảng thay vì chờ chạy migration: deploy từ cloud không có quyền D1. */
 export async function ensureWebTables(db: D1Database): Promise<void> {
   if (ready.has(db)) return;
-  for (const sql of TABLES) await db.prepare(sql).run();
+  await db.batch(TABLES.map((sql) => db.prepare(sql)));
   ready.add(db);
+}
+
+/** Đọc một dòng, bảng chưa chắc có thì tạo luôn trong cùng lượt đi về: người dùng đang chờ trang mở. */
+async function firstRow<T>(db: D1Database, query: D1PreparedStatement): Promise<T | null> {
+  if (ready.has(db)) return query.first<T>();
+  const all = await db.batch<T>([...TABLES.map((sql) => db.prepare(sql)), query]);
+  ready.add(db);
+  return all.at(-1)!.results[0] ?? null;
 }
 
 /** Sinh mã mới cho một tài khoản; mã trước đó của tài khoản này mất hiệu lực. */
@@ -150,19 +158,17 @@ export const isId = (v: unknown): v is string => typeof v === 'string' && /^[A-Z
 export async function findSession(env: Env, req: Request): Promise<Session | null> {
   const token = tokenOf(req);
   if (!token) return null;
-  await ensureWebTables(env.DB);
   const now = Date.now();
   const hash = await sha256Base64Url(token);
-  const r = await env.DB.prepare(
+  const r = await firstRow<{
+    chat_id: number; expires_at: number; last_seen: number; device: string | null;
+    open_until: number | null; passkey: string | null; minutes: number | null;
+  }>(env.DB, env.DB.prepare(
     `SELECT s.chat_id, expires_at, last_seen, device, open_until, passkey, minutes FROM web_session s
        LEFT JOIN web_device USING (token_hash) LEFT JOIN web_lock USING (token_hash)
        LEFT JOIN web_lock_rule r ON r.chat_id = s.chat_id
       WHERE token_hash = ? AND expires_at > ? AND last_seen > ?`,
-  ).bind(hash, now, now - SESSION_IDLE_MS)
-    .first<{
-      chat_id: number; expires_at: number; last_seen: number; device: string | null;
-      open_until: number | null; passkey: string | null; minutes: number | null;
-    }>();
+  ).bind(hash, now, now - SESSION_IDLE_MS));
   if (!r || !allowedChatIds(env).includes(String(r.chat_id))) return null;
   if (now - r.last_seen > TOUCH_EVERY_MS) {
     await env.DB.prepare('UPDATE web_session SET last_seen = ? WHERE token_hash = ?').bind(now, hash).run();
