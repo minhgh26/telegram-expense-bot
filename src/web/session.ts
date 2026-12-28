@@ -134,6 +134,8 @@ export interface Session {
   chatId: number;
   /** SHA-256 của cookie. */
   hash: string;
+  /** Lúc đăng nhập bằng mã. */
+  since: number;
   /** Không bị khoá: đã quét vân tay hay nhập mã cách đây chưa lâu, hoặc người dùng tắt khoá. */
   open: boolean;
   /** Rời trang bao nhiêu phút thì khoá; `null` = tắt khoá. */
@@ -152,13 +154,13 @@ export async function findSession(env: Env, req: Request): Promise<Session | nul
   const now = Date.now();
   const hash = await sha256Base64Url(token);
   const r = await env.DB.prepare(
-    `SELECT s.chat_id, last_seen, device, open_until, passkey, minutes FROM web_session s
+    `SELECT s.chat_id, expires_at, last_seen, device, open_until, passkey, minutes FROM web_session s
        LEFT JOIN web_device USING (token_hash) LEFT JOIN web_lock USING (token_hash)
        LEFT JOIN web_lock_rule r ON r.chat_id = s.chat_id
       WHERE token_hash = ? AND expires_at > ? AND last_seen > ?`,
   ).bind(hash, now, now - SESSION_IDLE_MS)
     .first<{
-      chat_id: number; last_seen: number; device: string | null;
+      chat_id: number; expires_at: number; last_seen: number; device: string | null;
       open_until: number | null; passkey: string | null; minutes: number | null;
     }>();
   if (!r || !allowedChatIds(env).includes(String(r.chat_id))) return null;
@@ -169,7 +171,10 @@ export async function findSession(env: Env, req: Request): Promise<Session | nul
   const device = deviceOf(req);
   if (device !== r.device) await saveDevice(env.DB, hash, device);
   const minutes = r.minutes === null ? DEFAULT_MINUTES : r.minutes < 0 ? null : r.minutes;
-  return { chatId: r.chat_id, hash, minutes, open: minutes === null || (r.open_until ?? 0) > now, key: r.passkey };
+  return {
+    chatId: r.chat_id, hash, since: r.expires_at - SESSION_MAX_MS, minutes,
+    open: minutes === null || (r.open_until ?? 0) > now, key: r.passkey,
+  };
 }
 
 export interface OpenSession {

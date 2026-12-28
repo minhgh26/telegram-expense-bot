@@ -1030,7 +1030,7 @@ describe('khoá vân tay', () => {
     expect(t.state.replies.at(-1)!.markup).toContain('web:out');
     vi.setSystemTime(NOW + 6 * MIN);
     expect(await t.status(cookie)).toBe(423);
-    expect(await t.lockOf(cookie)).toEqual({ open: false, minutes: 5, mine: true, any: true });
+    expect(await t.lockOf(cookie)).toEqual({ open: false, minutes: 5, mine: true, any: true, add: true });
     expect((await t.start(cookie)).ask).toEqual([{ id: p.id, transports: ['internal'] }]);
     expect((await t.unlock(cookie, p)).status).toBe(200);
     expect(await t.status(cookie)).toBe(200);
@@ -1167,6 +1167,25 @@ describe('khoá vân tay', () => {
     const r = await t.call('/web/api/login', { cookie: old, body: { code: await t.newCode() } });
     expect(await t.status(t.cookieOf(r))).toBe(200);
     expect(await t.status(old)).toBe(401);
+  });
+
+  it('đã có máy cài vân tay: trang mở sẵn ở máy khác không cài thêm được, phải vừa nhập mã', async () => {
+    const t = locked();
+    const pc = await t.signIn();
+    await t.install(await t.signIn(), await phone());
+    vi.setSystemTime(NOW + 5 * MIN);
+    await t.post('stay', pc);
+    vi.setSystemTime(NOW + 10 * MIN);
+    expect(await t.lockOf(pc)).toMatchObject({ open: true, any: true, add: false });
+    expect((await t.install(pc, await phone())).status).toBe(400);
+    expect((await t.install(await t.signIn(), await phone())).status).toBe(200);
+  });
+
+  it('khoá ngay', async () => {
+    const t = locked();
+    const cookie = await t.signIn();
+    await t.post('lock-now', cookie);
+    expect(await t.status(cookie)).toBe(423);
   });
 
   it('phiên có từ trước khi có khoá: khoá, không phải được vào', async () => {

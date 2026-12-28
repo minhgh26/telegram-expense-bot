@@ -196,14 +196,17 @@ function showLock() {
   locked = true;
   door();
 }
-/** Che ngay, rồi hỏi máy chủ xem còn mở không. "auto": hỏi vân tay luôn, khỏi phải bấm nút. */
-async function relock(auto) {
+/**
+ * Che ngay, rồi hỏi máy chủ xem còn mở không. "auto": hỏi vân tay luôn, khỏi phải bấm nút.
+ * "due": đã biết chắc là hết giờ. Lời báo "đã rời trang" có thể đã rớt mạng, nên bảo máy chủ khoá luôn.
+ */
+async function relock(auto, due) {
   showLock();
   await settle();
   try {
     rule = await api('lock');
-    // Đặt 0 phút: mở lại trang là phải quét, kể cả khi lời báo "đã rời trang" chưa kịp tới máy chủ.
-    if (rule.open && rule.minutes === 0) { await api('stay', { left: true }); rule.open = false; }
+    // Đặt 0 phút: tải lại trang cũng phải quét.
+    if (rule.open && (rule.minutes === 0 || (due && rule.minutes !== null))) { await api('lock-now', {}); rule.open = false; }
   } catch (err) {
     if (!locked) return;
     $('login-error').textContent = err.message;
@@ -222,7 +225,7 @@ async function relock(auto) {
   if (left) $('login-error').textContent = 'Còn ' + left + ' khoản chờ ghi. Mở khoá là gửi tiếp, đừng đóng trang.';
   if (auto && scannable && rule.mine && !document.hidden) unlock();
 }
-$('lock-retry').addEventListener('click', () => relock(true));
+$('lock-retry').addEventListener('click', () => relock(true, true));
 
 /** Chờ các việc vừa bấm đi tới máy chủ, để khoá không chặn mất chúng. */
 const settle = () => Promise.race([
@@ -262,7 +265,7 @@ function comeBack() {
   const away = leftAt && Date.now() - leftAt;
   const due = leftAt && !scanning && inside() && rule.minutes !== null && away >= rule.minutes * MINUTE;
   leftAt = 0;
-  if (due) relock(true); else if (inside()) { lastTouch = Date.now(); lastStay = 0; touch(); }
+  if (due) relock(true, true); else if (inside()) { lastTouch = Date.now(); lastStay = 0; touch(); }
   document.documentElement.classList.remove('away');
   return due;
 }
@@ -271,8 +274,9 @@ function comeBack() {
 function drawRule() {
   $('lock-minutes').disabled = !$('lock-on').checked;
   $('lock-device').hidden = !canScan;
-  $('lock-device').firstElementChild.textContent = rule.mine ? 'Máy này đã cài vân tay.' : 'Máy này chưa cài vân tay, mở khoá phải dùng mã /web.';
-  $('lock-enrol').hidden = !!rule.mine;
+  $('lock-device').firstElementChild.textContent = rule.mine ? 'Máy này đã cài vân tay.'
+    : rule.add ? 'Máy này chưa cài vân tay.' : 'Máy này chưa cài vân tay. Muốn cài thì đăng xuất rồi vào lại bằng mã /web.';
+  $('lock-enrol').hidden = rule.mine || !rule.add;
 }
 $('lock-setting').addEventListener('click', async () => {
   try { rule = await api('lock'); } catch (err) { if (inside()) toast(err.message); return; }

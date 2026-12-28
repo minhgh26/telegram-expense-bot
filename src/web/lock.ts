@@ -14,6 +14,8 @@ export const IDLE_MINUTES = 5;
 const SLACK_MINUTES = 1;
 const CHALLENGE_TTL_MS = 5 * MINUTE;
 const MAX_KEYS = 20;
+/** Đã có máy cài vân tay thì máy khác chỉ cài được trong chừng này sau khi nhập mã. */
+const ADD_AFTER_CODE_MS = 10 * MINUTE;
 
 const B64 = /^[A-Za-z0-9_-]{1,1400}$/;
 const TRANSPORTS = ['internal', 'hybrid', 'usb', 'nfc', 'ble'];
@@ -41,10 +43,13 @@ const keysOf = async (db: D1Database, chatId: number): Promise<KeyRow[]> => (awa
   'SELECT id, transports FROM web_passkey WHERE chat_id = ? ORDER BY created_at DESC',
 ).bind(chatId).all<KeyRow>()).results;
 
-/** Điều màn hình khoá cần biết. `mine`: máy này đã cài vân tay; `any`: có máy nào đó đã cài. */
+/** Người ngồi vào một trang đang mở không được cài vân tay của họ rồi dùng nó để tắt khoá. */
+const mayAdd = (s: Session, keys: KeyRow[]) => !keys.length || Date.now() - s.since < ADD_AFTER_CODE_MS;
+
+/** Điều màn hình khoá cần biết. `mine`: máy này đã cài vân tay; `any`: có máy nào đó đã cài; `add`: cài được lúc này. */
 export async function lockState(db: D1Database, s: Session) {
   const keys = await keysOf(db, s.chatId);
-  return { open: s.open, minutes: s.minutes, mine: keys.some((k) => k.id === s.key), any: keys.length > 0 };
+  return { open: s.open, minutes: s.minutes, mine: keys.some((k) => k.id === s.key), any: keys.length > 0, add: mayAdd(s, keys) };
 }
 
 /** Đề bài dùng một lần để máy ký. `keys` là các vân tay đã cài; máy này cài rồi thì chỉ hỏi đúng cái đó. */
@@ -111,10 +116,11 @@ export function rawSignature(der: Uint8Array): Uint8Array<ArrayBuffer> | null {
 type Body = Record<string, unknown> | null;
 
 /**
- * Lưu khoá công khai của máy này. Không đòi chứng thực của hãng (attestation): chỉ phiên đang mở mới tới được
- * đây, và mỗi lần cài đều có tin Telegram. Trả về id, `null` nếu không hợp lệ.
+ * Lưu khoá công khai của máy này. Không đòi chứng thực của hãng (attestation): chỉ phiên đang mở, và vừa nhập mã nếu
+ * đã có máy khác cài, mới tới được đây, và mỗi lần cài đều có tin Telegram. Trả về id, `null` nếu không hợp lệ.
  */
 export async function addKey(env: Env, s: Session, url: URL, body: Body, device: string): Promise<string | null> {
+  if (!mayAdd(s, await keysOf(env.DB, s.chatId))) return null;
   const [id, spki, auth, client] = [body?.id, body?.key, body?.auth, body?.client].map(fromBase64Url);
   const alg = body?.alg;
   if (!id || !spki || !auth || !client || (alg !== ES256 && alg !== RS256)) return null;

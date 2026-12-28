@@ -250,6 +250,9 @@ export async function handleWeb(req: Request, env: Env, ctx?: ExecutionContext):
       case 'POST stay':
         await keepOpen(env.DB, session, session.minutes, (await readBody(req))?.left === true);
         return json({ minutes: session.minutes });
+      case 'POST lock-now':
+        await keepOpen(env.DB, session, 0, true);
+        return json({ ok: true });
       case 'POST lock-set': {
         const r = await saveRule(env.DB, session, url, await readBody(req));
         if (r === 'finger') return fail(NO_FINGER, 403);

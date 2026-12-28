@@ -151,6 +151,7 @@ bằng **Chrome**, đăng nhập, rồi menu ⋮ > **Thêm vào màn hình chín
   tay cho máy đó. Nút **Khoá vân tay** ở cuối phần Tháng này để tắt, bật hoặc đặt số phút (0 đến 1440); `0` là rời màn hình thì
   khoá ngay. Cài đặt áp dụng cho mọi máy; tắt hoặc nới dài phải quét vân tay. Trang mở mà không ai chạm 5 phút cũng khoá.
   Vân tay không nhận thì bấm **Dùng mã từ Telegram**. Đang khoá vẫn chia sẻ ảnh biên lai vào hàng chờ được, không phải quét.
+  Nên bật khoá riêng của Telegram, vì ai mở được Telegram trên máy bạn thì lấy được mã.
 
 **Bảo mật.** Không có mật khẩu: chỉ tài khoản Telegram được phép mới lấy được mã, mã dùng một lần và
 hết hạn sau 5 phút. Mỗi lần có thiết bị đăng nhập, bot nhắn kèm nút đăng xuất tất cả; `/web thoat all` cũng
