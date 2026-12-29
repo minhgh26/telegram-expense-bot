@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { d1Of } from './d1';
 import type { Env } from '../src/env';
 import worker from '../src/index';
+import { enqueue } from '../src/queue';
 import { CLIENT_JS, SW_JS } from '../src/web/client';
 import { readEntry } from '../src/web/entry';
 import { HTML, MANIFEST } from '../src/web/page';
@@ -535,6 +536,76 @@ describe('ghi bằng tin nhắn ở trang web', () => {
     };
     expect(day(NOW - DAY)).toBe(9);
     for (const at of [NOW + 40 * DAY, NOW - 40 * DAY, 'x', undefined]) expect(day(at)).toBe(10);
+  });
+
+  describe('mở lại trang vẫn thấy tin cũ', () => {
+    type Said = { said: { id: string; at: number; text: string; status: string; now: { amount: number } }[]; next: number | null };
+    const recall = async (b: ReturnType<typeof setup>, cookie: string, q = '') =>
+      (await b.call(`/web/api/said${q}`, { cookie })).json() as Promise<Said>;
+
+    it('hôm sau, ở máy khác: đủ tin đã ghi, đúng chữ đã gõ, cũ trước; tin sai và khoản ghi kiểu khác thì không có', async () => {
+      const b = setup();
+      const cookie = await b.signIn();
+      b.state.graphDown = true; // Đồng hồ đứng yên nên không chờ nổi OneDrive giữa các khoản; tin có từ lúc nhận.
+      const first = say('/food  ăn trưa 40k');
+      await b.call('/web/api/entry', { cookie, body: first });
+      await b.call('/web/api/entry', { cookie, body: first });
+      await b.call('/web/api/entry', { cookie, body: say('ăn tối') });
+      await b.call('/web/api/entry', { cookie, body: entry() });
+      await b.telegram('/food phở 50k');
+      await b.call('/web/api/entry', { cookie, body: say('/eat_out cà phê 45k hsbc hqua') });
+      vi.setSystemTime(NOW + DAY);
+      const r = await recall(b, await b.signIn());
+      expect(r.next).toBeNull();
+      expect(r.said).toMatchObject([
+        { id: first.id, at: NOW, text: '/food ăn trưa 40k', now: { category: 'food', description: 'ăn trưa', amount: 40000 } },
+        { text: '/eat_out cà phê 45k hsbc hqua', now: { source: 'hsbc', date: { y: 2026, m: 8, d: 9 } } },
+      ]);
+      expect(JSON.stringify(r)).not.toContain(String(CHAT));
+    });
+
+    it('khoản đã hoàn tác trong Telegram thì tin cũ cho biết', async () => {
+      const b = setup();
+      const cookie = await b.signIn();
+      await b.call('/web/api/entry', { cookie, body: say('/food ăn trưa 40k') });
+      expect((await recall(b, cookie)).said[0]!.status).toBe('excel');
+      await b.telegram('/undo');
+      expect((await recall(b, cookie)).said[0]!.status).toBe('undone');
+    });
+
+    it('nhiều tin thì chia trang, không sót không trùng', async () => {
+      const b = setup();
+      const cookie = await b.signIn();
+      const e = { category: 'food', description: 'x', source: null, date: { y: 2026, m: 8, d: 10 }, amount: 40000 } as const;
+      for (let i = 1; i <= 45; i++) await enqueue(b.env.DB, CHAT, { ...e, entryId: `w-${i}` }, `web-${i}`, 'received', `tin ${i}`);
+      const pages: string[][] = [];
+      for (let q: string | null = ''; q !== null;) {
+        const r: Said = await recall(b, cookie, q);
+        pages.unshift(r.said.map((m) => m.text));
+        q = r.next === null ? null : `?before=${r.next}`;
+      }
+      expect(pages.map((x) => x.length)).toEqual([5, 20, 20]);
+      expect(pages.flat()).toEqual(Array.from({ length: 45 }, (_, i) => `tin ${i + 1}`));
+    });
+
+    it('tài khoản khác không thấy; chưa đăng nhập 401; mốc bịa 400', async () => {
+      const b = setup();
+      await b.call('/web/api/entry', { cookie: await b.signIn(), body: say('/food ăn trưa 40k') });
+      const other = await b.signIn(OTHER);
+      expect((await recall(b, other)).said).toEqual([]);
+      expect((await b.call('/web/api/said')).status).toBe(401);
+      for (const q of ['x', '-1', '1%20OR%201=1', '']) expect((await b.call(`/web/api/said?before=${q}`, { cookie: other })).status).toBe(400);
+    });
+
+    it('đang khoá: chỉ bỏ khoá Ghi khoản thì vẫn không xem được tin cũ', async () => {
+      const b = setup({ lock: true });
+      const cookie = await b.signIn();
+      b.sqlite.exec(`INSERT INTO web_lock_free VALUES (${CHAT}, 'ghi')`);
+      expect((await b.call('/web/api/said', { cookie })).status).toBe(200);
+      vi.setSystemTime(NOW + DAY);
+      expect((await b.call('/web/api/frequent', { cookie })).status).toBe(200);
+      expect((await b.call('/web/api/said', { cookie })).status).toBe(423);
+    });
   });
 
   it('thêm nút ghi nhanh từ một tin', async () => {
@@ -1211,7 +1282,7 @@ describe('khoá vân tay', () => {
     const pages: Record<string, string[]> = {
       ghi: ['GET frequent', 'GET top-categories', 'POST order', 'POST quick', 'POST quick-hide', 'POST entry', 'POST flush'],
       anh: ['GET slips', 'GET slip-image', 'GET top-categories', 'POST slip-read', 'POST slip-edit', 'POST slip-drop', 'POST slip-save', 'POST flush'],
-      thang: ['GET month', 'GET history', 'GET due', 'POST history-back', 'POST logout'],
+      thang: ['GET month', 'GET said', 'GET history', 'GET due', 'POST history-back', 'POST logout'],
     };
     for (const [page, may] of Object.entries({ '': [], ...pages })) {
       const open: string[] = [];

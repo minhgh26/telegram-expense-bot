@@ -128,6 +128,8 @@ bằng **Chrome**, đăng nhập, rồi menu ⋮ > **Thêm vào màn hình chín
 - **Ghi khoản, kiểu Nhắn tin (mặc định):** gõ như trong Telegram, ví dụ `/eat_out cà phê 45k hsbc hqua`, trang trả lời ngay
   dưới tin. Bấm nút nhóm để khỏi gõ lệnh; bấm khoản hay ghi thì tin được viết sẵn vào ô, sửa rồi gửi. Ở đây chỉ ghi khoản, các
   lệnh như `/thang`, `/undo` vẫn gõ trong Telegram. Vuốt ngang hoặc bấm **Chọn từng ô** ở trên cùng để đổi sang kiểu dưới đây; mở lại trang thì về Nhắn tin.
+  Các tin đã ghi được khoản vẫn còn khi mở lại, trên mọi thiết bị; kéo lên để xem tin cũ hơn. Khoản sửa hay hoàn tác ở đâu thì câu
+  trả lời dưới tin cũng đổi theo. Nếu bạn bỏ khoá riêng trang Ghi khoản thì tin cũ vẫn cần mở khoá mới hiện.
 - **Ghi khoản, kiểu Chọn từng ô:** số tiền gõ theo cùng luật với tin nhắn (`40`, `1tr5`; `3000` thì hỏi lại). Nút **×** cuối ô Mô tả xoá nhanh chữ trong ô. Khoản hay
   ghi hiện thành nút, bấm là điền sẵn số tiền, mô tả, nhóm và nguồn trả; chọn ngày rồi bấm Lưu. Ấn giữ rồi kéo để đổi
   vị trí, kéo xuống thùng rác ở cuối màn hình để xoá nút (khoản đã ghi vẫn còn). Muốn thêm nút thì nhập khoản đó rồi

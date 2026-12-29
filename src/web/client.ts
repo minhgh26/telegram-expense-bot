@@ -894,10 +894,15 @@ function fill(f) {
 
 // ── Ghi bằng tin nhắn ──────────────────────────────────────
 // Gõ như trong Telegram; máy chủ đọc tin bằng đúng luật của bot rồi trả lời ngay dưới tin. Khoản đi chung hàng chờ với
-// kiểu chọn từng ô, nên mất mạng hay đang khoá thì cũng được giữ và gửi lại. Tin chỉ nằm trong trang, tải lại là hết.
+// kiểu chọn từng ô, nên mất mạng hay đang khoá thì cũng được giữ và gửi lại. Tin đã ghi nằm ở máy chủ, xem loadTalk.
 let chatMode = true;
 let talk = [];
-const TALK_MAX = 50;
+/** Mốc để tải tiếp các tin cũ hơn; null = đã hết. */
+let talkFrom = null;
+let talkRun = 0;
+let talkBusy = false;
+/** Tin cũ là danh sách khoản đã ghi, nên cần đúng quyền xem trang Tháng này. Máy chủ cũng chặn như vậy. */
+const mayRecall = () => inside() && may('ghi') && may('thang');
 const chatting = () => chatMode && inside() && !$('add').hidden;
 const commandOf = (text) => (/^\s*\/([^\s@]*)/.exec(text) || [])[1];
 
@@ -914,6 +919,7 @@ function setMode(chat, sliding) {
   placeFrequent();
   fitKeyboard();
   renderTray();
+  if (chat) toLast();
   if (wide.matches) $(chat ? 'say' : 'description').focus();
 }
 /** Hàng khoản hay ghi dùng chung cho cả hai kiểu. */
@@ -975,7 +981,6 @@ $('say-form').addEventListener('submit', (e) => {
   $('say').value = '';
   motion($('say-send').firstElementChild, [{}, { translate: '0 -26px', opacity: 0, offset: .4 }, { translate: '0 22px', opacity: 0, offset: .41 }, {}], 380, { easing: 'ease-in-out' });
   drawCmds();
-  talk = talk.slice(1 - TALK_MAX);
   // "description" và "category" chỉ để thanh khoản chờ có cái mà hiện khi đang ở trang khác.
   enqueue({ text, at: Date.now(), description: text, category: allCats().includes(cmd) ? cmd : 'other' }, true);
 });
@@ -995,32 +1000,109 @@ function answer(job) {
   const { category, description, amount, source, date: { y, m, d } } = job.read;
   const iso = [y, m, d].map((n) => String(n).padStart(2, '0')).join('-');
   const day = dayName(iso) + (iso === vnDate(0) || iso === vnDate(1) ? '' : ' ' + d + '/' + m + (iso.slice(0, 4) === vnDate(0).slice(0, 4) ? '' : '/' + y));
-  return [el('b', '', '✓ ' + description + ' ' + money(amount)),
-    el('small', '', [nameOf('category-' + category), day, ...(source ? [nameOf('source-' + source)] : [])].join(' · ')),
+  const off = job.status && job.status !== 'excel' && job.status !== 'waiting';
+  return [el('b', off ? 'off' : '', (off ? '' : '✓ ') + description + ' ' + money(amount)),
+    el('small', '', [nameOf('category-' + category), day, ...(source ? [nameOf('source-' + source)] : []), ...(off ? [STATUS[job.status]] : [])].join(' · ')),
     ...(job.result === 'duplicate' ? [el('small', '', 'Máy chủ đã nhận từ trước, không ghi thêm.')] : [])];
 }
 
-function drawTalk() {
+/** Vạch ngày giữa các tin, giữ lại để vẽ lại không nháy. */
+const dayMarks = new Map();
+function dayMark(iso) {
+  if (!dayMarks.has(iso)) dayMarks.set(iso, el('div', 'day'));
+  const mark = dayMarks.get(iso);
+  const [y, m, d] = iso.split('-').map(Number);
+  const name = dayName(iso) + (iso === vnDate(0) || iso === vnDate(1) ? '' : ' ' + d + '/' + m + (y === Number(vnDate(0).slice(0, 4)) ? '' : '/' + y));
+  if (mark.textContent !== name) mark.textContent = name;
+  return mark;
+}
+const toLast = () => { $('talk').scrollTop = $('talk').scrollHeight; };
+/** Khung tin sắp đổi cỡ: đang ở tin cuối thì vẫn ở tin cuối. */
+function keepLast(change) {
+  const box = $('talk');
+  const last = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+  change();
+  if (last) toLast();
+}
+
+/** "quiet": tin cũ vừa tải về, đặt thẳng vào chỗ và giữ nguyên chỗ đang xem. */
+function drawTalk(quiet) {
   // Khoá hay đăng xuất thì tin đã xong không được nằm lại; khoản chưa gửi thì giữ.
   if (!inside() || !may('ghi')) talk = talk.filter((j) => jobs.includes(j) && j.state !== 'done');
+  if (!mayRecall()) {
+    talkRun++;
+    talkBusy = false;
+    talkFrom = null;
+    talk = talk.filter((j) => !j.old || j.state !== 'done');
+  }
   const nodes = [$('talk').firstElementChild];
+  if (inside() && may('ghi') && !mayRecall()) nodes.push(talkLock);
   const fresh = [];
+  let day;
   for (const job of talk) {
+    const iso = new Date(job.entry.at + 7 * 3600e3).toISOString().slice(0, 10);
+    if (iso !== day) nodes.push(dayMark(day = iso));
     job.nodes ||= [el('div', 'me', job.entry.text), el('div')];
     const [me, bot] = job.nodes;
-    const key = [job.state, job.error, job.state === 'wait' && offline].join();
+    const r = job.read;
+    const key = [job.state, job.error, job.state === 'wait' && offline, job.status,
+      ...(r ? [r.amount, r.category, r.source, r.date.y, r.date.m, r.date.d, r.description] : [])].join();
     if (bot.dataset.key !== key) fresh.push(() => { fillNode(bot, key, () => answer(job)); if (seen(bot)) for (const n of bot.children) motion(n, [{ opacity: 0 }, {}], 240, { easing: 'ease-out' }); });
     bot.className = 'bot ' + (['wait', 'send'].includes(job.state) ? 'wait' : ['fail', 'ask'].includes(job.state) ? 'bad' : '');
     nodes.push(me, bot);
   }
   const same = nodes.length === $('talk').children.length && nodes.every((n, i) => n === $('talk').children[i]);
   if (same && !fresh.length) return;
+  if (quiet) {
+    const box = $('talk');
+    const below = box.scrollHeight - box.scrollTop;
+    const last = below - box.clientHeight < 60;
+    for (const fill of fresh) fill();
+    if (!same) box.replaceChildren(...nodes);
+    box.scrollTop = box.scrollHeight - (last ? 0 : below);
+    return;
+  }
   flow(() => [...$('talk').children], () => {
     for (const fill of fresh) fill();
     if (!same) $('talk').replaceChildren(...nodes);
     if (fresh.length) $('talk').scrollTop = $('talk').scrollHeight;
   }, { fresh: (n) => (n.className === 'me' ? arrive(n, '0 44px', .92) : arrive(n, '-10px 16px', .92)) });
 }
+
+/** Tin đã gõ những lần trước, ở máy này hay máy khác. "more" = tải thêm tin cũ hơn; không thì làm mới các tin gần nhất. */
+async function loadTalk(more) {
+  if (!mayRecall() || (more && (talkBusy || !talkFrom))) return;
+  const mine = ++talkRun;
+  talkBusy = true;
+  try {
+    const r = await api('said' + (more ? '?before=' + talkFrom : ''));
+    if (mine !== talkRun || !mayRecall()) return;
+    const ids = new Set(r.said.map((m) => m.id));
+    // Trang mới nhất không còn tin nào chung với các tin cũ đang có thì ở giữa có thể thiếu tin: bỏ các tin cũ.
+    const joined = more || talk.some((j) => j.old && ids.has(j.id));
+    const got = r.said.map((m) => {
+      const job = talk.find((j) => j.id === m.id) || { id: m.id, entry: { text: m.text, at: m.at }, state: 'done' };
+      job.old = true;
+      return job.state === 'done' ? Object.assign(job, { read: m.now, status: m.status }) : job;
+    });
+    const rest = talk.filter((j) => !ids.has(j.id));
+    talk = more ? [...got, ...rest] : [...(joined ? rest.filter((j) => j.old) : []), ...got, ...rest.filter((j) => !j.old)];
+    if (more || !joined) talkFrom = r.next;
+    drawTalk(true);
+  } catch (err) { if (!err.offline) console.error(err); } finally { if (mine === talkRun) talkBusy = false; }
+}
+$('talk').addEventListener('scroll', () => { if ($('talk').scrollTop < 300) loadTalk(true); }, { passive: true });
+
+/** Trang Ghi khoản không khoá nhưng trang đang khoá: quét để xem tin cũ. */
+const talkLock = $('talk-lock');
+talkLock.remove();
+talkLock.hidden = false;
+talkLock.addEventListener('click', async () => {
+  if (scanning) return;
+  // Máy không quét được thì đi qua màn hình khoá của Tháng này, ở đó nhập được mã.
+  if (!canScan || !rule.mine) { location.hash = '#thang'; return; }
+  try { await api('unlock', await scan()); if (locked) enter(true); } catch (err) { if (inside()) toast(scanError(err)); }
+});
 
 // Bàn phím điện thoại che phần dưới trang, và trình duyệt chỉ báo khi nó đã lên xong. Đợi báo rồi mới nhích thì ô tin nhắn
 // luôn chậm một nhịp, nên vừa chạm vào ô là nâng ngay theo chiều cao bàn phím lần trước; đo được thật thì chỉnh lại.
@@ -2014,7 +2096,7 @@ async function loadFrequent() {
     return b;
   });
   const moving = () => (first ? [$('frequent'), ...(chatMode ? $('talk').children : [$('groups'), $('sources'), $('days')])] : [...$('frequent-list').children]);
-  flow(moving, () => { $('frequent').hidden = false; $('frequent-list').replaceChildren(...rows); },
+  flow(moving, () => keepLast(() => { $('frequent').hidden = false; $('frequent-list').replaceChildren(...rows); }),
     { key: (n) => n.dataset.id || n, fresh: (n) => arrive(n, '0 0', .8) });
 }
 
@@ -2543,6 +2625,7 @@ function route() {
   $('toast').hidden = true;
   scrollTo(0, 0);
   if (!$('month').hidden) loadMonth();
+  if (!$('add').hidden) { if (old !== tab) toLast(); loadTalk(); }
   if (now === 'cai-dat') openSettings();
   if (now === 'anh') { drawSlips(); polls = 0; loadSlips(); }
 }

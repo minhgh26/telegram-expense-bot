@@ -83,7 +83,7 @@ export const HTML = `<!doctype html>
 <main id="add" class="chatting" hidden>
   <div id="add-mode" role="group" aria-label="Cách ghi"><button type="button" value="chat" aria-pressed="true">Nhắn tin</button><button type="button" value="o" aria-pressed="false">Chọn từng ô</button></div>
   <section id="chat" aria-label="Ghi bằng tin nhắn">
-    <div id="talk" role="log"><div class="bot"><p>Nhắn như trong Telegram:<br><b>/food ăn trưa 40k</b></p><p>Thêm <b>hqua</b> hay <b>25/12</b> để ghi ngày khác, <b>hsbc</b>, <b>vpb</b>, <b>spl</b>, <b>zlp</b> nếu trả bằng thẻ hay ví.</p></div></div>
+    <div id="talk" role="log"><div class="bot"><p>Nhắn như trong Telegram:<br><b>/food ăn trưa 40k</b></p><p>Thêm <b>hqua</b> hay <b>25/12</b> để ghi ngày khác, <b>hsbc</b>, <b>vpb</b>, <b>spl</b>, <b>zlp</b> nếu trả bằng thẻ hay ví.</p></div><button id="talk-lock" type="button" hidden>Mở khoá để xem tin cũ</button></div>
     <div id="cmds" role="group" aria-label="Nhóm">${
   Object.entries(CATEGORIES).map(([k, c]) => `<button type="button" class="${k}" value="${k}">${icon(k as CategoryKey)}<span><b>/${k}</b><small>${c.label}</small></span></button>`).join('')
 }</div>
@@ -333,6 +333,9 @@ main,nav{max-width:520px;margin:0 auto}
 .me{align-self:flex-end;margin-top:6px;border-bottom-right-radius:5px;background:linear-gradient(135deg,var(--brand),var(--brand2));color:var(--on)}
 .bot{align-self:flex-start;border-bottom-left-radius:5px;background:var(--card);box-shadow:var(--shade)}
 .bot p+p{margin-top:6px}
+.bot .off{text-decoration:line-through;color:var(--muted)}
+#talk .day{flex:none;align-self:center;margin-top:8px;color:var(--muted);font-size:13px;font-weight:600}
+#talk-lock{flex:none;align-self:center;margin:8px 0 2px;min-height:40px;border-radius:20px;color:var(--teal);font-size:15px;font-weight:600}
 .bot small{display:block;color:var(--muted);font-size:14px}
 .bot.wait{color:var(--muted);animation:wait 1.2s ease-in-out infinite alternate}
 .bot.bad{background:color-mix(in srgb,#d9640d 11%,var(--card))}

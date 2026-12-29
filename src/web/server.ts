@@ -3,13 +3,13 @@ import { AuthExpiredError } from '../graph/auth';
 import { revertEntry, whyNotRestore } from '../handlers/edit';
 import { drainQueue, SOON, WHILE_CONNECTED } from '../handlers/outbox';
 import { acceptEntry } from '../handlers/write';
-import { type EntryHistory, entryHistory, listHistory, versionAt } from '../history';
+import { type EntryHistory, entryHistory, listHistory, listSaid, versionAt } from '../history';
 import { loadNote, noteAtHand } from '../note';
 import { countQueued } from '../queue';
 import { sendMessage } from '../telegram/api';
 import { deviceOf, keyAlert, loginAlert, logoutAllButton } from '../telegram/web';
 import { CLIENT_JS, SW_JS } from './client';
-import { addQuick, frequentEntries, hideQuick, readEntry, saveOrder, topCategories } from './entry';
+import { addQuick, cleanText, frequentEntries, hideQuick, readEntry, saveOrder, topCategories } from './entry';
 import { ICON_192, ICON_512 } from './icons';
 import { addKey, checkKey, dropKey, keepOpen, lockState, openWith, saveRule, startKey, type Page } from './lock';
 import { MAX_PHOTO_BODY } from './photo';
@@ -134,7 +134,8 @@ const PAGE_ROUTES: Record<Page, ReadonlySet<string>> = {
   ghi: new Set(['GET frequent', 'GET top-categories', 'POST order', 'POST quick', 'POST quick-hide', 'POST entry', 'POST flush']),
   anh: new Set(['GET slips', 'GET slip-image', 'GET top-categories', 'POST slip-read', 'POST slip-edit', 'POST slip-drop',
     'POST slip-save', 'POST flush']),
-  thang: new Set(['GET month', 'GET history', 'GET due', 'POST history-back', 'POST logout']),
+  // Tin cũ ở ô chat là danh sách khoản đã ghi, nên theo khoá của trang này chứ không theo trang Ghi khoản.
+  thang: new Set(['GET month', 'GET said', 'GET history', 'GET due', 'POST history-back', 'POST logout']),
 };
 const mayDo = (free: string[], route: string) =>
   WHILE_LOCKED.has(route) || free.some((page) => Object.hasOwn(PAGE_ROUTES, page) && PAGE_ROUTES[page as Page].has(route));
@@ -160,10 +161,11 @@ async function saveEntry(
   const input = readEntry(env, body, noteAtHand());
   if (!input.ok) return json('choices' in input ? { choices: input.choices } : { error: input.error }, 422);
 
-  const r = await acceptEntry(env, chatId, input.entry, input.id);
+  const chat = typeof body.text === 'string';
+  const r = await acceptEntry(env, chatId, input.entry, input.id, undefined, chat ? cleanText(body.text) : undefined);
   if (r.status === 'lost') return fail('Chưa lưu được khoản này. Bạn thử lại giúp.', 503);
   // Ô chat không biết máy chủ đọc tin thành khoản nào, nên trả khoản đó về để hiện ra.
-  const read = typeof body.text === 'string' ? { entry: input.entry } : {};
+  const read = chat ? { entry: input.entry } : {};
   if (r.status === 'duplicate') return json({ status: 'duplicate', ...read });
   // Đã nằm trong D1 nên trả lời luôn. Đóng trang ngay thì phần dưới vẫn chạy, không kịp thì cron ghi.
   await moveSoon(env, ctx, r.tell);
@@ -183,11 +185,12 @@ async function saveQuick(env: Env, req: Request, chatId: number): Promise<Respon
 const HISTORY_ID = /^w-[0-9a-f]{8}$/;
 const publicHistory = ({ chatId: _chat, ...e }: EntryHistory) => e;
 
+const CURSOR = /^\d{1,15}$/;
 /** `?id=` một khoản; `?before=` trang cũ hơn; không có gì thì các khoản mới nhất. */
 async function history(env: Env, query: URLSearchParams): Promise<Response> {
   const id = query.get('id');
   const before = query.get('before');
-  if ((id !== null && !HISTORY_ID.test(id)) || (before !== null && !/^\d{1,15}$/.test(before))) {
+  if ((id !== null && !HISTORY_ID.test(id)) || (before !== null && !CURSOR.test(before))) {
     return fail('Yêu cầu không hợp lệ.', 400);
   }
   if (id !== null) {
@@ -287,6 +290,11 @@ export async function handleWeb(req: Request, env: Env, ctx?: ExecutionContext):
       }
       case 'GET month': return json(await monthOverview(env));
       case 'GET history': return await history(env, url.searchParams);
+      case 'GET said': {
+        const before = url.searchParams.get('before');
+        if (before !== null && !CURSOR.test(before)) return fail('Yêu cầu không hợp lệ.', 400);
+        return json(await listSaid(env.DB, chatId, before === null ? null : Number(before)));
+      }
       case 'POST history-back': return await goBack(env, req, ctx);
       case 'GET due': return json(await dueOverview(env));
       case 'POST entry': return await saveEntry(env, req, chatId, ctx);

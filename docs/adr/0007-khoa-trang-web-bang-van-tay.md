@@ -37,7 +37,7 @@ Từ 28/12/2026, mở trang phải quét vân tay, và quét lại sau khi rời
 - Rớt mạng đúng lúc rời trang rồi app bị tắt hẳn: máy chủ vẫn cho vào tới khi hết khoảng 6 phút từ lần chạm cuối, hoặc
   số phút đã đặt cộng 1 nếu đặt lâu hơn. Đặt 0 thì không bị.
 - Trang đã bỏ khoá thì ai cầm máy cũng xem, ghi và sửa được ở trang đó. Trang Ghi khoản hiện các khoản hay ghi kèm số
-  tiền; trang Ảnh hiện ảnh biên lai đang chờ.
+  tiền, còn các tin nhắn cũ thì theo khoá của trang Tháng này vì đó là danh sách khoản đã ghi; trang Ảnh hiện ảnh biên lai đang chờ.
 - Ai cầm máy trước khi hết số phút đã đặt thì vẫn vào được. Đặt 0 để bỏ khoảng này.
 - Ai cầm phiên đang khoá có thể gửi ảnh rác vào hàng chờ, tốn lượt đọc trong ngày. Không ghi được khoản nào.
 - Mã độc chạy trên máy lúc trang đang mở thì vẫn đọc được những gì trang hiện ra.
