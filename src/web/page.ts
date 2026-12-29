@@ -321,9 +321,10 @@ body{background:var(--bg);color:var(--ink);font:16px/1.45 Roboto,system-ui,sans-
 #slips-count{min-width:19px;height:19px;padding:0 5px;border-radius:10px;background:#c2530a;color:#fff;font:700 12px/19px system-ui;text-align:center}
 #slips-count:empty{display:none}
 main,nav{max-width:520px;margin:0 auto}
-#add-mode{display:flex;gap:2px;margin:calc(8px + env(safe-area-inset-top)) 14px 8px;padding:3px;border-radius:13px;background:var(--track)}
-#add-mode button{flex:1;min-height:34px;padding:0 10px;border-radius:10px;background:none;box-shadow:none;color:var(--muted);font-size:14px;font-weight:600}
-#add-mode [aria-pressed=true]{background:var(--pill);color:var(--ink);box-shadow:0 1px 3px rgb(16 40 40/.16)}
+#add-mode{position:relative;isolation:isolate;display:flex;gap:2px;margin:calc(8px + env(safe-area-inset-top)) 14px 8px;padding:3px;border-radius:13px;background:var(--track)}
+#add-mode button{position:relative;transition:color .2s;flex:1;min-height:34px;padding:0 10px;border-radius:10px;background:none;box-shadow:none;color:var(--muted);font-size:14px;font-weight:600}
+#add-mode [aria-pressed=true]{color:var(--ink)}
+#add-mode [aria-pressed=true]::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;background:var(--pill);box-shadow:0 1px 3px rgb(16 40 40/.16);transform-origin:0 0}
 #chat{display:flex;flex-direction:column;gap:8px;margin:0;--teal:color-mix(in srgb,var(--brand2),#fff var(--lift))}
 #chat #frequent{margin:0;padding:0}
 #talk{display:flex;flex-direction:column;gap:6px;overflow-y:auto;overscroll-behavior:contain;padding:4px 0}
@@ -564,7 +565,7 @@ nav a[aria-current]{color:color-mix(in srgb,var(--brand2),#fff var(--lift));font
 #tray .more{display:flex;align-items:center;justify-content:center;gap:5px;width:44px;min-height:28px;padding:0;background:color-mix(in srgb,var(--c) 14%,var(--card));color:color-mix(in srgb,var(--c),var(--ink) 25%);box-shadow:none}
 #tray .more::after{content:"";width:6px;height:6px;margin-top:3px;border:solid currentColor;border-width:2px 0 0 2px;transform:rotate(45deg)}
 #tray .more.open::after{margin-top:-3px;transform:rotate(225deg)}
-@media(prefers-reduced-motion:reduce){#save,.cell::after,.pick span,.tiles svg,.tiles span::before,nav a{transition:none!important}#tray .mark{animation:none!important}#tray .track i{transition:none}#tray .binned,#tray .binned .lid,#slip-note.busy,.day-wait,.bot.wait{animation:none}}
+@media(prefers-reduced-motion:reduce){#chat,#add-mode button,#save,.cell::after,.pick span,.tiles svg,.tiles span::before,nav a{transition:none!important}#tray .mark{animation:none!important}#tray .track i{transition:none}#tray .binned,#tray .binned .lid,#slip-note.busy,.day-wait,.bot.wait{animation:none}}
 #toast{position:fixed;z-index:1;left:14px;right:14px;top:calc(12px + env(safe-area-inset-top));max-width:492px;margin:0 auto;padding:14px 16px;border-radius:14px;background:var(--ink);color:var(--bg);box-shadow:0 8px 28px rgb(0 0 0/.28)}
 #toast:has(button){display:flex;align-items:center;gap:12px}
 #toast button{flex:none;margin-left:auto;min-height:36px;padding:0 14px;background:color-mix(in srgb,var(--bg) 18%,var(--ink));color:inherit;box-shadow:none;font-weight:600}
@@ -584,11 +585,18 @@ section:not(.hero),fieldset{margin-top:11px}
 /* Điện thoại: tab Ảnh vừa đúng một màn hình, tấm ảnh lấy phần còn lại sau các ô và nút. Ghim bốn cạnh chứ không
    tính bằng dvh: trang đã cài trên máy thật (Android) có 100dvh dài hơn phần nhìn thấy khoảng 56px. */
 @media(max-width:899px){
-/* --kb, --pan: phần bàn phím che và phần trang bị đẩy lên khi gõ, client.ts đo. */
-#add.chatting{position:fixed;inset:var(--pan,0px) 0 max(44px + var(--tray,0px) + env(safe-area-inset-bottom),var(--kb,0px));display:flex;flex-direction:column}
-.chatting #add-mode{flex:none}
-.chatting #chat{flex:1;min-height:0}
-.chatting #talk{flex:1;min-height:0}
+/* Lúc gõ: --rise là đoạn ô tin nhắn phải nhích lên để đứng trên bàn phím, --pan là đoạn trình duyệt đẩy trang lên;
+   client.ts đo. Cả khung chat trượt lên dưới thanh chọn kiểu, đoạn đệm giữ cho tin đầu vẫn cuộn tới được. */
+#add,#talk{touch-action:pan-y}
+#add.chatting{position:fixed;inset:0 0 calc(44px + var(--tray,0px) + env(safe-area-inset-bottom));display:flex;flex-direction:column}
+.chatting #add-mode{flex:none;z-index:1;translate:0 var(--pan,0px)}
+.chatting #add-mode::after{content:"";position:absolute;z-index:-2;inset:-100vh -14px -8px;background:var(--bg)}
+.chatting #add-mode::before{content:"";position:absolute;z-index:-1;inset:0;border-radius:inherit;background:var(--track)}
+.chatting #chat{flex:1;min-height:0;translate:0 calc(-1*var(--rise,0px));transition:translate .22s cubic-bezier(.2,.8,.2,1)}
+.chatting #talk{flex:1;min-height:0;padding-top:calc(4px + var(--rise,0px) + var(--pan,0px))}
+#add.sliding{overflow-x:clip}
+#add.pane{position:fixed;inset:0;overflow:hidden;pointer-events:none}
+#add.pane.chatting{bottom:calc(44px + env(safe-area-inset-bottom))}
 #inbox{position:fixed;inset:0 0 calc(44px + var(--tray,0px) + env(safe-area-inset-bottom));display:flex;flex-direction:column;overflow-y:auto}
 #inbox>*{flex-shrink:0}
 #slip-act{bottom:0}

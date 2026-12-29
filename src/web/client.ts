@@ -5,7 +5,7 @@ import { SHARE_PATH } from './page';
  * dự án chỉ có một module. Không dùng dấu ` và ${ ở trong.
  *
  * Mọi chữ lấy từ máy chủ đi qua `textContent`: không có innerHTML, CSP cũng chặn. Không lưu gì
- * vào localStorage, trừ lựa chọn ẩn cột tháng này và cách xem tab Ảnh.
+ * vào localStorage, trừ lựa chọn ẩn cột tháng này, cách xem tab Ảnh và chiều cao bàn phím của máy.
  */
 export const CLIENT_JS = String.raw`'use strict';
 {
@@ -100,6 +100,7 @@ function door(...parts) {
 }
 
 function showLogin() {
+  dropPane();
   clearMonth();
   clearFrequent();
   clearSlips();
@@ -602,6 +603,8 @@ async function pumpAll() {
       offline = false;
       if (r.choices) Object.assign(job, { state: 'ask', choices: r.choices });
       else { Object.assign(job, { state: 'done', result: r.status, read: r.entry }); wrote = true; }
+      // Đã trả lời ngay dưới tin thì đổi trang khác thanh khoản chờ khỏi báo lại.
+      if (job.state === 'done' && job.say && chatting()) jobs = jobs.filter((j) => j !== job);
     } catch (err) {
       offline = !!err.offline;
       // Mất mạng hoặc hết phiên: chưa rõ đã ghi chưa, giữ lại để gửi tiếp với đúng id này.
@@ -784,6 +787,7 @@ function renderTray() {
   const height = $('tray').offsetHeight;
   room = showAll && height ? Math.max(room, height) : height;
   document.documentElement.style.setProperty('--tray', room + 'px');
+  fitKeyboard();
 }
 
 $('description-clear').addEventListener('click', () => {
@@ -840,19 +844,20 @@ const chatting = () => chatMode && inside() && !$('add').hidden;
 const commandOf = (text) => (/^\s*\/([^\s@]*)/.exec(text) || [])[1];
 
 /** Mỗi lần mở trang đều bắt đầu ở ô chat; đổi kiểu chỉ có tác dụng tới khi tải lại. */
-function setMode(chat) {
+function setMode(chat, sliding) {
   if (chat === chatMode) return;
+  if (!sliding) dropPane();
   chatMode = chat;
   $('add').classList.toggle('chatting', chat);
+  scrollTo(0, 0);
   $('chat').hidden = !chat;
   $('entry-form').hidden = chat;
-  for (const b of $('add-mode').children) b.setAttribute('aria-pressed', (b.value === 'chat') === chat);
+  if (!sliding) markMode();
   placeFrequent();
   fitKeyboard();
   renderTray();
   if (wide.matches) $(chat ? 'say' : 'description').focus();
 }
-$('add-mode').addEventListener('click', (e) => { if (e.target.value) setMode(e.target.value === 'chat'); });
 /** Hàng khoản hay ghi dùng chung cho cả hai kiểu. */
 const placeFrequent = () => (chatMode ? $('cmds') : $('groups')).before($('frequent'));
 placeFrequent();
@@ -887,8 +892,8 @@ $('cmds').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (b) compose('/' + b.value + ' ' + $('say').value.replace(/^\s*(\/\S*)?\s*/, ''));
 });
-// Bấm nút mà ô nhập mất con trỏ thì bàn phím điện thoại cụp xuống rồi lại bật lên.
-for (const id of ['cmds', 'say-send']) $(id).addEventListener('mousedown', (e) => e.preventDefault());
+// Bấm nút mà ô nhập mất con trỏ thì bàn phím điện thoại cụp xuống rồi lại bật lên, và nút chạy khỏi ngón tay.
+$('chat').addEventListener('mousedown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
 
 $('say-form').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -940,24 +945,185 @@ function drawTalk() {
   if (changed) $('talk').scrollTop = $('talk').scrollHeight;
 }
 
-/**
- * Bàn phím điện thoại che phần dưới trang chứ không đẩy trang lên, nên ô tin nhắn phải tự nhích lên trên nó. So với chiều
- * cao lúc chưa có bàn phím, không so với innerHeight: trên máy thật innerHeight dài hơn phần nhìn thấy.
- */
+// Bàn phím điện thoại che phần dưới trang, và trình duyệt chỉ báo khi nó đã lên xong. Đợi báo rồi mới nhích thì ô tin nhắn
+// luôn chậm một nhịp, nên vừa chạm vào ô là nâng ngay theo chiều cao bàn phím lần trước; đo được thật thì chỉnh lại.
+// Nâng bằng "translate" (xem --rise trong style.css), không xếp lại trang, để không giật lúc bàn phím đang trượt lên.
 const view = window.visualViewport;
-let fullView = [0, 0];
+const touchScreen = matchMedia('(pointer:coarse)');
+/** Bàn phím che bao nhiêu px ở lần gần nhất, kèm bề rộng màn hình lúc đó. Không phải số liệu chi tiêu. */
+const KEYBOARD = 'ban-phim';
+const KEYBOARD_WAIT = 1000;
+let keyboard = null;
+try { keyboard = (localStorage.getItem(KEYBOARD) || '').split('x').map(Number); } catch { /* trình duyệt chặn: ước lượng */ }
+/** Kích thước lúc chưa có bàn phím. Không dùng innerHeight: trên máy thật nó dài hơn phần nhìn thấy. */
+let full = { width: 0, height: 0, page: 0 };
+let expecting = false;
+let expectTimer;
+let noKeyboard = false;
+let leftWindow = false;
+
+/** Lần đầu chưa biết thì ước lượng: bàn phím thường chiếm khoảng hai phần năm màn hình. */
+const guessKeyboard = () => (keyboard && keyboard.length === 2 && keyboard[0] === Math.round(full.width) ? keyboard[1] : Math.round(full.height * .4));
+
 function fitKeyboard() {
   if (!view) return;
-  if (fullView[0] !== view.width || view.height > fullView[1]) fullView = [view.width, view.height];
-  const hid = fullView[1] - view.height;
-  const up = chatMode && document.activeElement === $('say') && view.scale === 1 && hid > 120;
+  const page = document.documentElement.clientHeight;
+  if (full.width !== view.width || view.height > full.height) full = { width: view.width, height: view.height, page };
+  const hid = full.height - view.height;
+  const real = view.scale === 1 && hid > 120;
+  // Có trình duyệt co cả trang lại thay vì che: phần đó trang đã tự lên rồi.
+  const cover = Math.max(0, hid - (full.page - page));
+  const typing = chatting() && !wide.matches && document.activeElement === $('say');
+  if (real) {
+    clearTimeout(expectTimer);
+    expecting = false;
+    if (typing && guessKeyboard() !== Math.round(cover)) {
+      keyboard = [Math.round(view.width), Math.round(cover)];
+      try { localStorage.setItem(KEYBOARD, keyboard.join('x')); } catch { /* như trên */ }
+    }
+  }
+  const up = typing && (real || expecting);
+  const pan = up && real ? view.offsetTop : 0;
+  const rise = up ? Math.max(0, (real ? cover - pan : guessKeyboard()) - parseFloat(getComputedStyle($('add')).bottom)) : 0;
   const root = document.documentElement.style;
-  root.setProperty('--kb', up ? hid - view.offsetTop + 'px' : '0px');
-  root.setProperty('--pan', up ? view.offsetTop + 'px' : '0px');
-  if (up) $('talk').scrollTop = $('talk').scrollHeight;
+  if (root.getPropertyValue('--rise') === rise + 'px' && root.getPropertyValue('--pan') === pan + 'px') return;
+  // Đệm trên của khung tin đổi theo, nên giữ nguyên khoảng cách tới tin cuối.
+  const box = $('talk');
+  const below = box.scrollHeight - box.scrollTop;
+  root.setProperty('--rise', rise + 'px');
+  root.setProperty('--pan', pan + 'px');
+  box.scrollTop = box.scrollHeight - below;
 }
-if (view) for (const type of ['resize', 'scroll']) view.addEventListener(type, fitKeyboard);
-for (const type of ['focus', 'blur']) $('say').addEventListener(type, fitKeyboard);
+/** Vừa chạm vào ô: bàn phím sắp lên. Không thấy lên (đang dùng bàn phím rời) thì hạ xuống và thôi đoán. */
+function expectKeyboard() {
+  if (!view || !touchScreen.matches || noKeyboard || full.height - view.height > 120) { fitKeyboard(); return; }
+  expecting = true;
+  clearTimeout(expectTimer);
+  expectTimer = setTimeout(() => { expecting = false; noKeyboard = true; fitKeyboard(); }, KEYBOARD_WAIT);
+  fitKeyboard();
+}
+if (view) for (const type of ['resize', 'scroll']) view.addEventListener(type, () => { if (full.height - view.height > 120) noKeyboard = false; fitKeyboard(); });
+// Quay lại từ app khác thì ô tự có con trỏ nhưng bàn phím chưa chắc lên.
+$('say').addEventListener('focus', () => { if (leftWindow) leftWindow = false; else expectKeyboard(); });
+// Ô còn con trỏ mà bàn phím đã bị đóng bằng nút Back: chạm lại không có "focus".
+$('say').addEventListener('click', expectKeyboard);
+$('say').addEventListener('blur', () => { leftWindow = !document.hasFocus(); clearTimeout(expectTimer); expecting = false; fitKeyboard(); });
+
+// ── Trượt giữa hai kiểu ghi ────────────────────────────────
+// Nhắn tin nằm bên trái, Chọn từng ô bên phải. Trang chỉ có một kiểu thật đang hiện; lúc trượt, "pane" là hình chụp của
+// kiểu kia, không bấm được, xong là bỏ. Máy tính không đủ lề để trượt cả khung nên chỉ lướt nhẹ.
+let pane = null;
+let paneSide = 0;
+const modePart = () => $(chatMode ? 'chat' : 'entry-form');
+function dropPane() {
+  if (pane) pane.remove();
+  pane = null;
+  $('add').classList.remove('sliding');
+  for (const id of ['chat', 'entry-form']) {
+    $(id).style.transform = '';
+    for (const a of $(id).getAnimations()) if (a.id === 'mode') a.cancel();
+  }
+}
+/** Chụp kiểu đang hiện rồi đổi sang kiểu kia. Thanh chọn ở trên chưa đổi, xem markMode. */
+function swapMode() {
+  if (document.activeElement === $('say')) $('say').blur();
+  dropPane();
+  const old = modePart();
+  const copy = old.cloneNode(true);
+  const box = $('add').cloneNode(false);
+  const top = chatMode ? old.offsetTop : old.getBoundingClientRect().top;
+  const scrolled = $('talk').scrollTop;
+  box.classList.add('pane');
+  box.inert = true;
+  box.setAttribute('aria-hidden', true);
+  box.style.top = top + 'px';
+  box.append(copy);
+  // Đặt sau phần thật: trùng id thì trang luôn tìm thấy phần thật trước.
+  $('add').after(box);
+  if (chatMode) copy.querySelector('#talk').scrollTop = scrolled;
+  for (const id of ['#cmds', '#frequent-list']) { const n = copy.querySelector(id); if (n) n.scrollLeft = old.querySelector(id).scrollLeft; }
+  pane = box;
+  paneSide = chatMode ? 1 : -1;
+  setMode(!chatMode, true);
+  $('add').classList.add('sliding');
+}
+function hangPanes(dx) {
+  pane.firstChild.style.transform = 'translateX(' + dx + 'px)';
+  modePart().style.transform = 'translateX(' + (dx + paneSide * $('add').offsetWidth) + 'px)';
+}
+function landPanes(ms) {
+  if (!pane) return;
+  if (calm.matches) { dropPane(); return; }
+  const gone = pane;
+  const now = modePart();
+  const how = { duration: ms, easing: 'cubic-bezier(.2,.8,.3,1)', id: 'mode' };
+  const from = now.style.transform;
+  now.style.transform = '';
+  now.animate([{ transform: from }, { transform: 'none' }], how);
+  gone.firstChild.animate([{}, { transform: 'translateX(' + -paneSide * $('add').offsetWidth + 'px)' }], { ...how, fill: 'forwards' })
+    .onfinish = () => { if (pane === gone) dropPane(); };
+}
+function markMode() {
+  const [chat, form] = $('add-mode').children;
+  const [now, before] = chatMode ? [chat, form] : [form, chat];
+  if (now.getAttribute('aria-pressed') === 'true') return;
+  before.setAttribute('aria-pressed', false);
+  now.setAttribute('aria-pressed', true);
+  slide(before, now);
+}
+$('add-mode').addEventListener('click', (e) => {
+  const chat = e.target.value === 'chat';
+  if (!e.target.value || chat === chatMode || swipe) return;
+  if (wide.matches) {
+    setMode(chat);
+    motion(modePart(), [{ opacity: 0, transform: 'translateX(' + (chat ? -24 : 24) + 'px)' }, {}], 260, { easing: 'ease-out' });
+    return;
+  }
+  swapMode();
+  markMode();
+  hangPanes(0);
+  landPanes(300);
+});
+
+// Vuốt trên điện thoại. Hai hàng nút cuộn ngang và ô đang có chữ thì giữ cách vuốt riêng của chúng.
+let swipe = null;
+$('add').addEventListener('pointerdown', (e) => {
+  if (swipe && swipe.on) return;
+  swipe = !wide.matches && e.isPrimary && e.pointerType !== 'mouse' && !e.target.closest('#frequent,#cmds,#add-mode') && !e.target.value
+    ? { x: e.clientX, id: e.pointerId, lastX: e.clientX, lastT: e.timeStamp, speed: 0, on: false } : null;
+});
+$('add').addEventListener('pointermove', (e) => {
+  if (!swipe || e.pointerId !== swipe.id) return;
+  const dx = e.clientX - swipe.x;
+  if (!swipe.on) {
+    if (Math.abs(dx) < 10) return;
+    if (dx < 0 !== chatMode) { swipe = null; return; }
+    $('add').setPointerCapture(e.pointerId);
+    swapMode();
+    swipe.on = true;
+  }
+  if (e.timeStamp > swipe.lastT) swipe.speed = (e.clientX - swipe.lastX) / (e.timeStamp - swipe.lastT);
+  swipe.lastX = e.clientX;
+  swipe.lastT = e.timeStamp;
+  // Kéo ngược quá chỗ bắt đầu thì đứng yên, bên đó không có gì.
+  if (pane) hangPanes(paneSide > 0 ? Math.min(0, dx) : Math.max(0, dx));
+});
+for (const type of ['pointerup', 'pointercancel']) $('add').addEventListener(type, (e) => {
+  if (!swipe || e.pointerId !== swipe.id) return;
+  const { x, speed, on } = swipe;
+  swipe = null;
+  if (!on || !pane) return;
+  const dx = Math.min(0, (e.clientX - x) * paneSide);
+  const go = type === 'pointerup' && (dx < -80 || (dx < -20 && speed * paneSide < -.35));
+  if (!go) {
+    // Kéo chưa đủ: đổi vai, kiểu cũ lại thành kiểu thật rồi trượt về.
+    const shift = dx * paneSide + paneSide * $('add').offsetWidth;
+    swapMode();
+    hangPanes(shift);
+  }
+  markMode();
+  landPanes(260);
+});
 
 // ── Ảnh biên lai ───────────────────────────────────────────
 // Ảnh tới bằng nút Chia sẻ của app khác (qua sw.js), dán, kéo vào trang, hoặc nút Thêm ảnh. Máy chủ giữ ảnh và cho
@@ -2155,6 +2321,7 @@ $('month-fold').addEventListener('click', () => {
 
 /** Trang nào đang hiện. */
 function layout(now) {
+  dropPane();
   for (const [name, id] of Object.entries(PAGES)) $(id).hidden = name !== now && !(wide.matches && PAIR.includes(now) && PAIR.includes(name) && may(name));
   // Mở thẳng "Xem tháng này" thì vẫn hiện, dù đang ẩn.
   if (wide.matches && now === 'ghi' && folded) $('month').hidden = true;
