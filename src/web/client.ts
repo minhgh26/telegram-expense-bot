@@ -981,8 +981,10 @@ function slipText(s) {
 /** Số từ chục triệu thì chữ nhỏ lại, để không bị che mất số cuối. */
 const fitAmount = () => $('slip-amount').classList.toggle('long', $('slip-amount').value.length > 9);
 $('slip-amount').addEventListener('input', fitAmount);
+/** Mô tả của tờ. "blank": vừa bấm × xoá, chưa gõ lại. */
+const descOf = (s) => (s.blank ? '' : s.entry.description);
 /** Chỗ phải xem kỹ. Kiểu từng tờ thì chính ô đó hiện màu cam, không tốn thêm một dòng chữ. */
-const lookAt = (s) => (s.state === 'stuck' ? 'Chưa đọc được ảnh' : !s.entry.amount ? 'Chưa có số tiền' : !s.entry.description ? 'Chưa có mô tả'
+const lookAt = (s) => (s.state === 'stuck' ? 'Chưa đọc được ảnh' : !s.entry.amount ? 'Chưa có số tiền' : !descOf(s) ? 'Chưa có mô tả'
   : s.entry.unsure.includes('date') ? 'Chưa rõ ngày' : '');
 /** Chỉ dựng lại nút khi nội dung đổi: đang bấm mà nút bị thay thì cú bấm mất. */
 function fillNode(node, key, make) {
@@ -1055,7 +1057,7 @@ function drawSlip(slip) {
   const e = slip.entry;
   if (!slip.choices) setLine('slip-amount', e.amount ? VND.format(e.amount) : '');
   fitAmount();
-  setLine('slip-description', e.description || '');
+  setLine('slip-description', descOf(slip) || '');
   // Một dòng: ba nhóm hay ghi nhất, rồi nút mở đủ chín nhóm. Nhóm đang chọn nằm ngoài ba nhóm đó thì hiện ở nút này.
   const face = (c) => catFace(slip, c);
   $('slip-cats').className = moreCats ? '' : 'few';
@@ -1184,7 +1186,7 @@ function drawRow(s, open) {
   fillNode(s.line, [busy ? slipText(s) : [e.amount, e.description, e.category, e.source, look].join('|'), !!s.small, open, picking === s.id].join('|'), () => {
     const pic = s.small ? copyOf(s.small) : el('i', 'day-blank');
     if (busy) return [pic, el('p', 'day-wait', slipText(s))];
-    const name = e.description || 'Chưa có mô tả';
+    const name = descOf(s) || 'Chưa có mô tả';
     const main = action('', () => openRow(s));
     main.className = 'day-main';
     main.append(pic, el('span', '', el('b', '', name), el('small', '', look || nameOf('source-' + (e.source || 'none')))));
@@ -1266,6 +1268,7 @@ for (const b of $('slips-view').children) b.addEventListener('click', () => {
 function editSlip(slip, patch) {
   slip.unsent = { ...slip.unsent, ...patch };
   slip.bad = false;
+  if ('description' in patch) slip.blank = false;
   const { amount: _amount, ...rest } = patch;
   Object.assign(slip.entry, rest);
   if ('category' in patch && !('deferred' in $('category-' + patch.category).dataset)) slip.entry.source = null;
@@ -1322,6 +1325,15 @@ for (const id of ['slip-amount', 'slip-description']) {
   $(id).addEventListener('blur', () => setTimeout(drawSlips));
   $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') $(id).blur(); });
 }
+
+// Bấm × là chủ ý bỏ mô tả cũ: ô để trống và tờ chưa ghi được tới khi gõ mô tả mới, không tự hiện lại chữ cũ.
+$('slip-clear').addEventListener('mousedown', (e) => e.preventDefault());
+$('slip-clear').addEventListener('click', () => {
+  slipNow().blank = true;
+  $('slip-description').value = $('slip-description').dataset.was = '';
+  $('slip-description').focus();
+  drawSlips();
+});
 
 /** Cho các tờ rời màn hình ngay, nhưng vài giây sau mới báo máy chủ, để lỡ tay thì còn hoàn tác được. */
 function leave(list, path) {
@@ -1412,9 +1424,9 @@ async function confirmSlip(slip = slipNow()) {
   slip.bad = false;
   if (slip.leaving || (!byDay && slip !== slipNow()) || slip.unsent || bad) return;
   // Bấm dấu tích ở dòng mà còn thiếu thì mở dòng đó ra.
-  if (slip !== slipNow() && (slip.choices || !slip.entry.amount || !slip.entry.description)) openRow(slip);
+  if (slip !== slipNow() && (slip.choices || !slip.entry.amount || !descOf(slip))) openRow(slip);
   if (slip.choices) return;
-  if (!slip.entry.amount || !slip.entry.description) {
+  if (!slip.entry.amount || !descOf(slip)) {
     const missing = slip.entry.amount ? 'slip-description' : 'slip-amount';
     toast(slip.entry.amount ? 'Tờ này chưa có mô tả.' : 'Tờ này chưa có số tiền.');
     $(missing).focus();

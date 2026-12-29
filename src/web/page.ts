@@ -115,7 +115,7 @@ export const HTML = `<!doctype html>
       <div id="slip-choices"></div>
       <div id="slip-fields">
         <div class="slip-top"><input id="slip-amount" aria-label="Số tiền, 40 là 40k" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Số tiền?"><button type="button" id="slip-day">${icon('day')}<span></span></button></div>
-        <input id="slip-description" aria-label="Mô tả" maxlength="120" autocomplete="off" autocapitalize="none" placeholder="Mô tả?">
+        <div class="slip-desc"><input id="slip-description" aria-label="Mô tả" maxlength="120" autocomplete="off" autocapitalize="none" placeholder="Mô tả?"><button type="button" id="slip-clear" tabindex="-1" aria-label="Xoá mô tả" title="Xoá mô tả">${icon('close')}</button></div>
         <div id="slip-cats" role="group" aria-label="Nhóm"></div>
         <div id="slip-sources" role="group" aria-label="Trả bằng"></div>
       </div>
@@ -275,7 +275,11 @@ body{background:var(--bg);color:var(--ink);font:16px/1.45 Roboto,system-ui,sans-
 #slip-amount:focus,#slip-description:focus{border-color:var(--brand2)}
 #slip-amount{flex:1;height:44px;font-size:32px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 #slip-amount.long{font-size:25px}
-#slip-description{height:34px;margin-top:-6px;font-size:18px}
+#slip-description{flex:1;min-width:0;height:34px;font-size:18px}
+.slip-desc{display:flex;align-items:center;margin-top:-6px}
+#slip-clear{flex:none;display:grid;place-items:center;width:44px;height:44px;margin:-5px -12px -5px 0;padding:0;background:none;box-shadow:none;color:var(--muted)}
+#slip-clear svg{width:20px;height:20px}
+#slip-description:placeholder-shown+#slip-clear{visibility:hidden}
 #slip-amount::placeholder,#slip-description::placeholder{color:#d9640d;opacity:1}
 #slip-cats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 #slip-cats.few{grid-template-columns:repeat(4,minmax(0,1fr))}
