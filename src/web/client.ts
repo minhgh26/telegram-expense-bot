@@ -945,7 +945,21 @@ function drawCmds() {
   const hide = (b) => some && !b.value.startsWith(cmd);
   if (all.some((b) => b.hidden !== hide(b))) flow(() => all, () => { for (const b of all) b.hidden = hide(b); }, { fresh: (b) => arrive(b, '0 0', .9), out: true });
 }
-$('say').addEventListener('input', drawCmds);
+// Ô nhiều dòng nhưng chỉ dùng một dòng: Chrome trên Android gắn thêm dải mật khẩu, thẻ, địa chỉ trên bàn phím cho ô một dòng,
+// dải đó lên sau bàn phím và che mất ô. Enter vẫn là gửi; chữ dán có xuống dòng thì nối lại.
+$('say').addEventListener('beforeinput', (e) => {
+  if (e.inputType !== 'insertLineBreak' || !e.cancelable) return;
+  e.preventDefault();
+  $('say-form').requestSubmit();
+});
+$('say').addEventListener('input', (e) => {
+  const box = $('say');
+  if (box.value.includes('\n')) {
+    box.value = box.value.replace(/\s*\n\s*/g, ' ');
+    if (e.inputType === 'insertLineBreak') { $('say-form').requestSubmit(); return; }
+  }
+  drawCmds();
+});
 $('cmds').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (b) compose('/' + b.value + ' ' + $('say').value.replace(/^\s*(\/\S*)?\s*/, ''));
@@ -1014,16 +1028,21 @@ function drawTalk() {
 const view = window.visualViewport;
 const touchScreen = matchMedia('(pointer:coarse)');
 /** Bàn phím che bao nhiêu px ở lần gần nhất, kèm bề rộng màn hình lúc đó. Không phải số liệu chi tiêu. */
-const KEYBOARD = 'ban-phim';
+const KEYBOARD = 'ban-phim-2';
 /** Bàn phím mở lần đầu có thể mất hơn một giây; hạ xuống sớm quá thì ô tụt rồi lại lên. */
 const KEYBOARD_WAIT = 2500;
 /** Đoán cao hơn thật chừng này thì để hở, không kéo ô xuống: ô chỉ đi lên một chiều, lần sau máy đã nhớ đúng. */
 const GAP_OK = 90;
 /** Trang nằm trong khung của trang khác (bản mẫu) có thể không bao giờ biết bàn phím đã lên, nên chưa đo được thì không đoán. */
 const framed = window.parent !== window;
-/** Ô đang đứng cách đáy màn hình bao nhiêu, và chỗ đứng khi không nâng (có trình duyệt co trang thay vì che). */
+/** Bàn phím đóng xong thì trang mới giãn lại; chờ chừng này rồi mới coi là trang nhỏ thật. */
+const CLOSE_WAIT = 700;
+/** Ô phải đứng cách đáy màn hình bao nhiêu, và chỗ đứng khi không nâng (trang co lại thì chỗ này cao lên). */
 let raised = 0;
 let stood = 0;
+let covered = false;
+let closeTimer;
+let closed = false;
 let keyboard = [];
 try { keyboard = (localStorage.getItem(KEYBOARD) || '').split('x').map(Number); } catch { /* trình duyệt chặn: ước lượng */ }
 /** Kích thước lúc chưa có bàn phím. Không dùng innerHeight: trên máy thật nó dài hơn phần nhìn thấy. */
@@ -1037,8 +1056,20 @@ const knownKeyboard = () => (keyboard[0] === Math.round(full.width) ? keyboard[1
 /** Lần đầu chưa biết thì ước lượng hơi thấp: thiếu thì ô đi lên tiếp, không phải tụt xuống. */
 const guessKeyboard = () => knownKeyboard() || Math.round(full.height * .36);
 
+/**
+ * Đang ở ô chat thì xin trình duyệt co trang lại khi bàn phím lên, thay vì che rồi đẩy trang: đẩy thì trang chạy trước, mã
+ * chạy theo sau một nhịp nên giật. Các ô khác trên trang vẫn theo cách cũ, để nút Lưu không nhảy lên trên bàn phím.
+ */
+function askResize() {
+  const meta = document.querySelector('meta[name=viewport]');
+  const [plain] = meta.content.split(',interactive-widget');
+  const want = plain + (chatting() && !wide.matches ? ',interactive-widget=resizes-content' : '');
+  if (meta.content !== want) meta.content = want;
+}
+
 function fitKeyboard() {
   if (!view) return;
+  askResize();
   const page = document.documentElement.clientHeight;
   if (full.width !== view.width || view.height > full.height) full = { width: view.width, height: view.height, page };
   const hid = full.height - view.height;
@@ -1055,26 +1086,38 @@ function fitKeyboard() {
   const up = typing && (real || expecting);
   const pan = up && real ? view.offsetTop : 0;
   const shrink = Math.max(0, full.page - page);
-  const rest = up || raised ? parseFloat(getComputedStyle($('add')).bottom) : 0;
-  const root = document.documentElement.style;
-  // Trang vừa co giãn, hay thanh khoản chờ vừa hiện ẩn, là ô nhảy ngay theo. Bù lại đúng đoạn đó trước, rồi mới trượt phần còn thiếu.
-  if (raised && shrink + rest !== stood) {
-    $('chat').style.transition = 'none';
-    root.setProperty('--rise', raised - shrink - rest + 'px');
-    void $('chat').offsetTop;
-    getComputedStyle($('chat')).translate;
-    $('chat').style.transition = '';
+  const root = document.documentElement;
+  const rest = chatting() && !wide.matches ? parseFloat(getComputedStyle($('add')).bottom) || 0 : 0;
+  // Vừa thôi gõ mà trang chưa giãn lại: giữ ô sát bàn phím, đợi trang giãn rồi trượt xuống một lần.
+  clearTimeout(closeTimer);
+  const closing = !up && covered && chatting() && shrink > 120 && !closed;
+  if (closing) closeTimer = setTimeout(() => { closed = true; fitKeyboard(); closed = false; }, CLOSE_WAIT);
+  const was = covered;
+  covered = up || closing;
+  root.classList.toggle('typing', covered);
+  root.classList.toggle('tall', full.page > 700);
+  const moved = shrink + rest !== stood;
+  // Trang vừa co giãn, hay thanh khoản chờ vừa hiện ẩn, là ô nhảy ngay theo. Đặt nó về đúng chỗ mắt đang thấy, rồi mới trượt tiếp.
+  if (moved && (was || covered)) {
+    const chat = $('chat');
+    const now = -(parseFloat(getComputedStyle(chat).translate.split(' ')[1]) || 0);
+    chat.style.transition = 'none';
+    root.style.setProperty('--rise', now + stood - shrink - rest + 'px');
+    void chat.offsetTop;
+    getComputedStyle(chat).translate;
+    chat.style.transition = '';
   }
   stood = shrink + rest;
   const goal = !up ? 0 : real ? hid : guessKeyboard();
   if (!up || !raised || goal > raised || raised - goal > GAP_OK) raised = goal;
-  const rise = up ? Math.max(0, raised - shrink - rest) : 0;
-  if (root.getPropertyValue('--rise') === rise + 'px' && root.getPropertyValue('--pan') === pan + 'px') return;
-  // Đệm trên của khung tin đổi theo, nên giữ nguyên khoảng cách tới tin cuối.
+  // Âm là đi xuống: thanh tab dưới đã ẩn, ô tin nhắn nằm luôn vào chỗ của nó.
+  const rise = covered ? Math.max(-rest, raised - stood) : 0;
+  if (!moved && root.style.getPropertyValue('--rise') === rise + 'px' && root.style.getPropertyValue('--pan') === pan + 'px') return;
+  // Đệm trên của khung tin đổi theo, nên giữ nguyên khoảng cách tới tin cuối; bàn phím vừa lên thì về tin cuối.
   const box = $('talk');
-  const below = box.scrollHeight - box.scrollTop;
-  root.setProperty('--rise', rise + 'px');
-  root.setProperty('--pan', pan + 'px');
+  const below = up && (moved || !was) ? 0 : box.scrollHeight - box.scrollTop;
+  root.style.setProperty('--rise', rise + 'px');
+  root.style.setProperty('--pan', pan + 'px');
   box.scrollTop = box.scrollHeight - below;
 }
 /** Vừa chạm vào ô: bàn phím sắp lên. Không thấy lên (đang dùng bàn phím rời) thì hạ xuống và thôi đoán. */
