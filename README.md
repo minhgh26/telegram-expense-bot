@@ -125,7 +125,10 @@ Gõ `/web`, bot gửi mã đăng nhập và nút mở trang `https://<địa ch�
 bằng **Chrome**, đăng nhập, rồi menu ⋮ > **Thêm vào màn hình chính**. Bấm giữ biểu tượng để vào thẳng
 "Ghi khoản" hoặc "Xem tháng này".
 
-- **Ghi khoản:** số tiền gõ theo cùng luật với tin nhắn (`40`, `1tr5`; `3000` thì hỏi lại). Nút **×** cuối ô Mô tả xoá nhanh chữ trong ô. Khoản hay
+- **Ghi khoản, kiểu Nhắn tin (mặc định):** gõ như trong Telegram, ví dụ `/eat_out cà phê 45k hsbc hqua`, trang trả lời ngay
+  dưới tin. Bấm nút nhóm để khỏi gõ lệnh; bấm khoản hay ghi thì tin được viết sẵn vào ô, sửa rồi gửi. Ở đây chỉ ghi khoản, các
+  lệnh như `/thang`, `/undo` vẫn gõ trong Telegram. Nút **Chọn từng ô** ở trên cùng đổi sang kiểu dưới đây; mở lại trang thì về Nhắn tin.
+- **Ghi khoản, kiểu Chọn từng ô:** số tiền gõ theo cùng luật với tin nhắn (`40`, `1tr5`; `3000` thì hỏi lại). Nút **×** cuối ô Mô tả xoá nhanh chữ trong ô. Khoản hay
   ghi hiện thành nút, bấm là điền sẵn số tiền, mô tả, nhóm và nguồn trả; chọn ngày rồi bấm Lưu. Ấn giữ rồi kéo để đổi
   vị trí, kéo xuống thùng rác ở cuối màn hình để xoá nút (khoản đã ghi vẫn còn). Muốn thêm nút thì nhập khoản đó rồi
   bấm **+** ở cuối hàng, tối đa 12 nút tự thêm. Mọi thiết bị thấy cùng một hàng. Lưu xong nhập tiếp được ngay; thanh ở cuối trang

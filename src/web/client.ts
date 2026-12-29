@@ -392,7 +392,7 @@ $('logout').addEventListener('click', async () => {
   for (const s of slips) if (s.local) goneSlips.add(s.id);
   slips = slips.filter((s) => !s.local);
   await sendRun;
-  try { await api('logout', {}); jobs = []; slips = []; $('amount').value = $('description').value = ''; showLogin(); } catch (err) { toast(err.message); }
+  try { await api('logout', {}); jobs = []; talk = []; slips = []; $('amount').value = $('description').value = $('say').value = ''; showLogin(); } catch (err) { toast(err.message); }
 });
 
 // ── Ghi khoản ──────────────────────────────────────────────
@@ -574,13 +574,17 @@ let offline = false;
 let retryTimer;
 let clearTimer;
 
+/** Khoản nhắn ở ô chat đang mở thì xem ngay trong đó, thanh khoản chờ không nhắc lại. */
+const inTray = (j) => !(j.say && chatting());
 const titleOf = (e) => e.description + ' ' + amountOf(e);
 const having = (...states) => jobs.filter((j) => states.includes(j.state));
 
-function enqueue(entry) {
+function enqueue(entry, say) {
   // Đợt trước đã xong hết thì thanh tiến trình đếm lại từ đầu.
   if (!having('wait', 'send').length) jobs = jobs.filter((j) => j.state !== 'done');
-  jobs.push({ entry, id: crypto.randomUUID(), state: 'wait' });
+  const job = { entry, id: crypto.randomUUID(), state: 'wait', say };
+  jobs.push(job);
+  if (say) talk.push(job);
   renderTray();
   pump();
 }
@@ -597,12 +601,14 @@ async function pumpAll() {
       const r = await api('entry', { ...job.entry, id: job.id });
       offline = false;
       if (r.choices) Object.assign(job, { state: 'ask', choices: r.choices });
-      else { Object.assign(job, { state: 'done', result: r.status }); wrote = true; }
+      else { Object.assign(job, { state: 'done', result: r.status, read: r.entry }); wrote = true; }
     } catch (err) {
       offline = !!err.offline;
       // Mất mạng hoặc hết phiên: chưa rõ đã ghi chưa, giữ lại để gửi tiếp với đúng id này.
       if (offline || err.shut || !inside()) { job.state = 'wait'; break; }
       Object.assign(job, { state: 'fail', error: err.message, invalid: err.status === 422 });
+      // Tin gõ sai thì câu trả lời nằm trong ô chat như ở Telegram, không còn là khoản chờ.
+      if (job.say && job.invalid) { jobs = jobs.filter((j) => j !== job); if (!chatting()) toast(job.entry.text + ': ' + err.message); }
     }
   }
   const left = having('wait').length;
@@ -663,6 +669,7 @@ const resend = (job, amount) => {
 /** Đưa khoản lỗi về ô nhập để sửa. */
 function edit(job) {
   if ($('amount').value || $('description').value) { toast('Lưu hoặc xoá khoản đang nhập trước đã.'); return; }
+  setMode(false);
   const e = job.entry;
   $('amount').value = e.amount;
   $('description').value = e.description;
@@ -694,7 +701,7 @@ function trayText(waiting) {
   return 'Đã lưu';
 }
 
-const amountOf = (e) => (typeof e.amount === 'number' ? money(e.amount) : e.amount);
+const amountOf = (e) => (typeof e.amount === 'number' ? money(e.amount) : e.amount || '');
 const badgeOf = (job) => categoryBadge(nameOf('category-' + job.entry.category));
 /** Tên khoản và lời kèm trên một dòng, dài quá thì "…"; chạm vào là hiện đủ, chạm nữa thì gọn lại. */
 function what(job, note, kind) {
@@ -742,17 +749,19 @@ function stuckLine(job) {
 /** Một dòng cho khoản đang chờ; khoản ghi được rồi thì rời khỏi thanh. "+n" mở các khoản còn lại. */
 function renderTray() {
   clearTimeout(clearTimer);
-  const waiting = having('wait', 'send');
-  const stuck = having('ask', 'fail', 'gone');
+  drawTalk();
+  const mine = jobs.filter(inTray);
+  const waiting = having('wait', 'send').filter(inTray);
+  const stuck = having('ask', 'fail', 'gone').filter(inTray);
   const opening = $('tray').hidden;
-  $('tray').hidden = !jobs.length || !inside() || !may('ghi');
+  $('tray').hidden = !mine.length || !inside() || !may('ghi');
   if (opening && !$('tray').hidden) motion($('tray'), [{ opacity: 0, translate: '0 10px' }, {}], 200, { easing: 'ease-out' });
-  if (jobs.length) {
+  if (mine.length) {
     const left = [...stuck, ...waiting];
     const rest = offline && !stuck.length ? left : left.slice(1);
     $('tray').className = offline && waiting.length ? 'warn' : waiting.length ? 'busy' : stuck.length ? 'warn' : 'ok';
-    const part = jobs.length - left.length + (having('send').length ? 0.5 : 0);
-    $('tray-bar').style.width = (100 * part / jobs.length) + '%';
+    const part = mine.length - left.length + (having('send').some(inTray) ? 0.5 : 0);
+    $('tray-bar').style.width = (100 * part / mine.length) + '%';
     const line = stuck.length ? stuckLine(stuck[0]) : [
       el('i', 'mark'), el('span', waiting.length && !offline ? 'what cut' : 'what', el('b', '', trayText(waiting)),
         ...(waiting.length && !offline ? [el('small', '', amountOf(waiting[0].entry))] : []))];
@@ -766,8 +775,8 @@ function renderTray() {
     $('tray-list').replaceChildren(...(showAll ? rest : []).map((job) => el('li', '',
       ...(stuck.includes(job) ? stuckLine(job) : [badgeOf(job), what(job, amountOf(job.entry)), el('small', '', 'chờ')]))));
     if (!left.length) {
-      const plain = having('done').every((j) => j.result === 'saved');
-      clearTimer = setTimeout(() => { jobs = []; renderTray(); }, plain ? 2000 : 8000);
+      const plain = having('done').filter(inTray).every((j) => j.result === 'saved');
+      clearTimer = setTimeout(() => { jobs = jobs.filter((j) => j.state !== 'done'); renderTray(); }, plain ? 2000 : 8000);
     }
   }
   // Chừa chỗ để thanh này không đè lên nút Lưu và cuối trang.
@@ -811,6 +820,7 @@ const asTyped = (n) => (n < 1000 ? n / 1000 + 'k' : brief(n));
 
 /** Điền sẵn khoản hay ghi, chưa lưu: người dùng còn chọn ngày rồi mới bấm Lưu. Ngày đang chọn giữ nguyên. */
 function fill(f) {
+  if (chatMode) { compose(asText(f)); return; }
   $('amount').value = asTyped(f.amount);
   $('description').value = f.description;
   pick('category', f.category);
@@ -819,6 +829,135 @@ function fill(f) {
   animatePicks();
   for (const id of ['amount', 'description']) motion($(id), [{}, { scale: 1.04, offset: .4 }, {}], 300);
 }
+
+// ── Ghi bằng tin nhắn ──────────────────────────────────────
+// Gõ như trong Telegram; máy chủ đọc tin bằng đúng luật của bot rồi trả lời ngay dưới tin. Khoản đi chung hàng chờ với
+// kiểu chọn từng ô, nên mất mạng hay đang khoá thì cũng được giữ và gửi lại. Tin chỉ nằm trong trang, tải lại là hết.
+let chatMode = true;
+let talk = [];
+const TALK_MAX = 50;
+const chatting = () => chatMode && inside() && !$('add').hidden;
+const commandOf = (text) => (/^\s*\/([^\s@]*)/.exec(text) || [])[1];
+
+/** Mỗi lần mở trang đều bắt đầu ở ô chat; đổi kiểu chỉ có tác dụng tới khi tải lại. */
+function setMode(chat) {
+  if (chat === chatMode) return;
+  chatMode = chat;
+  $('add').classList.toggle('chatting', chat);
+  $('chat').hidden = !chat;
+  $('entry-form').hidden = chat;
+  for (const b of $('add-mode').children) b.setAttribute('aria-pressed', (b.value === 'chat') === chat);
+  placeFrequent();
+  fitKeyboard();
+  renderTray();
+  if (wide.matches) $(chat ? 'say' : 'description').focus();
+}
+$('add-mode').addEventListener('click', (e) => { if (e.target.value) setMode(e.target.value === 'chat'); });
+/** Hàng khoản hay ghi dùng chung cho cả hai kiểu. */
+const placeFrequent = () => (chatMode ? $('cmds') : $('groups')).before($('frequent'));
+placeFrequent();
+
+/** Đặt chữ vào ô tin nhắn, con trỏ ở cuối để gõ tiếp. */
+function compose(text) {
+  const box = $('say');
+  box.value = text;
+  box.focus();
+  box.setSelectionRange(text.length, text.length);
+  box.scrollLeft = box.scrollWidth;
+  drawCmds();
+}
+/** Khoản hay ghi viết thành tin. Số tiền đứng cuối vì bot lấy số cuối cùng; mô tả có sẵn chữ giống ngày thì nói rõ là hôm nay. */
+const asText = (f) => ['/' + f.category, ...(/(^|\s)\d{1,2}[/-]\d{1,2}/.test(f.description) ? ['hnay'] : []), f.description,
+  ...(f.source ? [f.source] : []), asTyped(f.amount)].join(' ');
+
+/** Đang gõ dở tên nhóm thì chỉ hiện các nhóm khớp; gõ xong thì tô nhóm đó. */
+function drawCmds() {
+  const text = $('say').value;
+  const cmd = (commandOf(text) || '').toLowerCase();
+  const all = [...$('cmds').children];
+  const half = /^\s*\/\S+$/.test(text) && !all.some((b) => b.value === cmd);
+  const some = half && all.some((b) => b.value.startsWith(cmd));
+  for (const b of all) {
+    b.hidden = some && !b.value.startsWith(cmd);
+    b.setAttribute('aria-pressed', b.value === cmd);
+  }
+}
+$('say').addEventListener('input', drawCmds);
+$('cmds').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (b) compose('/' + b.value + ' ' + $('say').value.replace(/^\s*(\/\S*)?\s*/, ''));
+});
+// Bấm nút mà ô nhập mất con trỏ thì bàn phím điện thoại cụp xuống rồi lại bật lên.
+for (const id of ['cmds', 'say-send']) $(id).addEventListener('mousedown', (e) => e.preventDefault());
+
+$('say-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const text = $('say').value.trim();
+  if (!text) return;
+  const cmd = (commandOf(text) || '').toLowerCase();
+  $('say').value = '';
+  drawCmds();
+  talk = talk.slice(1 - TALK_MAX);
+  // "description" và "category" chỉ để thanh khoản chờ có cái mà hiện khi đang ở trang khác.
+  enqueue({ text, at: Date.now(), description: text, category: allCats().includes(cmd) ? cmd : 'other' }, true);
+});
+
+/** Câu trả lời dưới một tin. */
+function answer(job) {
+  const acts = (...buttons) => el('div', 'acts', ...buttons);
+  const again = () => action('Sửa', () => compose(job.entry.text));
+  switch (job.state) {
+    case 'wait': return [offline ? 'Mất mạng. Có mạng là tự gửi, đừng đóng trang.' : 'Đang chờ gửi…'];
+    case 'send': return ['Đang lưu…'];
+    case 'ask': return ['Số tiền là?', acts(...job.choices.map((n) => action(money(n), () => resend(job, n))), action('Bỏ', () => drop(job)))];
+    case 'gone': return ['Đã bỏ, chưa ghi khoản này.', acts(again())];
+    case 'fail': return [job.error, acts(...(job.invalid ? [again()]
+      : [action('Thử lại', () => resend(job, job.entry.amount)), action('Bỏ', () => drop(job))]))];
+  }
+  const { category, description, amount, source, date: { y, m, d } } = job.read;
+  const iso = [y, m, d].map((n) => String(n).padStart(2, '0')).join('-');
+  const day = dayName(iso) + (iso === vnDate(0) || iso === vnDate(1) ? '' : ' ' + d + '/' + m + (iso.slice(0, 4) === vnDate(0).slice(0, 4) ? '' : '/' + y));
+  return [el('b', '', '✓ ' + description + ' ' + money(amount)),
+    el('small', '', [nameOf('category-' + category), day, ...(source ? [nameOf('source-' + source)] : [])].join(' · ')),
+    ...(job.result === 'duplicate' ? [el('small', '', 'Máy chủ đã nhận từ trước, không ghi thêm.')] : [])];
+}
+
+function drawTalk() {
+  // Khoá hay đăng xuất thì tin đã xong không được nằm lại; khoản chưa gửi thì giữ.
+  if (!inside() || !may('ghi')) talk = talk.filter((j) => jobs.includes(j) && j.state !== 'done');
+  const nodes = [$('talk').firstElementChild];
+  let changed = false;
+  for (const job of talk) {
+    job.nodes ||= [el('div', 'me', job.entry.text), el('div')];
+    const [me, bot] = job.nodes;
+    const key = [job.state, job.error, job.state === 'wait' && offline].join();
+    changed ||= bot.dataset.key !== key;
+    fillNode(bot, key, () => answer(job));
+    bot.className = 'bot ' + (['wait', 'send'].includes(job.state) ? 'wait' : ['fail', 'ask'].includes(job.state) ? 'bad' : '');
+    nodes.push(me, bot);
+  }
+  if (nodes.length !== $('talk').children.length || nodes.some((n, i) => n !== $('talk').children[i])) $('talk').replaceChildren(...nodes);
+  if (changed) $('talk').scrollTop = $('talk').scrollHeight;
+}
+
+/**
+ * Bàn phím điện thoại che phần dưới trang chứ không đẩy trang lên, nên ô tin nhắn phải tự nhích lên trên nó. So với chiều
+ * cao lúc chưa có bàn phím, không so với innerHeight: trên máy thật innerHeight dài hơn phần nhìn thấy.
+ */
+const view = window.visualViewport;
+let fullView = [0, 0];
+function fitKeyboard() {
+  if (!view) return;
+  if (fullView[0] !== view.width || view.height > fullView[1]) fullView = [view.width, view.height];
+  const hid = fullView[1] - view.height;
+  const up = chatMode && document.activeElement === $('say') && view.scale === 1 && hid > 120;
+  const root = document.documentElement.style;
+  root.setProperty('--kb', up ? hid - view.offsetTop + 'px' : '0px');
+  root.setProperty('--pan', up ? view.offsetTop + 'px' : '0px');
+  if (up) $('talk').scrollTop = $('talk').scrollHeight;
+}
+if (view) for (const type of ['resize', 'scroll']) view.addEventListener(type, fitKeyboard);
+for (const type of ['focus', 'blur']) $('say').addEventListener(type, fitKeyboard);
 
 // ── Ảnh biên lai ───────────────────────────────────────────
 // Ảnh tới bằng nút Chia sẻ của app khác (qua sw.js), dán, kéo vào trang, hoặc nút Thêm ảnh. Máy chủ giữ ảnh và cho
@@ -1566,9 +1705,9 @@ async function loadFrequent() {
 
 /** Nút "+": đưa khoản đang nhập vào hàng ghi nhanh. Chỉ thêm nút, chưa ghi khoản. */
 $('quick-add').addEventListener('click', async () => {
-  const entry = typed();
-  if (!entry.amount || !entry.description) {
-    toast('Nhập số tiền, mô tả và chọn nhóm, rồi bấm + để thêm vào hàng này.');
+  const entry = chatMode ? { text: $('say').value.trim() } : typed();
+  if (chatMode ? !entry.text : !entry.amount || !entry.description) {
+    toast(chatMode ? 'Gõ một tin như /food ăn trưa 40k rồi bấm + để thêm vào hàng này.' : 'Nhập số tiền, mô tả và chọn nhóm, rồi bấm + để thêm vào hàng này.');
     return;
   }
   $('quick-add').disabled = true;
@@ -2009,6 +2148,8 @@ function layout(now) {
   if (wide.matches && now === 'ghi' && folded) $('month').hidden = true;
   $('month-fold').hidden = !wide.matches || !PAIR.includes(now) || !may('ghi');
   $('month-fold').querySelector('span').textContent = $('month').hidden ? 'Hiện tháng này' : 'Ẩn tháng này';
+  // Ô chat vừa hiện hay vừa khuất: thanh khoản chờ đổi theo.
+  renderTray();
 }
 
 const pageNow = () => (Object.hasOwn(PAGES, location.hash.slice(1)) ? location.hash.slice(1) : 'ghi');

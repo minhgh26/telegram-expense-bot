@@ -162,10 +162,12 @@ async function saveEntry(
 
   const r = await acceptEntry(env, chatId, input.entry, input.id);
   if (r.status === 'lost') return fail('Chưa lưu được khoản này. Bạn thử lại giúp.', 503);
-  if (r.status === 'duplicate') return json({ status: 'duplicate' });
+  // Ô chat không biết máy chủ đọc tin thành khoản nào, nên trả khoản đó về để hiện ra.
+  const read = typeof body.text === 'string' ? { entry: input.entry } : {};
+  if (r.status === 'duplicate') return json({ status: 'duplicate', ...read });
   // Đã nằm trong D1 nên trả lời luôn. Đóng trang ngay thì phần dưới vẫn chạy, không kịp thì cron ghi.
   await moveSoon(env, ctx, r.tell);
-  return json({ status: 'saved' });
+  return json({ status: 'saved', ...read });
 }
 
 async function saveQuick(env: Env, req: Request, chatId: number): Promise<Response> {
