@@ -37,12 +37,15 @@ const MAX_TEXT = 200;
 const MAX_LATE = 7 * 86_400_000;
 const isoDate = ({ y, m, d }: VNDate) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 
+/** Tin gõ ở ô chat, bỏ ký tự ẩn và khoảng trắng thừa. */
+export const cleanText = (v: unknown): string => str(v).normalize('NFC').replace(/[\p{C}\s]+/gu, ' ').trim();
+
 /**
  * Tin gõ ở ô chat của trang → các trường như khi chọn từng ô, để cả hai đi qua cùng một lượt kiểm. Đọc bằng chính
  * `parseMessage` của Telegram. `amount` dạng số là câu trả lời khi bị hỏi lại, nên chỉ nhận đúng một trong hai số đã hỏi.
  */
 function readText(env: Env, body: Record<string, unknown>): Record<string, unknown> | string {
-  const text = str(body.text).normalize('NFC').replace(/[\p{C}\s]+/gu, ' ').trim();
+  const text = cleanText(body.text);
   if (text.length > MAX_TEXT) return `Tin dài quá ${MAX_TEXT} ký tự.`;
   const cmd = /^\/([^\s@]*)/.exec(text)?.[1]?.toLowerCase();
   if (cmd === undefined) return 'Tin phải bắt đầu bằng tên nhóm, ví dụ: /food ăn trưa 40k';

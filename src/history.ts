@@ -81,7 +81,8 @@ function replay(events: EventRow[]): { history: Omit<EntryHistory, 'id'>; entry:
   for (const e of events) {
     const detail = e.detail === null ? {} : JSON.parse(e.detail);
     if (e.action === 'received' || e.action === 'restored') {
-      const { entryId: _id, ...received } = decodeStoredEntry<ExactEntry & { entryId?: string }>(e.detail!);
+      const { entryId: _id, said: _said, webId: _web, ...received } =
+        decodeStoredEntry<ExactEntry & { entryId?: string; said?: string; webId?: string }>(e.detail!);
       entry = received;
     }
     if (!entry) return null;
@@ -176,18 +177,56 @@ export async function listHistory(
       WHERE action = 'received' AND entry_id IS NOT NULL AND id < ? ORDER BY id DESC LIMIT ?`,
   ).bind(before ?? Number.MAX_SAFE_INTEGER, PAGE + 1).all<{ id: number; entry_id: string }>();
   const page = heads.slice(0, PAGE);
-  if (!page.length) return { entries: [], next: null };
-  const { results } = await db.prepare(
-    `SELECT entry_id, ${COLUMNS} FROM entry_event WHERE entry_id IN (${page.map(() => '?').join()}) ORDER BY id`,
-  ).bind(...page.map((h) => h.entry_id)).all<EventRow & { entry_id: string }>();
-  const byEntry = new Map<string, EventRow[]>(page.map((h) => [h.entry_id, []]));
-  for (const r of results) byEntry.get(r.entry_id)!.push(r);
+  const found = await historiesOf(db, page.map((h) => h.entry_id));
   return {
-    entries: page.flatMap(({ entry_id: id }) => {
-      const r = replay(byEntry.get(id)!);
-      return r ? [{ id, ...r.history }] : [];
-    }),
+    entries: page.flatMap(({ entry_id: id }) => found.get(id) ?? []),
     next: heads.length > PAGE ? page.at(-1)!.id : null,
+  };
+}
+
+async function historiesOf(db: D1Database, ids: string[]): Promise<Map<string, EntryHistory>> {
+  const found = new Map<string, EntryHistory>();
+  if (!ids.length) return found;
+  const { results } = await db.prepare(
+    `SELECT entry_id, ${COLUMNS} FROM entry_event WHERE entry_id IN (${ids.map(() => '?').join()}) ORDER BY id`,
+  ).bind(...ids).all<EventRow & { entry_id: string }>();
+  const byEntry = new Map<string, EventRow[]>(ids.map((id) => [id, []]));
+  for (const r of results) byEntry.get(r.entry_id)!.push(r);
+  for (const [id, events] of byEntry) {
+    const r = replay(events);
+    if (r) found.set(id, { id, ...r.history });
+  }
+  return found;
+}
+
+/** Một tin đã gõ ở ô chat của trang web, kèm khoản của nó như HIỆN GIỜ: sửa hay hoàn tác ở đâu cũng thấy theo. */
+export interface Said {
+  /** Mã trang web đặt cho tin lúc gửi. */
+  id: string;
+  at: number; text: string; now: Version; status: EntryHistory['status'];
+}
+const SAID_PAGE = 20;
+
+/** Các tin gần nhất của một tài khoản, cũ trước. `before` = mốc `next` của trang trước. */
+export async function listSaid(
+  db: D1Database, chatId: number, before: number | null,
+): Promise<{ said: Said[]; next: number | null }> {
+  await ensureQueueTables(db);
+  const { results } = await db.prepare(
+    `SELECT id, entry_id, created_at, json_extract(detail, '$.said') AS text, json_extract(detail, '$.webId') AS web_id
+       FROM entry_event
+      WHERE action = 'received' AND chat_id = ? AND id < ? AND json_extract(detail, '$.said') IS NOT NULL
+      ORDER BY id DESC LIMIT ?`,
+  ).bind(chatId, before ?? Number.MAX_SAFE_INTEGER, SAID_PAGE + 1)
+    .all<{ id: number; entry_id: string; created_at: number; text: string; web_id: string }>();
+  const page = results.slice(0, SAID_PAGE);
+  const found = await historiesOf(db, page.map((r) => r.entry_id));
+  return {
+    said: page.flatMap((r) => {
+      const h = found.get(r.entry_id);
+      return h ? [{ id: r.web_id, at: r.created_at, text: r.text, now: h.now, status: h.status }] : [];
+    }).reverse(),
+    next: results.length > SAID_PAGE ? page.at(-1)!.id : null,
   };
 }
 

@@ -77,6 +77,8 @@ const remove = (db: D1Database, it: Queued) =>
 export async function enqueue(
   db: D1Database, chatId: number, entry: QueuedEntry & { entryId: string }, webId?: string,
   action: 'received' | 'restored' = 'received',
+  /** Nguyên văn tin gõ ở ô chat của trang web, chỉ vào nhật ký, để mở lại trang vẫn thấy (`listSaid`). */
+  said?: string,
 ): Promise<boolean> {
   await ensureQueueTables(db);
   try {
@@ -84,7 +86,7 @@ export async function enqueue(
       ...(webId ? [db.prepare('INSERT INTO web_entry (id, created_at) VALUES (?, ?)').bind(webId, Date.now())] : []),
       db.prepare('INSERT INTO outbox (chat_id, payload_json, created_at) VALUES (?, ?, ?)')
         .bind(chatId, JSON.stringify(entry), Date.now()),
-      eventStatement(db, { entryId: entry.entryId, chatId, action, detail: entry }),
+      eventStatement(db, { entryId: entry.entryId, chatId, action, detail: said === undefined ? entry : { ...entry, said, webId } }),
     ]);
     return true;
   } catch (err) {
