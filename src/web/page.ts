@@ -87,7 +87,7 @@ export const HTML = `<!doctype html>
     <div id="cmds" role="group" aria-label="Nhóm">${
   Object.entries(CATEGORIES).map(([k, c]) => `<button type="button" class="${k}" value="${k}">${icon(k as CategoryKey)}<span><b>/${k}</b><small>${c.label}</small></span></button>`).join('')
 }</div>
-    <form id="say-form" autocomplete="off"><input id="say" aria-label="Tin nhắn" maxlength="200" autocapitalize="none" autocomplete="off" enterkeyhint="send" placeholder="/food ăn trưa 40k"><button id="say-send" aria-label="Gửi" title="Gửi">${icon('send')}</button></form>
+    <form id="say-form" autocomplete="off"><textarea id="say" rows="1" wrap="off" aria-label="Tin nhắn" maxlength="200" autocapitalize="none" autocomplete="off" enterkeyhint="send" placeholder="/food ăn trưa 40k"></textarea><button id="say-send" aria-label="Gửi" title="Gửi">${icon('send')}</button></form>
   </section>
   <form id="entry-form" autocomplete="off" hidden>
     <section class="hero duo">
@@ -345,7 +345,7 @@ main,nav{max-width:520px;margin:0 auto}
 #cmds small{font-size:12px;opacity:.85}
 #cmds [aria-pressed=true]{background:var(--c);color:#fff}
 #say-form{display:flex;flex:none;gap:8px;padding-bottom:8px}
-#say{flex:1;height:48px;padding:0 16px;border:0;border-radius:24px;background:var(--card);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--ink) 14%,var(--card));outline:0;font-size:17px}
+#say{flex:1;min-width:0;height:48px;padding:0 16px;resize:none;overflow:hidden;white-space:pre;line-height:48px;font-family:inherit;color:inherit;border:0;border-radius:24px;background:var(--card);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--ink) 14%,var(--card));outline:0;font-size:17px}
 #say:focus{box-shadow:inset 0 0 0 2px var(--teal)}
 #say::placeholder{color:var(--muted);opacity:.8}
 #say-send{display:grid;place-items:center;flex:none;width:48px;height:48px;padding:0;border-radius:50%;background:linear-gradient(135deg,var(--brand),var(--brand2));color:var(--on)}
@@ -590,7 +590,7 @@ nav a[aria-current]{color:color-mix(in srgb,var(--brand2),#fff var(--lift));font
 #toast button{flex:none;margin-left:auto;min-height:36px;padding:0 14px;background:color-mix(in srgb,var(--bg) 18%,var(--ink));color:inherit;box-shadow:none;font-weight:600}
 @media(max-width:380px){#tray .badge{display:none}#tray button{padding:0 9px}.five span{font-size:12px;gap:3px}.dot{width:6px;height:6px}}
 @media(max-height:700px){#save{margin-top:24px}.tiles span{flex-direction:row;justify-content:flex-start;text-align:left;gap:6px;min-height:42px;padding:3px 5px 3px 8px}.tiles svg{width:18px;height:18px}}
-@media(max-height:700px) and (max-width:899px){#add-mode{margin-top:calc(5px + env(safe-area-inset-top));margin-bottom:5px}#add-mode button{min-height:32px}#groups legend{display:none}.tiles span{min-height:40px}#days{margin-top:10px}#save{margin-top:14px}}
+@media(max-height:700px) and (max-width:899px){:root:not(.tall) #add-mode{margin-top:calc(5px + env(safe-area-inset-top));margin-bottom:5px}:root:not(.tall) #add-mode button{min-height:32px}#groups legend{display:none}.tiles span{min-height:40px}#days{margin-top:10px}#save{margin-top:14px}}
 @media(max-height:639px){#days{margin-top:10px}#save{margin-top:14px}}
 @media(min-height:780px) and (max-width:899px){
 section:not(.hero),fieldset{margin-top:11px}
@@ -606,14 +606,17 @@ section:not(.hero),fieldset{margin-top:11px}
 @media(max-width:899px){
 #inbox{transition:bottom .2s}
 /* Lúc gõ: --rise là đoạn ô tin nhắn phải nhích lên để đứng trên bàn phím, --pan là đoạn trình duyệt đẩy trang lên;
-   client.ts đo. Cả khung chat trượt lên dưới thanh chọn kiểu, đoạn đệm giữ cho tin đầu vẫn cuộn tới được. */
+   client.ts đo. Cả khung chat trượt lên dưới thanh chọn kiểu, đoạn đệm giữ cho tin đầu vẫn cuộn tới được. Đệm phải là một
+   phần tử trong khung tin: để ở padding thì khung không co nhỏ hơn đệm được, và đẩy ô tin nhắn ra khỏi màn hình. */
+.typing :is(nav,#tray){visibility:hidden}
 #add,#talk,:is(html,body):has(#add:not([hidden])){touch-action:pan-y}
 #add.chatting{position:fixed;inset:0 0 calc(44px + var(--tray,0px) + env(safe-area-inset-bottom));display:flex;flex-direction:column}
 .chatting #add-mode{flex:none;z-index:1;translate:0 var(--pan,0px)}
 .chatting #add-mode::after{content:"";position:absolute;z-index:-2;inset:-100vh -14px -8px;background:var(--bg)}
 .chatting #add-mode::before{content:"";position:absolute;z-index:-1;inset:0;border-radius:inherit;background:var(--track)}
 .chatting #chat{position:relative;top:var(--pan,0px);flex:1;min-height:0;translate:0 calc(-1*var(--rise,0px));transition:translate .22s cubic-bezier(.2,.8,.2,1)}
-.chatting #talk{flex:1;min-height:0;padding-top:calc(4px + var(--rise,0px) + var(--pan,0px))}
+.chatting #talk{flex:1;min-height:0;margin-top:min(0px,var(--rise,0px))}
+.chatting #talk::before{content:"";flex:none;height:calc(max(0px,var(--rise,0px)) + var(--pan,0px))}
 #add.sliding{overflow-x:clip}
 #add.pane{position:fixed;inset:0;overflow:hidden;pointer-events:none}
 #add.pane.chatting{bottom:calc(44px + env(safe-area-inset-bottom))}
