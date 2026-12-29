@@ -141,7 +141,7 @@ bằng **Chrome**, đăng nhập, rồi menu ⋮ > **Thêm vào màn hình chín
   của bạn nếu từng ghi mô tả đó), còn mô tả là nguyên văn nội dung chuyển khoản. Không rõ tiền
   dùng vào việc gì thì nhóm là Linh tinh. Số tiền, mô tả hay ngày AI không chắc thì ô đó màu cam. Dòng nhóm có ba nhóm
   bạn hay ghi nhất trong 90 ngày, nút cuối mở đủ chín nhóm.
-  Sửa ô nào thì bấm vào ô đó, rồi **Đúng, ghi vào sổ**. Vuốt ngang để xem tờ kế hay tờ trước, tới cuối thì quay về đầu.
+  Sửa ô nào thì bấm vào ô đó (dấu × ở cuối ô Mô tả xoá hết chữ), rồi **Đúng, ghi vào sổ**. Vuốt ngang để xem tờ kế hay tờ trước, tới cuối thì quay về đầu.
   Nút **Theo ngày** ở trên cùng gom các tờ theo ngày chi, có tổng tiền từng ngày: bấm dấu tích để xác nhận một tờ,
   **Xác nhận N tờ** để xác nhận các tờ đã đủ thông tin của ngày đó, bấm vào dòng để xem ảnh và sửa. Máy nhớ kiểu xem
   đã chọn. Ghi hay xoá nhầm có 5 giây để hoàn tác. Trên máy tính thì dán hoặc kéo ảnh vào trang. AI đọc tối đa 40 ảnh một ngày, ảnh thừa được đọc
