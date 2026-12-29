@@ -1086,13 +1086,15 @@ $('add-mode').addEventListener('click', (e) => {
 });
 
 // Vuốt trên điện thoại. Hai hàng nút cuộn ngang và ô đang có chữ thì giữ cách vuốt riêng của chúng.
+// Nghe ở cả trang: khoảng trống dưới nút Lưu không thuộc #add nhưng vuốt ở đó cũng phải ăn.
 let swipe = null;
-$('add').addEventListener('pointerdown', (e) => {
+const onAdd = (target) => !$('add').hidden && ($('add').contains(target) || target === document.body || target === document.documentElement);
+document.addEventListener('pointerdown', (e) => {
   if (swipe && swipe.on) return;
-  swipe = !wide.matches && e.isPrimary && e.pointerType !== 'mouse' && !e.target.closest('#frequent,#cmds,#add-mode') && !e.target.value
+  swipe = !wide.matches && onAdd(e.target) && e.isPrimary && e.pointerType !== 'mouse' && !e.target.closest('#frequent,#cmds,#add-mode') && !e.target.value
     ? { x: e.clientX, id: e.pointerId, lastX: e.clientX, lastT: e.timeStamp, speed: 0, on: false } : null;
 });
-$('add').addEventListener('pointermove', (e) => {
+document.addEventListener('pointermove', (e) => {
   if (!swipe || e.pointerId !== swipe.id) return;
   const dx = e.clientX - swipe.x;
   if (!swipe.on) {
@@ -1108,7 +1110,7 @@ $('add').addEventListener('pointermove', (e) => {
   // Kéo ngược quá chỗ bắt đầu thì đứng yên, bên đó không có gì.
   if (pane) hangPanes(paneSide > 0 ? Math.min(0, dx) : Math.max(0, dx));
 });
-for (const type of ['pointerup', 'pointercancel']) $('add').addEventListener(type, (e) => {
+for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, (e) => {
   if (!swipe || e.pointerId !== swipe.id) return;
   const { x, speed, on } = swipe;
   swipe = null;

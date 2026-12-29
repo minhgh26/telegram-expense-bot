@@ -587,7 +587,7 @@ section:not(.hero),fieldset{margin-top:11px}
 @media(max-width:899px){
 /* Lúc gõ: --rise là đoạn ô tin nhắn phải nhích lên để đứng trên bàn phím, --pan là đoạn trình duyệt đẩy trang lên;
    client.ts đo. Cả khung chat trượt lên dưới thanh chọn kiểu, đoạn đệm giữ cho tin đầu vẫn cuộn tới được. */
-#add,#talk{touch-action:pan-y}
+#add,#talk,:is(html,body):has(#add:not([hidden])){touch-action:pan-y}
 #add.chatting{position:fixed;inset:0 0 calc(44px + var(--tray,0px) + env(safe-area-inset-bottom));display:flex;flex-direction:column}
 .chatting #add-mode{flex:none;z-index:1;translate:0 var(--pan,0px)}
 .chatting #add-mode::after{content:"";position:absolute;z-index:-2;inset:-100vh -14px -8px;background:var(--bg)}
