@@ -1183,7 +1183,7 @@ function drawRow(s, open) {
   s.row.className = 'day-row' + (look ? ' flag' : '') + (open ? ' open' : '');
   s.line ||= el('div', 'day-line');
   if (s.line.parentNode !== s.row) s.row.prepend(s.line);
-  fillNode(s.line, [busy ? slipText(s) : [e.amount, e.description, e.category, e.source, look].join('|'), !!s.small, open, picking === s.id].join('|'), () => {
+  fillNode(s.line, [busy ? slipText(s) : [e.amount, descOf(s), e.category, e.source, look].join('|'), !!s.small, open, picking === s.id].join('|'), () => {
     const pic = s.small ? copyOf(s.small) : el('i', 'day-blank');
     if (busy) return [pic, el('p', 'day-wait', slipText(s))];
     const name = descOf(s) || 'Chưa có mô tả';
