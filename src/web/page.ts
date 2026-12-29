@@ -4,7 +4,7 @@ import { DEFERRED_ALLOWED } from '../parse/message';
 const THEME = '#0b5d63';
 
 /** Nét vẽ 24×24 của từng nhóm và của thanh dưới cùng. */
-const ICONS: Record<CategoryKey | 'close' | 'add' | 'slip' | 'day' | 'bin' | 'chart' | 'pen' | 'left' | 'right' | 'gear', string> = {
+const ICONS: Record<CategoryKey | 'close' | 'add' | 'slip' | 'day' | 'bin' | 'chart' | 'pen' | 'left' | 'right' | 'gear' | 'send', string> = {
   food: 'M3 11h18a9 9 0 0 1-18 0zM8 21h8M9 7.5c0-1.6 1-1.6 1-3.2M14 7.5c0-1.6 1-1.6 1-3.2',
   eat_out: 'M7 3v18M4 3v5a3 3 0 0 0 6 0V3M17 21V3c-2.4 1-4 4-4 7.5V14h4',
   transport: 'M4 17v-5l1.8-5.2A2 2 0 0 1 7.7 5.5h8.6a2 2 0 0 1 1.9 1.3L20 12v5zM4 12h16M6 17v2.5M18 17v2.5M7.5 14.5h.01M16.5 14.5h.01',
@@ -23,6 +23,7 @@ const ICONS: Record<CategoryKey | 'close' | 'add' | 'slip' | 'day' | 'bin' | 'ch
   right: 'M9.5 6l6 6-6 6',
   pen: 'M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 3L8 18.5zM14.5 6l3 3',
   chart: 'M5 20v-9M12 20V4M19 20v-6',
+  send: 'M12 19.5V5M5.5 11.5 12 5l6.5 6.5',
   gear: 'M4 7h9M19 7h1M4 17h1M11 17h9M16 4.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5M8 14.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5',
 };
 const icon = (name: keyof typeof ICONS) =>
@@ -79,8 +80,16 @@ export const HTML = `<!doctype html>
   </form>
 </main>
 
-<main id="add" hidden>
-  <form id="entry-form" autocomplete="off">
+<main id="add" class="chatting" hidden>
+  <div id="add-mode" role="group" aria-label="Cách ghi"><button type="button" value="chat" aria-pressed="true">Nhắn tin</button><button type="button" value="o" aria-pressed="false">Chọn từng ô</button></div>
+  <section id="chat" aria-label="Ghi bằng tin nhắn">
+    <div id="talk" role="log"><div class="bot"><p>Nhắn như trong Telegram:<br><b>/food ăn trưa 40k</b></p><p>Thêm <b>hqua</b> hay <b>25/12</b> để ghi ngày khác, <b>hsbc</b>, <b>vpb</b>, <b>spl</b>, <b>zlp</b> nếu trả bằng thẻ hay ví.</p></div></div>
+    <div id="cmds" role="group" aria-label="Nhóm">${
+  Object.entries(CATEGORIES).map(([k, c]) => `<button type="button" class="${k}" value="${k}">${icon(k as CategoryKey)}<span><b>/${k}</b><small>${c.label}</small></span></button>`).join('')
+}</div>
+    <form id="say-form" autocomplete="off"><input id="say" aria-label="Tin nhắn" maxlength="200" autocapitalize="none" autocomplete="off" enterkeyhint="send" placeholder="/food ăn trưa 40k"><button id="say-send" aria-label="Gửi" title="Gửi">${icon('send')}</button></form>
+  </section>
+  <form id="entry-form" autocomplete="off" hidden>
     <section class="hero duo">
       <div class="slip"><label class="cell">${icon('pen')}<input id="description" class="line" aria-label="Mô tả" maxlength="120" autocapitalize="none" placeholder="Mô tả" required><button type="button" id="description-clear" tabindex="-1" aria-label="Xoá mô tả" title="Xoá mô tả">${icon('close')}</button></label>
       <label class="cell"><i aria-hidden="true">₫</i><input id="amount" class="line" aria-label="Số tiền, 40 là 40k" maxlength="20" autocapitalize="off" spellcheck="false" placeholder="Số tiền" required></label></div>
@@ -89,7 +98,7 @@ export const HTML = `<!doctype html>
       <div id="frequent-list" class="quick"></div>
       <button type="button" id="quick-add" aria-label="Thêm khoản đang nhập vào hàng này" title="Thêm khoản đang nhập vào hàng này">${icon('add')}</button>
     </section>
-    <fieldset><legend>Nhóm</legend><div class="tiles">${
+    <fieldset id="groups"><legend>Nhóm</legend><div class="tiles">${
   radios('category', Object.entries(CATEGORIES).map(([k, c]) =>
     [k, c.label, DEFERRED_ALLOWED.has(k as CategoryKey) ? ' data-deferred' : '', icon(k as CategoryKey)]))
 }</div></fieldset>
@@ -312,6 +321,34 @@ body{background:var(--bg);color:var(--ink);font:16px/1.45 Roboto,system-ui,sans-
 #slips-count{min-width:19px;height:19px;padding:0 5px;border-radius:10px;background:#c2530a;color:#fff;font:700 12px/19px system-ui;text-align:center}
 #slips-count:empty{display:none}
 main,nav{max-width:520px;margin:0 auto}
+#add-mode{position:relative;isolation:isolate;display:flex;gap:2px;margin:calc(8px + env(safe-area-inset-top)) 14px 8px;padding:3px;border-radius:13px;background:var(--track)}
+#add-mode button{position:relative;transition:color .2s;flex:1;min-height:34px;padding:0 10px;border-radius:10px;background:none;box-shadow:none;color:var(--muted);font-size:14px;font-weight:600}
+#add-mode [aria-pressed=true]{color:var(--ink)}
+#add-mode [aria-pressed=true]::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;background:var(--pill);box-shadow:0 1px 3px rgb(16 40 40/.16);transform-origin:0 0}
+#chat{display:flex;flex-direction:column;gap:8px;margin:0;--teal:color-mix(in srgb,var(--brand2),#fff var(--lift))}
+#chat #frequent{margin:0;padding:0}
+#talk{display:flex;flex-direction:column;gap:6px;overflow-y:auto;overscroll-behavior:contain;padding:4px 0}
+#talk>:first-child{margin-top:auto}
+.me,.bot{flex:none;max-width:86%;padding:8px 13px;border-radius:18px;font-size:16px;line-height:1.35;overflow-wrap:anywhere}
+.me{align-self:flex-end;margin-top:6px;border-bottom-right-radius:5px;background:linear-gradient(135deg,var(--brand),var(--brand2));color:var(--on)}
+.bot{align-self:flex-start;border-bottom-left-radius:5px;background:var(--card);box-shadow:var(--shade)}
+.bot p+p{margin-top:6px}
+.bot small{display:block;color:var(--muted);font-size:14px}
+.bot.wait{color:var(--muted);animation:wait 1.2s ease-in-out infinite alternate}
+.bot.bad{background:color-mix(in srgb,#d9640d 11%,var(--card))}
+.bot .acts{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 3px}
+.bot .acts button{min-height:40px;padding:0 14px;border-radius:20px;background:var(--card);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--brand2) 45%,var(--card));color:var(--teal);font-size:15px;font-weight:600}
+#cmds{display:flex;flex:none;gap:6px;overflow-x:auto;margin:0 -14px;padding:2px 14px;scrollbar-width:none}
+#cmds button{display:flex;align-items:center;gap:7px;flex:none;min-height:44px;padding:4px 12px 4px 9px;background:color-mix(in srgb,var(--c) 10%,var(--card));color:color-mix(in srgb,var(--c),var(--ink) 45%);box-shadow:none;font-size:14px;line-height:1.15;text-align:left;white-space:nowrap}
+#cmds svg{width:19px;height:19px}
+#cmds b,#cmds small{display:block}
+#cmds small{font-size:12px;opacity:.85}
+#cmds [aria-pressed=true]{background:var(--c);color:#fff}
+#say-form{display:flex;flex:none;gap:8px;padding-bottom:8px}
+#say{flex:1;height:48px;padding:0 16px;border:0;border-radius:24px;background:var(--card);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--ink) 14%,var(--card));outline:0;font-size:17px}
+#say:focus{box-shadow:inset 0 0 0 2px var(--teal)}
+#say::placeholder{color:var(--muted);opacity:.8}
+#say-send{display:grid;place-items:center;flex:none;width:48px;height:48px;padding:0;border-radius:50%;background:linear-gradient(135deg,var(--brand),var(--brand2));color:var(--on)}
 h1,h2,p,ul,ol,dl,dd,fieldset,em{margin:0;padding:0;border:0;font-style:normal;list-style:none}
 input,button{font:inherit;color:inherit}
 svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
@@ -325,7 +362,7 @@ body:has(>#login:not([hidden])){padding:0}
 #login img{border-radius:18px;box-shadow:0 6px 20px rgb(0 0 0/.25);display:block}
 #login h1{font-size:34px;line-height:1.15;margin:18px 0 8px}
 #login label{display:block;margin:26px 0 6px;font-size:14px}
-.duo{padding:calc(12px + env(safe-area-inset-top)) 14px 14px}
+.duo{border-radius:22px;padding:11px 14px 12px}
 .slip{display:grid;grid-template-columns:13fr 9fr;border-radius:15px;background:var(--card);color:var(--ink);box-shadow:0 4px 14px rgb(4 40 44/.28)}
 .cell{position:relative;display:flex;align-items:center;gap:9px;height:50px;padding:0 12px;cursor:text}
 .cell+.cell::before{content:"";position:absolute;left:0;top:12px;bottom:12px;width:1px;background:color-mix(in srgb,var(--ink) 14%,transparent)}
@@ -349,7 +386,25 @@ body:has(>#login:not([hidden])){padding:0}
 #photo-big::backdrop{background:rgb(6 24 26/.7)}
 #photo-big canvas{display:block;max-width:calc(100vw - 24px);max-height:calc(100vh - 84px);max-height:calc(100dvh - 84px)}
 
-button{min-height:44px;border:0;border-radius:12px;background:var(--card);box-shadow:var(--shade);padding:8px 18px;cursor:pointer}
+/* ── Hiện và ẩn ── Phần hiện dần thì chỉ cần nằm trong danh sách này; phần đổi chỗ thì xem "flow" trong client.ts.
+   Màn hình đăng nhập và khoá hiện ra tức thì, không để thứ gì phía sau mờ dần. */
+:is(#lock,#enrol,#login-code,.error,#slips-none,#slips-view,#slips-sum,#slip-note,#slip-again,#slip-choices,#slip-fields,#past-note,#lock-note,#lock-device,#lock-enrol,#month-fold){transition:opacity .22s ease-out,translate .22s ease-out,background .2s,color .2s}
+@starting-style{:is(#lock,#enrol,#login-code,.error,#slips-none,#slips-view,#slips-sum,#slip-note,#slip-again,#slip-choices,#slip-fields,#past-note,#lock-note,#lock-device,#lock-enrol,#month-fold){opacity:0;translate:0 6px}}
+.error:empty{display:none}
+#toast,#tray,#trash{transition:opacity .2s,translate .2s,background .15s,color .15s,display .2s allow-discrete}
+#toast[hidden]{opacity:0;translate:0 -14px}
+#tray[hidden],#trash[hidden]{opacity:0;translate:0 12px}
+@starting-style{#toast{opacity:0;translate:0 -14px}}
+#cal,#past,#photo-big{transition:opacity .18s,translate .18s,scale .18s,display .18s allow-discrete,overlay .18s allow-discrete}
+:is(#cal,#past,#photo-big):not(:popover-open){opacity:0;translate:0 24px;pointer-events:none}
+#photo-big:not(:popover-open){translate:0 0;scale:.94}
+:is(#cal,#past,#photo-big)::backdrop{transition:opacity .18s,display .18s allow-discrete,overlay .18s allow-discrete;opacity:0}
+:is(#cal,#past,#photo-big):popover-open::backdrop{opacity:1}
+@starting-style{:is(#cal,#past,#photo-big):popover-open::backdrop{opacity:0}#photo-big:popover-open{opacity:0;scale:.94}}
+body:has(>#login:not([hidden])) :is(#toast,#tray,#trash,#cal,#past,#photo-big),.pane *,.sheet *{transition:none!important}
+.leaving{position:fixed!important;margin:0!important;pointer-events:none;transition:none!important}
+#spend .track i{transform-origin:0 0}
+button{transition:transform .12s,background-color .2s,color .2s,box-shadow .2s,opacity .2s;min-height:44px;border:0;border-radius:12px;background:var(--card);box-shadow:var(--shade);padding:8px 18px;cursor:pointer}
 button:active{transform:scale(.98)}
 button:disabled{opacity:.55}
 .main{display:block;width:calc(100% - 28px);margin:12px 14px 0;min-height:48px;border-radius:14px;background:linear-gradient(135deg,var(--brand),var(--brand2));color:var(--on);font-weight:700;font-size:17px;box-shadow:0 4px 14px rgb(11 93 99/.3)}
@@ -367,7 +422,7 @@ button:disabled{opacity:.55}
 #quick-add svg{width:20px;height:20px}
 .ghost{position:fixed;z-index:3;scale:1.05;pointer-events:none;box-shadow:0 0 0 2px var(--brand2),0 8px 20px rgb(10 40 40/.3)!important;transition:scale .15s,transform .15s}
 .ghost.hot{scale:.8;transform:translateY(-52px);box-shadow:0 0 0 2px var(--bad),0 8px 20px rgb(10 40 40/.3)!important}
-#trash{position:fixed;z-index:2;inset:auto 8px calc(8px + env(safe-area-inset-bottom));max-width:504px;height:88px;margin:0 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border:2px dashed color-mix(in srgb,var(--bad) 50%,var(--card));border-radius:20px;background:color-mix(in srgb,var(--bad) 8%,var(--card));color:var(--bad);font-size:14px;font-weight:600;box-shadow:0 6px 24px rgb(10 40 40/.2);transition:background .15s,color .15s}
+#trash{position:fixed;z-index:2;inset:auto 8px calc(8px + env(safe-area-inset-bottom));max-width:504px;height:88px;margin:0 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border:2px dashed color-mix(in srgb,var(--bad) 50%,var(--card));border-radius:20px;background:color-mix(in srgb,var(--bad) 8%,var(--card));color:var(--bad);font-size:14px;font-weight:600;box-shadow:0 6px 24px rgb(10 40 40/.2);}
 #trash svg{width:30px;height:30px;overflow:visible;transition:scale .15s}
 #trash .lid{transform-origin:19px 7px;transition:transform .15s}
 #trash.hot{border-style:solid;border-color:var(--bad);background:var(--bad);color:var(--card)}
@@ -440,6 +495,7 @@ button:disabled{opacity:.55}
 .lock-row{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:56px;padding:6px 0;border-bottom:1px solid var(--rule)}
 .lock-row small{display:block;color:var(--muted);font-size:13px}
 #lock-minutes{flex:none;width:76px;height:44px;border:0;border-radius:12px;background:var(--track);text-align:center;font-size:18px;font-weight:700}
+#lock-form input{transition:opacity .2s,background .2s}
 #lock-form :disabled{opacity:.45}
 #lock-pages{margin:14px 0 0;padding:0;border:0}
 #lock-pages legend{padding:0;font-size:14px;font-weight:600;color:var(--muted)}
@@ -528,25 +584,39 @@ nav a[aria-current]{color:color-mix(in srgb,var(--brand2),#fff var(--lift));font
 #tray .more{display:flex;align-items:center;justify-content:center;gap:5px;width:44px;min-height:28px;padding:0;background:color-mix(in srgb,var(--c) 14%,var(--card));color:color-mix(in srgb,var(--c),var(--ink) 25%);box-shadow:none}
 #tray .more::after{content:"";width:6px;height:6px;margin-top:3px;border:solid currentColor;border-width:2px 0 0 2px;transform:rotate(45deg)}
 #tray .more.open::after{margin-top:-3px;transform:rotate(225deg)}
-@media(prefers-reduced-motion:reduce){#save,.cell::after,.pick span,.tiles svg,.tiles span::before,nav a{transition:none!important}#tray .mark{animation:none!important}#tray .track i{transition:none}#tray .binned,#tray .binned .lid,#slip-note.busy,.day-wait{animation:none}}
+@media(prefers-reduced-motion:reduce){button,input,label,:is(#toast,#tray,#trash,#cal,#past,#photo-big,#lock-form *),:is(#cal,#past,#photo-big)::backdrop,#month-fold,:is(#login,#inbox,#past) *,#inbox,#chat,#save,.cell::after,.pick span,.tiles svg,.tiles span::before,nav a{transition:none!important}#tray .mark{animation:none!important}#tray .track i{transition:none}#tray .binned,#tray .binned .lid,#slip-note.busy,.day-wait,.bot.wait{animation:none}}
 #toast{position:fixed;z-index:1;left:14px;right:14px;top:calc(12px + env(safe-area-inset-top));max-width:492px;margin:0 auto;padding:14px 16px;border-radius:14px;background:var(--ink);color:var(--bg);box-shadow:0 8px 28px rgb(0 0 0/.28)}
 #toast:has(button){display:flex;align-items:center;gap:12px}
 #toast button{flex:none;margin-left:auto;min-height:36px;padding:0 14px;background:color-mix(in srgb,var(--bg) 18%,var(--ink));color:inherit;box-shadow:none;font-weight:600}
 @media(max-width:380px){#tray .badge{display:none}#tray button{padding:0 9px}.five span{font-size:12px;gap:3px}.dot{width:6px;height:6px}}
 @media(max-height:700px){#save{margin-top:24px}.tiles span{flex-direction:row;justify-content:flex-start;text-align:left;gap:6px;min-height:42px;padding:3px 5px 3px 8px}.tiles svg{width:18px;height:18px}}
+@media(max-height:700px) and (max-width:899px){#add-mode{margin-top:calc(5px + env(safe-area-inset-top));margin-bottom:5px}#add-mode button{min-height:32px}#groups legend{display:none}.tiles span{min-height:40px}#days{margin-top:10px}#save{margin-top:14px}}
 @media(max-height:639px){#days{margin-top:10px}#save{margin-top:14px}}
 @media(min-height:780px) and (max-width:899px){
-section:not(.hero),fieldset{margin-top:14px}
-.tiles span{min-height:68px;gap:4px}
+section:not(.hero),fieldset{margin-top:11px}
+.tiles span{min-height:66px;gap:4px}
 .tiles svg{width:32px;height:32px;padding:6px;border-radius:10px;background:color-mix(in srgb,var(--c) 12%,var(--card))}
 .tiles input:checked+span svg{background:rgb(255 255 255/.2)}
 .segment span{min-height:42px}
-#days{margin-top:24px}
-#save{margin-top:28px}
+#days{margin-top:18px}
+#save{margin-top:22px}
 }
 /* Điện thoại: tab Ảnh vừa đúng một màn hình, tấm ảnh lấy phần còn lại sau các ô và nút. Ghim bốn cạnh chứ không
    tính bằng dvh: trang đã cài trên máy thật (Android) có 100dvh dài hơn phần nhìn thấy khoảng 56px. */
 @media(max-width:899px){
+#inbox{transition:bottom .2s}
+/* Lúc gõ: --rise là đoạn ô tin nhắn phải nhích lên để đứng trên bàn phím, --pan là đoạn trình duyệt đẩy trang lên;
+   client.ts đo. Cả khung chat trượt lên dưới thanh chọn kiểu, đoạn đệm giữ cho tin đầu vẫn cuộn tới được. */
+#add,#talk,:is(html,body):has(#add:not([hidden])){touch-action:pan-y}
+#add.chatting{position:fixed;inset:0 0 calc(44px + var(--tray,0px) + env(safe-area-inset-bottom));display:flex;flex-direction:column}
+.chatting #add-mode{flex:none;z-index:1;translate:0 var(--pan,0px)}
+.chatting #add-mode::after{content:"";position:absolute;z-index:-2;inset:-100vh -14px -8px;background:var(--bg)}
+.chatting #add-mode::before{content:"";position:absolute;z-index:-1;inset:0;border-radius:inherit;background:var(--track)}
+.chatting #chat{position:relative;top:var(--pan,0px);flex:1;min-height:0;translate:0 calc(-1*var(--rise,0px));transition:translate .22s cubic-bezier(.2,.8,.2,1)}
+.chatting #talk{flex:1;min-height:0;padding-top:calc(4px + var(--rise,0px) + var(--pan,0px))}
+#add.sliding{overflow-x:clip}
+#add.pane{position:fixed;inset:0;overflow:hidden;pointer-events:none}
+#add.pane.chatting{bottom:calc(44px + env(safe-area-inset-bottom))}
 #inbox{position:fixed;inset:0 0 calc(44px + var(--tray,0px) + env(safe-area-inset-bottom));display:flex;flex-direction:column;overflow-y:auto}
 #inbox>*{flex-shrink:0}
 #slip-act{bottom:0}
@@ -607,6 +677,11 @@ body:has(>:is(#inbox,#settings):not([hidden])),body:has(>#add[hidden]):has(>#mon
 #slip-act{position:static;justify-content:flex-end;margin:0;padding:10px 0;background:none}
 #slip-ok{flex:none;padding:0 34px}
 #add .hero,#month .hero{margin:0}
+#add-mode{margin:0 0 14px}
+#add-mode button{min-height:40px}
+#add #chat{margin:0}
+#talk{height:clamp(180px,100vh - 500px,520px)}
+#cmds{flex-wrap:wrap;overflow:visible;margin:0;padding:0}
 .duo{padding:20px}
 #add section:not(.hero),fieldset{padding:0;margin-top:18px}
 #frequent{align-items:flex-start}

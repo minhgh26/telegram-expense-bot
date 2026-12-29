@@ -5,7 +5,7 @@ import { hasWorkbook, missingWorkbookText } from '../graph/workbook-year';
 import type { ExactEntry } from '../handlers/write';
 import { type Amount, parseAmount } from '../parse/amount';
 import type { VNDate } from '../parse/date';
-import { DEFERRED_ALLOWED, expandShortcodes } from '../parse/message';
+import { DEFERRED_ALLOWED, expandShortcodes, parseMessage } from '../parse/message';
 import type { NoteConfig } from '../note';
 
 export const MAX_DESCRIPTION = 120;
@@ -32,9 +32,41 @@ export function parseIsoDate(s: string): VNDate | null {
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
+const MAX_TEXT = 200;
+/** Tin gõ lúc mất mạng được gửi muộn: "hôm nay" vẫn là ngày lúc gõ, lâu nhất chừng này. */
+const MAX_LATE = 7 * 86_400_000;
+const isoDate = ({ y, m, d }: VNDate) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+
+/**
+ * Tin gõ ở ô chat của trang → các trường như khi chọn từng ô, để cả hai đi qua cùng một lượt kiểm. Đọc bằng chính
+ * `parseMessage` của Telegram. `amount` dạng số là câu trả lời khi bị hỏi lại, nên chỉ nhận đúng một trong hai số đã hỏi.
+ */
+function readText(env: Env, body: Record<string, unknown>): Record<string, unknown> | string {
+  const text = str(body.text).normalize('NFC').replace(/[\p{C}\s]+/gu, ' ').trim();
+  if (text.length > MAX_TEXT) return `Tin dài quá ${MAX_TEXT} ký tự.`;
+  const cmd = /^\/([^\s@]*)/.exec(text)?.[1]?.toLowerCase();
+  if (cmd === undefined) return 'Tin phải bắt đầu bằng tên nhóm, ví dụ: /food ăn trưa 40k';
+  if (!isCategory(cmd)) return `Ở đây chỉ ghi khoản, không có nhóm /${cmd}. Các lệnh khác bạn gõ trong Telegram.`;
+
+  const now = Date.now();
+  const at = typeof body.at === 'number' && body.at <= now && now - body.at < MAX_LATE ? body.at : now;
+  // Mã viết tắt để `readEntry` bung.
+  const parsed = parseMessage(text, at, {}, (year) => hasWorkbook(env, year));
+  if (!parsed.ok) return parsed.error;
+  const { category, description, source, date, amount } = parsed.entry;
+  return {
+    id: body.id, category, description, source, date: isoDate(date),
+    amount: amount.kind === 'exact' ? amount.amount
+      : body.amount === amount.low || body.amount === amount.high ? body.amount : String(amount.low),
+  };
+}
+
 /** Kiểm từng trường của một khoản gửi từ trang web. Không tin gì phía trình duyệt. */
-export function readEntry(env: Env, body: Record<string, unknown>, note: NoteConfig): EntryInput {
+export function readEntry(env: Env, sent: Record<string, unknown>, note: NoteConfig): EntryInput {
   const fail = (error: string): EntryInput => ({ ok: false, error });
+
+  const body = typeof sent.text === 'string' ? readText(env, sent) : sent;
+  if (typeof body === 'string') return fail(body);
 
   const id = str(body.id);
   if (!ENTRY_ID.test(id)) return fail('Yêu cầu không hợp lệ.');

@@ -7,6 +7,7 @@ import { d1Of } from './d1';
 import type { Env } from '../src/env';
 import worker from '../src/index';
 import { CLIENT_JS, SW_JS } from '../src/web/client';
+import { readEntry } from '../src/web/entry';
 import { HTML, MANIFEST } from '../src/web/page';
 import { failureReason } from '../src/ai/ask';
 import { readAmount } from '../src/web/photo';
@@ -467,6 +468,80 @@ describe('ghi khoản từ trang web', () => {
     const cookie = await signIn();
     const r = await call('/web/api/entry', { cookie, body: entry(over) });
     expect(r.status).toBe(422);
+    expect(state.rows).toEqual([]);
+  });
+});
+
+describe('ghi bằng tin nhắn ở trang web', () => {
+  /** OneDrive giả cũng nhận lượt đổi định dạng ngày như một dòng trống tên. */
+  const written = (state: { rows: unknown[][] }) => state.rows.filter((x) => x[0]);
+  const say = (text: string, over: Record<string, unknown> = {}) => ({ id: crypto.randomUUID(), text, at: NOW, ...over });
+
+  it.each([
+    '/food ăn trưa 40k', '/eat_out cà phê 45k hsbc hqua', '/force tiền nhà 5tr 1/8', '/transport grab 32 hôm qua zlp', '/FOOD cơm 2 người 80k',
+  ])('%s → ra đúng dòng như gõ trong Telegram', async (text) => {
+    const a = setup();
+    await a.telegram(text);
+    const b = setup();
+    const r = await b.call('/web/api/entry', { cookie: await b.signIn(), body: say(text) });
+    expect(r.status).toBe(200);
+    expect(written(b.state)).toHaveLength(1);
+    expect(written(b.state)).toEqual(written(a.state));
+  });
+
+  it('trả về khoản đã đọc được để hiện dưới tin; gửi lại cùng id thì không thêm dòng', async () => {
+    const { call, signIn, state } = setup();
+    const cookie = await signIn();
+    const body = say('/eat_out cà phê 45k hsbc hqua');
+    const read = { category: 'eat_out', description: 'cà phê', amount: 45000, source: 'hsbc', date: { y: 2026, m: 8, d: 9 } };
+    expect(await (await call('/web/api/entry', { cookie, body })).json()).toMatchObject({ status: 'saved', entry: read });
+    expect(await (await call('/web/api/entry', { cookie, body })).json()).toMatchObject({ status: 'duplicate', entry: read });
+    expect(written(state)).toHaveLength(1);
+  });
+
+  it('3000 → hỏi lại; chỉ nhận một trong hai số đã hỏi', async () => {
+    const { call, signIn, state } = setup();
+    const cookie = await signIn();
+    const body = say('/food gửi xe 3000');
+    for (const over of [{}, { amount: 999 }]) {
+      const r = await call('/web/api/entry', { cookie, body: { ...body, ...over } });
+      expect([r.status, await r.json()]).toEqual([422, { choices: [3000, 3_000_000] }]);
+    }
+    expect(state.rows).toEqual([]);
+    await call('/web/api/entry', { cookie, body: { ...body, amount: 3000 } });
+    expect(written(state).map((r) => r[2])).toEqual([3000]);
+  });
+
+  it('tin sai → 422 kèm lời chỉ dẫn, không ghi gì', async () => {
+    const { call, signIn, state } = setup();
+    const cookie = await signIn();
+    for (const [text, error] of [
+      ['ăn trưa 40k', 'bắt đầu bằng tên nhóm'], ['/thang 8', 'chỉ ghi khoản'], ['/food ăn trưa', 'số tiền'], ['/food 40k', 'mô tả'],
+      ['/food =1+1 40k', 'không được bắt đầu'], ['/income lương 20tr hsbc', 'hsbc'], ['/food a 40k 1/1/2019', '2019'],
+      [`/food ${'a'.repeat(300)} 40k`, 'dài quá'], ['', 'bắt đầu bằng tên nhóm'],
+    ]) {
+      const r = await call('/web/api/entry', { cookie, body: say(text!) });
+      expect(r.status).toBe(422);
+      expect((await r.json() as { error: string }).error).toContain(error);
+    }
+    expect(state.rows).toEqual([]);
+  });
+
+  it('gõ lúc mất mạng, hôm sau mới gửi được → vẫn là ngày gõ; giờ máy bịa thì theo giờ máy chủ', () => {
+    const { env } = setup();
+    const day = (at: unknown) => {
+      const r = readEntry(env, say('/food phở 50k', { at }), { shortcodes: {} });
+      return 'entry' in r && r.entry.date.d;
+    };
+    expect(day(NOW - DAY)).toBe(9);
+    for (const at of [NOW + 40 * DAY, NOW - 40 * DAY, 'x', undefined]) expect(day(at)).toBe(10);
+  });
+
+  it('thêm nút ghi nhanh từ một tin', async () => {
+    const { call, signIn, state } = setup();
+    const cookie = await signIn();
+    expect((await call('/web/api/quick', { cookie, body: say('/transport gửi xe 5k') })).status).toBe(200);
+    expect(await (await call('/web/api/frequent', { cookie })).json()).toMatchObject([{ category: 'transport', description: 'gửi xe', amount: 5000 }]);
     expect(state.rows).toEqual([]);
   });
 });
@@ -945,11 +1020,12 @@ describe('mã chạy trong trình duyệt', () => {
   it('đúng cú pháp, không có đường chèn HTML, không lưu gì trên máy', () => {
     expect(() => new Function(CLIENT_JS)).not.toThrow();
     expect(CLIENT_JS).not.toMatch(/innerHTML|outerHTML|insertAdjacent|document\.write|eval\(|sessionStorage/);
-    // Chỉ được nhớ cách xem tab Ảnh và lựa chọn ẩn cột tháng này, không nhớ số liệu.
+    // Chỉ được nhớ cách xem tab Ảnh, lựa chọn ẩn cột tháng này và chiều cao bàn phím, không nhớ số liệu.
     expect([...CLIENT_JS.matchAll(/localStorage\.\w+\([^)]*\)/g)].map((m) => m[0])).toEqual([
+      "localStorage.getItem(KEYBOARD)", "localStorage.setItem(KEYBOARD, keyboard.join('x')",
       "localStorage.getItem(VIEW)", "localStorage.setItem(VIEW, 'ngay')", "localStorage.removeItem(VIEW)",
       "localStorage.getItem(FOLD)", "localStorage.setItem(FOLD, '1')", "localStorage.removeItem(FOLD)"]);
-    expect(CLIENT_JS.match(/localStorage[.[]/g)).toHaveLength(6);
+    expect(CLIENT_JS.match(/localStorage[.[]/g)).toHaveLength(8);
   });
 
   it('khung trang không có script, style hay sự kiện viết thẳng (CSP sẽ chặn)', () => {
