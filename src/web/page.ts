@@ -386,7 +386,25 @@ body:has(>#login:not([hidden])){padding:0}
 #photo-big::backdrop{background:rgb(6 24 26/.7)}
 #photo-big canvas{display:block;max-width:calc(100vw - 24px);max-height:calc(100vh - 84px);max-height:calc(100dvh - 84px)}
 
-button{min-height:44px;border:0;border-radius:12px;background:var(--card);box-shadow:var(--shade);padding:8px 18px;cursor:pointer}
+/* ── Hiện và ẩn ── Phần hiện dần thì chỉ cần nằm trong danh sách này; phần đổi chỗ thì xem "flow" trong client.ts.
+   Màn hình đăng nhập và khoá hiện ra tức thì, không để thứ gì phía sau mờ dần. */
+:is(#lock,#enrol,#login-code,.error,#slips-none,#slips-view,#slips-sum,#slip-note,#slip-again,#slip-choices,#slip-fields,#past-note,#lock-note,#lock-device,#lock-enrol,#month-fold){transition:opacity .22s ease-out,translate .22s ease-out,background .2s,color .2s}
+@starting-style{:is(#lock,#enrol,#login-code,.error,#slips-none,#slips-view,#slips-sum,#slip-note,#slip-again,#slip-choices,#slip-fields,#past-note,#lock-note,#lock-device,#lock-enrol,#month-fold){opacity:0;translate:0 6px}}
+.error:empty{display:none}
+#toast,#tray,#trash{transition:opacity .2s,translate .2s,background .15s,color .15s,display .2s allow-discrete}
+#toast[hidden]{opacity:0;translate:0 -14px}
+#tray[hidden],#trash[hidden]{opacity:0;translate:0 12px}
+@starting-style{#toast{opacity:0;translate:0 -14px}}
+#cal,#past,#photo-big{transition:opacity .18s,translate .18s,scale .18s,display .18s allow-discrete,overlay .18s allow-discrete}
+:is(#cal,#past,#photo-big):not(:popover-open){opacity:0;translate:0 24px;pointer-events:none}
+#photo-big:not(:popover-open){translate:0 0;scale:.94}
+:is(#cal,#past,#photo-big)::backdrop{transition:opacity .18s,display .18s allow-discrete,overlay .18s allow-discrete;opacity:0}
+:is(#cal,#past,#photo-big):popover-open::backdrop{opacity:1}
+@starting-style{:is(#cal,#past,#photo-big):popover-open::backdrop{opacity:0}#photo-big:popover-open{opacity:0;scale:.94}}
+body:has(>#login:not([hidden])) :is(#toast,#tray,#trash,#cal,#past,#photo-big),.pane *,.sheet *{transition:none!important}
+.leaving{position:fixed!important;margin:0!important;pointer-events:none;transition:none!important}
+#spend .track i{transform-origin:0 0}
+button{transition:transform .12s,background-color .2s,color .2s,box-shadow .2s,opacity .2s;min-height:44px;border:0;border-radius:12px;background:var(--card);box-shadow:var(--shade);padding:8px 18px;cursor:pointer}
 button:active{transform:scale(.98)}
 button:disabled{opacity:.55}
 .main{display:block;width:calc(100% - 28px);margin:12px 14px 0;min-height:48px;border-radius:14px;background:linear-gradient(135deg,var(--brand),var(--brand2));color:var(--on);font-weight:700;font-size:17px;box-shadow:0 4px 14px rgb(11 93 99/.3)}
@@ -404,7 +422,7 @@ button:disabled{opacity:.55}
 #quick-add svg{width:20px;height:20px}
 .ghost{position:fixed;z-index:3;scale:1.05;pointer-events:none;box-shadow:0 0 0 2px var(--brand2),0 8px 20px rgb(10 40 40/.3)!important;transition:scale .15s,transform .15s}
 .ghost.hot{scale:.8;transform:translateY(-52px);box-shadow:0 0 0 2px var(--bad),0 8px 20px rgb(10 40 40/.3)!important}
-#trash{position:fixed;z-index:2;inset:auto 8px calc(8px + env(safe-area-inset-bottom));max-width:504px;height:88px;margin:0 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border:2px dashed color-mix(in srgb,var(--bad) 50%,var(--card));border-radius:20px;background:color-mix(in srgb,var(--bad) 8%,var(--card));color:var(--bad);font-size:14px;font-weight:600;box-shadow:0 6px 24px rgb(10 40 40/.2);transition:background .15s,color .15s}
+#trash{position:fixed;z-index:2;inset:auto 8px calc(8px + env(safe-area-inset-bottom));max-width:504px;height:88px;margin:0 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border:2px dashed color-mix(in srgb,var(--bad) 50%,var(--card));border-radius:20px;background:color-mix(in srgb,var(--bad) 8%,var(--card));color:var(--bad);font-size:14px;font-weight:600;box-shadow:0 6px 24px rgb(10 40 40/.2);}
 #trash svg{width:30px;height:30px;overflow:visible;transition:scale .15s}
 #trash .lid{transform-origin:19px 7px;transition:transform .15s}
 #trash.hot{border-style:solid;border-color:var(--bad);background:var(--bad);color:var(--card)}
@@ -477,6 +495,7 @@ button:disabled{opacity:.55}
 .lock-row{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:56px;padding:6px 0;border-bottom:1px solid var(--rule)}
 .lock-row small{display:block;color:var(--muted);font-size:13px}
 #lock-minutes{flex:none;width:76px;height:44px;border:0;border-radius:12px;background:var(--track);text-align:center;font-size:18px;font-weight:700}
+#lock-form input{transition:opacity .2s,background .2s}
 #lock-form :disabled{opacity:.45}
 #lock-pages{margin:14px 0 0;padding:0;border:0}
 #lock-pages legend{padding:0;font-size:14px;font-weight:600;color:var(--muted)}
@@ -565,7 +584,7 @@ nav a[aria-current]{color:color-mix(in srgb,var(--brand2),#fff var(--lift));font
 #tray .more{display:flex;align-items:center;justify-content:center;gap:5px;width:44px;min-height:28px;padding:0;background:color-mix(in srgb,var(--c) 14%,var(--card));color:color-mix(in srgb,var(--c),var(--ink) 25%);box-shadow:none}
 #tray .more::after{content:"";width:6px;height:6px;margin-top:3px;border:solid currentColor;border-width:2px 0 0 2px;transform:rotate(45deg)}
 #tray .more.open::after{margin-top:-3px;transform:rotate(225deg)}
-@media(prefers-reduced-motion:reduce){#chat,#add-mode button,#save,.cell::after,.pick span,.tiles svg,.tiles span::before,nav a{transition:none!important}#tray .mark{animation:none!important}#tray .track i{transition:none}#tray .binned,#tray .binned .lid,#slip-note.busy,.day-wait,.bot.wait{animation:none}}
+@media(prefers-reduced-motion:reduce){button,input,label,:is(#toast,#tray,#trash,#cal,#past,#photo-big,#lock-form *),:is(#cal,#past,#photo-big)::backdrop,#month-fold,:is(#login,#inbox,#past) *,#inbox,#chat,#save,.cell::after,.pick span,.tiles svg,.tiles span::before,nav a{transition:none!important}#tray .mark{animation:none!important}#tray .track i{transition:none}#tray .binned,#tray .binned .lid,#slip-note.busy,.day-wait,.bot.wait{animation:none}}
 #toast{position:fixed;z-index:1;left:14px;right:14px;top:calc(12px + env(safe-area-inset-top));max-width:492px;margin:0 auto;padding:14px 16px;border-radius:14px;background:var(--ink);color:var(--bg);box-shadow:0 8px 28px rgb(0 0 0/.28)}
 #toast:has(button){display:flex;align-items:center;gap:12px}
 #toast button{flex:none;margin-left:auto;min-height:36px;padding:0 14px;background:color-mix(in srgb,var(--bg) 18%,var(--ink));color:inherit;box-shadow:none;font-weight:600}
@@ -585,6 +604,7 @@ section:not(.hero),fieldset{margin-top:11px}
 /* Điện thoại: tab Ảnh vừa đúng một màn hình, tấm ảnh lấy phần còn lại sau các ô và nút. Ghim bốn cạnh chứ không
    tính bằng dvh: trang đã cài trên máy thật (Android) có 100dvh dài hơn phần nhìn thấy khoảng 56px. */
 @media(max-width:899px){
+#inbox{transition:bottom .2s}
 /* Lúc gõ: --rise là đoạn ô tin nhắn phải nhích lên để đứng trên bàn phím, --pan là đoạn trình duyệt đẩy trang lên;
    client.ts đo. Cả khung chat trượt lên dưới thanh chọn kiểu, đoạn đệm giữ cho tin đầu vẫn cuộn tới được. */
 #add,#talk,:is(html,body):has(#add:not([hidden])){touch-action:pan-y}

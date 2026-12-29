@@ -45,6 +45,8 @@ async function api(path, body, more) {
 
 let toastTimer;
 function toast(text, ...more) {
+  // Thông báo mới đè lên thông báo cũ thì nhún nhẹ để biết là đã đổi.
+  if (!$('toast').hidden) motion($('toast'), [{}, { scale: 1.03, offset: .4 }, {}], 260);
   $('toast').replaceChildren(text, ...more);
   $('toast').hidden = false;
   clearTimeout(toastTimer);
@@ -67,7 +69,9 @@ function clearMonth() {
   $('past-title').textContent = $('past-now').textContent = '';
   if ($('past').matches(':popover-open')) $('past').hidePopover();
   past = null;
+  counting++;
   $('total').textContent = '…';
+  delete $('total').dataset.value;
   $('compare').textContent = '';
 }
 function clearFrequent() {
@@ -101,6 +105,7 @@ function door(...parts) {
 
 function showLogin() {
   dropPane();
+  for (const n of document.querySelectorAll('.leaving')) n.remove();
   clearMonth();
   clearFrequent();
   clearSlips();
@@ -408,6 +413,47 @@ const motion = (node, frames, ms, more) => {
 };
 const appear = (node) => motion(node, [{ opacity: 0, translate: '0 -6px' }, {}], 220, { easing: 'ease-out' });
 
+const GLIDE = 'cubic-bezier(.2,.8,.3,1)';
+const seen = (n) => n.isConnected && n.getClientRects().length > 0;
+/** Hiện dần, đi từ "from" tới. Hai phần tách nhau để "flow" bẻ lái được đường đi mà không làm chớp độ mờ. */
+function arrive(node, from = '0 10px', scale = 1) {
+  motion(node, [{ opacity: 0, scale }, {}], 220, { easing: 'ease-out' });
+  motion(node, [{ translate: from }, {}], 260, { easing: GLIDE, id: 'flow' });
+}
+/**
+ * Chạy "change" rồi cho mọi thứ trong "nodes" trượt từ chỗ cũ tới chỗ mới; cái mới thì hiện dần. Đang trượt dở mà đổi tiếp
+ * thì đi tiếp từ chỗ đang đứng. "key": nút dựng lại vẫn nhận ra là nút cũ. "out": cái biến mất thì mờ dần tại chỗ.
+ */
+function flow(nodes, change, { key = (n) => n, fresh = (n) => arrive(n), out = false } = {}) {
+  if (calm.matches) { change(); return; }
+  const was = new Map();
+  for (const n of nodes()) if (seen(n)) was.set(key(n), { n, box: n.getBoundingClientRect(), home: n.parentNode });
+  for (const { n } of was.values()) for (const a of n.getAnimations()) if (a.id === 'flow') a.cancel();
+  change();
+  const now = nodes().filter(seen).map((n) => [n, was.get(key(n)), n.getBoundingClientRect()]);
+  for (const [n, old, box] of now) {
+    was.delete(key(n));
+    if (!old) { fresh(n); continue; }
+    const dx = old.box.left - box.left;
+    const dy = old.box.top - box.top;
+    if (Math.abs(dx) > 1 || Math.abs(dy) > 1) motion(n, [{ translate: dx + 'px ' + dy + 'px' }, {}], 260, { easing: GLIDE, id: 'flow' });
+  }
+  if (out) for (const { n, box, home } of was.values()) if (seen(home)) fadeAway(n, box, home);
+}
+/** Hình chụp mờ dần của thứ vừa biến mất. Nằm cùng chỗ với bản thật để giữ kiểu dáng; ô chọn trong đó không được tính. */
+function fadeAway(node, box, home) {
+  const copy = node.cloneNode(true);
+  for (const i of copy.querySelectorAll('input')) { i.removeAttribute('name'); i.removeAttribute('id'); }
+  copy.hidden = false;
+  copy.inert = true;
+  copy.classList.add('leaving');
+  Object.assign(copy.style, { left: '0px', top: '0px', width: box.width + 'px', height: box.height + 'px' });
+  home.append(copy);
+  const at = copy.getBoundingClientRect();
+  Object.assign(copy.style, { left: box.left - at.left + 'px', top: box.top - at.top + 'px' });
+  copy.animate([{}, { opacity: 0, scale: .94 }], { duration: 150, easing: 'ease-in', fill: 'forwards' }).onfinish = () => copy.remove();
+}
+
 /** Nền của nút đang chọn trượt từ nút cũ sang nút mới. */
 function slide(from, to) {
   const a = from.getBoundingClientRect();
@@ -437,8 +483,7 @@ const vnDate = (back) => new Date(Date.now() + 7 * 3600e3 - back * 86400e3).toIS
 
 function syncSources() {
   const ok = 'deferred' in picked('category').dataset;
-  if (ok && $('sources').hidden) { $('sources').hidden = false; appear($('sources')); }
-  $('sources').hidden = !ok;
+  if (ok === $('sources').hidden) flow(() => [$('sources'), $('days'), $('save')], () => { $('sources').hidden = !ok; }, { out: true });
   if (!ok) pick('source', '');
   animatePicks();
 }
@@ -448,9 +493,12 @@ function showDay() {
   const other = picked('day').value === 'other';
   if (other && !$('date').value) $('date').value = vnDate(0);
   const [y, m, d] = $('date').value.split('-').map(Number);
-  document.querySelector('#day-other+span em').textContent = other
+  const face = document.querySelector('#day-other+span em');
+  const before = face.textContent;
+  face.textContent = other
     ? ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][new Date(Date.UTC(y, m - 1, d)).getUTCDay()] + ' ' + d + '/' + m
     : 'Ngày khác';
+  if (face.textContent !== before) appear(face);
 }
 function pickDate(iso) {
   pick('day', ['0', '1'].find((back) => vnDate(Number(back)) === iso) || 'other');
@@ -694,6 +742,7 @@ function action(text, run) {
 
 let showAll = false;
 let room = 0;
+let trayKey = '';
 
 /** Lời báo khi không có khoản nào phải xem. */
 function trayText(waiting) {
@@ -757,6 +806,7 @@ function renderTray() {
   const waiting = having('wait', 'send').filter(inTray);
   const stuck = having('ask', 'fail', 'gone').filter(inTray);
   const opening = $('tray').hidden;
+  const tall = opening ? 0 : $('tray').offsetHeight;
   $('tray').hidden = !mine.length || !inside() || !may('ghi');
   if (opening && !$('tray').hidden) motion($('tray'), [{ opacity: 0, translate: '0 10px' }, {}], 200, { easing: 'ease-out' });
   if (mine.length) {
@@ -775,6 +825,10 @@ function renderTray() {
       line.push(more);
     } else showAll = false;
     $('tray-line').replaceChildren(...line);
+    // Dòng đầu chuyển sang khoản khác hay trạng thái khác thì hiện dần; vẽ lại y như cũ thì đứng yên.
+    const key = left.length ? left[0].id + left[0].state : 'done';
+    if (key !== trayKey && !opening) for (const n of line.slice(0, 2)) appear(n);
+    trayKey = key;
     $('tray-list').replaceChildren(...(showAll ? rest : []).map((job) => el('li', '',
       ...(stuck.includes(job) ? stuckLine(job) : [badgeOf(job), what(job, amountOf(job.entry)), el('small', '', 'chờ')]))));
     if (!left.length) {
@@ -784,9 +838,13 @@ function renderTray() {
   }
   // Chừa chỗ để thanh này không đè lên nút Lưu và cuối trang.
   // Đang mở danh sách thì giữ chỗ cao nhất: từng khoản ghi xong rút đi, nút Lưu vẫn đứng yên tới khi thu gọn.
-  const height = $('tray').offsetHeight;
+  // Đang mờ dần để ẩn thì nó vẫn còn chiều cao, nhưng không tính nữa.
+  const height = $('tray').hidden ? 0 : $('tray').offsetHeight;
+  if (tall && height && tall !== height) motion($('tray'), [{ height: tall + 'px' }, { height: height + 'px' }], 220, { easing: GLIDE });
+  const lower = room;
   room = showAll && height ? Math.max(room, height) : height;
   document.documentElement.style.setProperty('--tray', room + 'px');
+  if (lower !== room && chatting() && !raised && !pane && !wide.matches) motion($('chat'), [{ transform: 'translateY(' + (room - lower) + 'px)' }, {}], 220, { easing: GLIDE });
   fitKeyboard();
 }
 
@@ -869,6 +927,7 @@ function compose(text) {
   box.focus();
   box.setSelectionRange(text.length, text.length);
   box.scrollLeft = box.scrollWidth;
+  motion(box, [{}, { scale: 1.02, offset: .4 }, {}], 260);
   drawCmds();
 }
 /** Khoản hay ghi viết thành tin. Số tiền đứng cuối vì bot lấy số cuối cùng; mô tả có sẵn chữ giống ngày thì nói rõ là hôm nay. */
@@ -879,13 +938,12 @@ const asText = (f) => ['/' + f.category, ...(/(^|\s)\d{1,2}[/-]\d{1,2}/.test(f.d
 function drawCmds() {
   const text = $('say').value;
   const cmd = (commandOf(text) || '').toLowerCase();
-  const all = [...$('cmds').children];
+  const all = [...$('cmds').children].filter((b) => !b.classList.contains('leaving'));
   const half = /^\s*\/\S+$/.test(text) && !all.some((b) => b.value === cmd);
   const some = half && all.some((b) => b.value.startsWith(cmd));
-  for (const b of all) {
-    b.hidden = some && !b.value.startsWith(cmd);
-    b.setAttribute('aria-pressed', b.value === cmd);
-  }
+  for (const b of all) b.setAttribute('aria-pressed', b.value === cmd);
+  const hide = (b) => some && !b.value.startsWith(cmd);
+  if (all.some((b) => b.hidden !== hide(b))) flow(() => all, () => { for (const b of all) b.hidden = hide(b); }, { fresh: (b) => arrive(b, '0 0', .9), out: true });
 }
 $('say').addEventListener('input', drawCmds);
 $('cmds').addEventListener('click', (e) => {
@@ -901,6 +959,7 @@ $('say-form').addEventListener('submit', (e) => {
   if (!text) return;
   const cmd = (commandOf(text) || '').toLowerCase();
   $('say').value = '';
+  motion($('say-send').firstElementChild, [{}, { translate: '0 -26px', opacity: 0, offset: .4 }, { translate: '0 22px', opacity: 0, offset: .41 }, {}], 380, { easing: 'ease-in-out' });
   drawCmds();
   talk = talk.slice(1 - TALK_MAX);
   // "description" và "category" chỉ để thanh khoản chờ có cái mà hiện khi đang ở trang khác.
@@ -931,18 +990,22 @@ function drawTalk() {
   // Khoá hay đăng xuất thì tin đã xong không được nằm lại; khoản chưa gửi thì giữ.
   if (!inside() || !may('ghi')) talk = talk.filter((j) => jobs.includes(j) && j.state !== 'done');
   const nodes = [$('talk').firstElementChild];
-  let changed = false;
+  const fresh = [];
   for (const job of talk) {
     job.nodes ||= [el('div', 'me', job.entry.text), el('div')];
     const [me, bot] = job.nodes;
     const key = [job.state, job.error, job.state === 'wait' && offline].join();
-    changed ||= bot.dataset.key !== key;
-    fillNode(bot, key, () => answer(job));
+    if (bot.dataset.key !== key) fresh.push(() => { fillNode(bot, key, () => answer(job)); if (seen(bot)) for (const n of bot.children) motion(n, [{ opacity: 0 }, {}], 240, { easing: 'ease-out' }); });
     bot.className = 'bot ' + (['wait', 'send'].includes(job.state) ? 'wait' : ['fail', 'ask'].includes(job.state) ? 'bad' : '');
     nodes.push(me, bot);
   }
-  if (nodes.length !== $('talk').children.length || nodes.some((n, i) => n !== $('talk').children[i])) $('talk').replaceChildren(...nodes);
-  if (changed) $('talk').scrollTop = $('talk').scrollHeight;
+  const same = nodes.length === $('talk').children.length && nodes.every((n, i) => n === $('talk').children[i]);
+  if (same && !fresh.length) return;
+  flow(() => [...$('talk').children], () => {
+    for (const fill of fresh) fill();
+    if (!same) $('talk').replaceChildren(...nodes);
+    if (fresh.length) $('talk').scrollTop = $('talk').scrollHeight;
+  }, { fresh: (n) => (n.className === 'me' ? arrive(n, '0 44px', .92) : arrive(n, '-10px 16px', .92)) });
 }
 
 // Bàn phím điện thoại che phần dưới trang, và trình duyệt chỉ báo khi nó đã lên xong. Đợi báo rồi mới nhích thì ô tin nhắn
@@ -958,9 +1021,9 @@ const KEYBOARD_WAIT = 2500;
 const GAP_OK = 90;
 /** Trang nằm trong khung của trang khác (bản mẫu) có thể không bao giờ biết bàn phím đã lên, nên chưa đo được thì không đoán. */
 const framed = window.parent !== window;
-/** Ô đang đứng cách đáy màn hình bao nhiêu, và trang đã tự co lại bao nhiêu (có trình duyệt co trang thay vì che). */
+/** Ô đang đứng cách đáy màn hình bao nhiêu, và chỗ đứng khi không nâng (có trình duyệt co trang thay vì che). */
 let raised = 0;
-let shrunk = 0;
+let stood = 0;
 let keyboard = [];
 try { keyboard = (localStorage.getItem(KEYBOARD) || '').split('x').map(Number); } catch { /* trình duyệt chặn: ước lượng */ }
 /** Kích thước lúc chưa có bàn phím. Không dùng innerHeight: trên máy thật nó dài hơn phần nhìn thấy. */
@@ -994,15 +1057,15 @@ function fitKeyboard() {
   const shrink = Math.max(0, full.page - page);
   const rest = up || raised ? parseFloat(getComputedStyle($('add')).bottom) : 0;
   const root = document.documentElement.style;
-  // Trang vừa co hay giãn là ô nhảy ngay theo trang. Bù lại đúng đoạn đó trước, rồi mới trượt phần còn thiếu.
-  if (raised && shrink !== shrunk) {
+  // Trang vừa co giãn, hay thanh khoản chờ vừa hiện ẩn, là ô nhảy ngay theo. Bù lại đúng đoạn đó trước, rồi mới trượt phần còn thiếu.
+  if (raised && shrink + rest !== stood) {
     $('chat').style.transition = 'none';
     root.setProperty('--rise', raised - shrink - rest + 'px');
     void $('chat').offsetTop;
     getComputedStyle($('chat')).translate;
     $('chat').style.transition = '';
   }
-  shrunk = shrink;
+  stood = shrink + rest;
   const goal = !up ? 0 : real ? hid : guessKeyboard();
   if (!up || !raised || goal > raised || raised - goal > GAP_OK) raised = goal;
   const rise = up ? Math.max(0, raised - shrink - rest) : 0;
@@ -1325,12 +1388,14 @@ const setLine = (id, value) => { const i = $(id); if (document.activeElement !==
 const allCats = () => [...document.querySelectorAll('input[name=category]')].map((i) => i.value);
 /** Nút chọn một nhóm cho tờ. */
 function catFace(slip, c) {
-  const b = action('', () => { moreCats = false; picking = null; editSlip(slip, { category: c }); });
+  const b = action('', () => spread(() => { moreCats = false; picking = null; editSlip(slip, { category: c }); }));
   b.className = 'cat ' + c;
   b.append(catIcon(c), nameOf('category-' + c));
   b.setAttribute('aria-pressed', c === slip.entry.category);
   return b;
 }
+/** Mở đủ chín nhóm hay gọn lại: các nút và phần dưới trượt tới chỗ mới. */
+const spread = (change) => flow(() => [...$('slip-cats').children, $('slip-sources'), $('slip-act')], change, { key: (n) => n.id || n.className, fresh: (n) => arrive(n, '0 0', .9) });
 const catIcon = (c) => $('category-' + c).nextElementSibling.querySelector('svg').cloneNode(true);
 const dayName = (iso) => (iso === vnDate(0) ? 'Hôm nay' : iso === vnDate(1) ? 'Hôm qua'
   : ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'][new Date(iso).getUTCDay()]);
@@ -1340,7 +1405,10 @@ function drawSlips() {
   const list = waitingSlips();
   let slip = slipNow();
   if (!slip && list.length && !byDay) { slip = list[0]; at = slip.id; moreCats = false; }
-  $('slips-count').textContent = list.length || '';
+  if ($('slips-count').textContent !== String(list.length || '')) {
+    $('slips-count').textContent = list.length || '';
+    motion($('slips-count'), [{ scale: .5 }, {}], 320);
+  }
   $('slips-title').textContent = list.length ? 'Còn ' + list.length + ' tờ' : 'Ảnh biên lai';
   $('slips-none').hidden = !!list.length || !slipsLoaded;
   $('slips-view').hidden = !list.length;
@@ -1357,7 +1425,8 @@ function drawSlips() {
     s.button.setAttribute('aria-label', (s.entry && s.entry.description) || 'Tờ chưa rõ mô tả');
     s.button.setAttribute('aria-pressed', s === slip);
   }
-  fillOnce('slips', list.map((s) => s.id).join(), () => list.map((s) => s.button));
+  const order = list.map((s) => s.id).join();
+  if ($('slips').dataset.key !== order) flow(() => [...$('slips').children], () => fillOnce('slips', order, () => list.map((s) => s.button)), { fresh: (n) => arrive(n, '0 0', .6) });
   if (slip) drawSlip(slip);
 }
 
@@ -1390,7 +1459,7 @@ function drawSlip(slip) {
   $('slip-cats').className = moreCats ? '' : 'few';
   fillOnce('slip-cats', [slip.id, e.category, moreCats, topCats].join(), () => {
     if (moreCats) return allCats().map(face);
-    const more = action(topCats.includes(e.category) ? 'Khác' : nameOf('category-' + e.category), () => { moreCats = true; drawSlips(); });
+    const more = action(topCats.includes(e.category) ? 'Khác' : nameOf('category-' + e.category), () => spread(() => { moreCats = true; drawSlips(); }));
     more.classList.add('more');
     more.setAttribute('aria-label', 'Nhóm khác');
     if (!topCats.includes(e.category)) { more.classList.add('cat', e.category); more.setAttribute('aria-pressed', true); more.setAttribute('aria-label', nameOf('category-' + e.category) + ', bấm để đổi nhóm'); }
@@ -1889,8 +1958,8 @@ async function loadFrequent() {
   if (!may('ghi')) return;
   // Đang kéo, hoặc vừa kéo xong mà câu trả lời còn theo thứ tự cũ: bỏ, dropHeld sẽ tải lại.
   if (held || version !== orderVersion) return;
-  $('frequent').hidden = false;
-  $('frequent-list').replaceChildren(...list.map((f) => {
+  const first = $('frequent').hidden;
+  const rows = list.map((f) => {
     const label = nameOf('category-' + f.category);
     const source = f.source ? ' · ' + nameOf('source-' + f.source) : '';
     const b = el('button', '', categoryBadge(label),
@@ -1900,7 +1969,10 @@ async function loadFrequent() {
     b.dataset.id = f.id;
     b.addEventListener('click', () => fill(f));
     return b;
-  }));
+  });
+  const moving = () => (first ? [$('frequent'), ...(chatMode ? $('talk').children : [$('groups'), $('sources'), $('days')])] : [...$('frequent-list').children]);
+  flow(moving, () => { $('frequent').hidden = false; $('frequent-list').replaceChildren(...rows); },
+    { key: (n) => n.dataset.id || n, fresh: (n) => arrive(n, '0 0', .8) });
 }
 
 /** Nút "+": đưa khoản đang nhập vào hàng ghi nhanh. Chỉ thêm nút, chưa ghi khoản. */
@@ -2115,6 +2187,25 @@ function dueText(d) {
   return 'Hạn ' + d.due + ' (' + when + ')' + share;
 }
 
+/** Số tổng chạy từ số cũ tới số mới. */
+let counting = 0;
+function countTo(node, to) {
+  const from = Number(node.dataset.value);
+  const mine = ++counting;
+  node.dataset.value = to;
+  node.textContent = money(to);
+  if (!from) { appear(node); return; }
+  if (from === to || calm.matches) return;
+  const start = performance.now();
+  (function step(now) {
+    // Khoá hay đăng xuất giữa chừng thì số không được viết lại.
+    if (mine !== counting || !inside() || !may('thang')) return;
+    const t = Math.min(1, Math.max(0, now - start) / 500);
+    node.textContent = money(from + (to - from) * (1 - (1 - t) ** 3));
+    if (t < 1) requestAnimationFrame(step);
+  })(start);
+}
+
 let loading = false;
 let again = false;
 // Đăng xuất trong lúc đang tải thì số liệu về muộn không được hiện lên trang đăng nhập.
@@ -2132,23 +2223,32 @@ async function loadMonth() {
     const m = await api('month');
     mustBeIn();
     $('month-title').textContent = 'Đã chi ' + m.title.toLowerCase();
-    $('total').textContent = money(m.total);
+    countTo($('total'), m.total);
     $('compare').textContent = compareText(m);
     const max = Math.max(...m.spend.map((s) => s[1]));
-    $('spend').replaceChildren(...m.spend.map(([label, n]) => {
+    const bars = new Map([...$('spend').children].map((li) => [li.dataset.id, parseFloat((li.querySelector('.track i') || li).style.width) || 0]));
+    const spend = m.spend.map(([label, n]) => {
       const bar = el('i');
       bar.style.width = (100 * n / max) + '%';
       const li = el('li', '', categoryBadge(label),
         el('div', 'grow', pair('div', label, money(n)), el('div', 'track', bar)));
       li.title = Math.round(100 * n / m.total) + '% tổng chi';
+      li.dataset.id = label;
+      // Thanh dài ra từ độ dài cũ; lần đầu thì từ số không.
+      const before = (bars.get(label) || 0) / (100 * n / max);
+      if (Math.abs(before - 1) > .005) motion(bar, [{ transform: 'scaleX(' + before + ')' }, {}], 520, { easing: GLIDE });
       return li;
-    }));
+    });
+    flow(() => [...$('spend').children], () => $('spend').replaceChildren(...spend), { key: (n) => n.dataset.id });
     if (!m.spend.length) $('spend').append(el('li', '', 'Tháng này chưa có khoản chi nào.'));
+    const first = !$('others').children.length;
     $('others').replaceChildren(...[['Thu nhập', m.income], ...m.others].map(([l, n]) =>
       el('div', '', categoryBadge(l), pair('div', l, money(n)))));
+    if (first) for (const n of [...$('others').children, $('compare')]) arrive(n);
 
     const due = await api('due');
     mustBeIn();
+    const firstDue = !$('due').children.length;
     $('due').replaceChildren(...due.map((d) => {
       const note = el('small', d.unpaid && d.days <= 3 ? 'soon' : '', dueText(d));
       const box = el('div', 'grow', pair('div', d.label, d.unpaid === null ? 'chưa đọc được' : money(d.unpaid)), note);
@@ -2157,6 +2257,7 @@ async function loadMonth() {
     }));
     if (!due.length) $('due').append(el('li', '', 'Chưa đặt hạn trả nào. Gửi /han cho bot để đặt.'));
     else $('due').append(el('li', '', el('small', '', 'Cộng từ khoản đã ghi, chưa gồm phí và lãi. Đối chiếu với app trước khi trả.')));
+    if (firstDue) for (const n of $('due').children) arrive(n);
   } catch (err) {
     if (may('thang')) toast(err.message);
   }
@@ -2233,10 +2334,12 @@ async function loadEntries(more) {
     // Trang đầu mới không còn khoản nào chung với danh sách cũ thì ở giữa có thể thiếu khoản: bỏ danh sách cũ.
     const kept = old.some((li) => ids.includes(li.dataset.id)) || more ? old.filter((li) => !ids.includes(li.dataset.id)) : [];
     if (more || !kept.length) olderFrom = r.next;
-    $('entries').replaceChildren(...(more ? [...kept, ...rows] : [...rows, ...kept]));
-    if (!$('entries').children.length) $('entries').append(el('li', '', 'Chưa có khoản nào.'));
-    $('entries-more').hidden = !olderFrom;
-    $('history').hidden = false;
+    flow(() => [...$('entries').children, $('entries-more')], () => {
+      $('entries').replaceChildren(...(more ? [...kept, ...rows] : [...rows, ...kept]));
+      if (!$('entries').children.length) $('entries').append(el('li', '', 'Chưa có khoản nào.'));
+      $('entries-more').hidden = !olderFrom;
+      $('history').hidden = false;
+    }, { key: (n) => n.dataset.id || n.id });
     // Đang mở lịch sử của khoản nào thì cho nó theo bản mới nhất.
     const open = past && !reverting && r.entries.find((e) => e.id === past.id);
     if (open) drawPast(open);
@@ -2256,7 +2359,7 @@ function drawPast(e) {
   past = e;
   $('past-title').textContent = e.now.description;
   $('past-now').textContent = [versionName(e.now), e.now.source && sourceName(e.now), STATUS[e.status]].filter(Boolean).join(' · ');
-  $('past-steps').replaceChildren(...e.steps.map((s) => {
+  const steps = e.steps.map((s) => {
     const li = el('li', ['failed', 'gave_up', 'edit_failed'].includes(s.action) ? 'bad' : '',
       el('div', 'grow', stepText(s, e.now), el('small', '', timeOf(s.at) + (s.before ? ' · thành ' + versionName(s.after, e.now) : ''))));
     if (s.back) {
@@ -2266,8 +2369,10 @@ function drawPast(e) {
       b.disabled = reverting;
       li.append(b);
     }
+    li.dataset.id = s.id;
     return li;
-  }));
+  });
+  flow(() => [...$('past-steps').children], () => $('past-steps').replaceChildren(...steps), { key: (n) => n.dataset.id });
 }
 function openPast(e) {
   if (!reverting) pastNote('');
@@ -2327,8 +2432,16 @@ const FOLD = 'an-thang';
 let folded = false;
 try { folded = localStorage.getItem(FOLD) === '1'; } catch { /* trình duyệt chặn: mỗi lần mở lại hiện như thường */ }
 
-$('month-fold').addEventListener('click', () => {
+let folding = false;
+$('month-fold').addEventListener('click', async () => {
   if (!may('thang')) { location.hash = '#thang'; return; }
+  if (folding) return;
+  if (!$('month').hidden && !calm.matches) {
+    folding = true;
+    await $('month').animate([{}, { opacity: 0, translate: '24px 0' }], { duration: 160, easing: 'ease-in' }).finished.catch(() => {});
+    folding = false;
+    if (!inside() || !PAIR.includes(pageNow())) return;
+  }
   folded = !$('month').hidden;
   try { if (folded) localStorage.setItem(FOLD, '1'); else localStorage.removeItem(FOLD); } catch { /* như trên */ }
   if (location.hash === '#thang') history.replaceState(null, '', '/web#ghi');
@@ -2417,12 +2530,14 @@ function enter(fresh) {
 
 /** Hiện trang đang chọn. Đang khoá mà trang đó không cần vân tay thì cũng vào bằng lối này. */
 async function show() {
+  const arriving = !inside();
   $('login').hidden = true;
   $('tabs').hidden = false;
   // Vào mà không phải quét thì giờ khoá vẫn đang đếm từ lần rời trang trước: báo ngay là đang dùng, không thì
   // tab đầu tiên cần số liệu sẽ bị đòi quét.
   touch();
   route();
+  if (arriving && inside()) for (const id of Object.values(PAGES)) if (!$(id).hidden) motion($(id), [{ opacity: 0, translate: '0 14px' }, {}], 280, { easing: 'ease-out' });
   if (lost) toast('Chưa nhận được ảnh. Bạn chia sẻ lại lần nữa giúp.');
   lost = false;
   pump();
