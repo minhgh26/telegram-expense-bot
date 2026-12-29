@@ -592,7 +592,7 @@ section:not(.hero),fieldset{margin-top:11px}
 .chatting #add-mode{flex:none;z-index:1;translate:0 var(--pan,0px)}
 .chatting #add-mode::after{content:"";position:absolute;z-index:-2;inset:-100vh -14px -8px;background:var(--bg)}
 .chatting #add-mode::before{content:"";position:absolute;z-index:-1;inset:0;border-radius:inherit;background:var(--track)}
-.chatting #chat{flex:1;min-height:0;translate:0 calc(-1*var(--rise,0px));transition:translate .22s cubic-bezier(.2,.8,.2,1)}
+.chatting #chat{position:relative;top:var(--pan,0px);flex:1;min-height:0;translate:0 calc(-1*var(--rise,0px));transition:translate .22s cubic-bezier(.2,.8,.2,1)}
 .chatting #talk{flex:1;min-height:0;padding-top:calc(4px + var(--rise,0px) + var(--pan,0px))}
 #add.sliding{overflow-x:clip}
 #add.pane{position:fixed;inset:0;overflow:hidden;pointer-events:none}

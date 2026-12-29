@@ -952,8 +952,16 @@ const view = window.visualViewport;
 const touchScreen = matchMedia('(pointer:coarse)');
 /** Bàn phím che bao nhiêu px ở lần gần nhất, kèm bề rộng màn hình lúc đó. Không phải số liệu chi tiêu. */
 const KEYBOARD = 'ban-phim';
-const KEYBOARD_WAIT = 1000;
-let keyboard = null;
+/** Bàn phím mở lần đầu có thể mất hơn một giây; hạ xuống sớm quá thì ô tụt rồi lại lên. */
+const KEYBOARD_WAIT = 2500;
+/** Đoán cao hơn thật chừng này thì để hở, không kéo ô xuống: ô chỉ đi lên một chiều, lần sau máy đã nhớ đúng. */
+const GAP_OK = 90;
+/** Trang nằm trong khung của trang khác (bản mẫu) có thể không bao giờ biết bàn phím đã lên, nên chưa đo được thì không đoán. */
+const framed = window.parent !== window;
+/** Ô đang đứng cách đáy màn hình bao nhiêu, và trang đã tự co lại bao nhiêu (có trình duyệt co trang thay vì che). */
+let raised = 0;
+let shrunk = 0;
+let keyboard = [];
 try { keyboard = (localStorage.getItem(KEYBOARD) || '').split('x').map(Number); } catch { /* trình duyệt chặn: ước lượng */ }
 /** Kích thước lúc chưa có bàn phím. Không dùng innerHeight: trên máy thật nó dài hơn phần nhìn thấy. */
 let full = { width: 0, height: 0, page: 0 };
@@ -962,8 +970,9 @@ let expectTimer;
 let noKeyboard = false;
 let leftWindow = false;
 
-/** Lần đầu chưa biết thì ước lượng: bàn phím thường chiếm khoảng hai phần năm màn hình. */
-const guessKeyboard = () => (keyboard && keyboard.length === 2 && keyboard[0] === Math.round(full.width) ? keyboard[1] : Math.round(full.height * .4));
+const knownKeyboard = () => (keyboard[0] === Math.round(full.width) ? keyboard[1] : 0);
+/** Lần đầu chưa biết thì ước lượng hơi thấp: thiếu thì ô đi lên tiếp, không phải tụt xuống. */
+const guessKeyboard = () => knownKeyboard() || Math.round(full.height * .36);
 
 function fitKeyboard() {
   if (!view) return;
@@ -971,21 +980,32 @@ function fitKeyboard() {
   if (full.width !== view.width || view.height > full.height) full = { width: view.width, height: view.height, page };
   const hid = full.height - view.height;
   const real = view.scale === 1 && hid > 120;
-  // Có trình duyệt co cả trang lại thay vì che: phần đó trang đã tự lên rồi.
-  const cover = Math.max(0, hid - (full.page - page));
   const typing = chatting() && !wide.matches && document.activeElement === $('say');
   if (real) {
     clearTimeout(expectTimer);
     expecting = false;
-    if (typing && guessKeyboard() !== Math.round(cover)) {
-      keyboard = [Math.round(view.width), Math.round(cover)];
+    if (typing && knownKeyboard() !== Math.round(hid)) {
+      keyboard = [Math.round(view.width), Math.round(hid)];
       try { localStorage.setItem(KEYBOARD, keyboard.join('x')); } catch { /* như trên */ }
     }
   }
   const up = typing && (real || expecting);
   const pan = up && real ? view.offsetTop : 0;
-  const rise = up ? Math.max(0, (real ? cover - pan : guessKeyboard()) - parseFloat(getComputedStyle($('add')).bottom)) : 0;
+  const shrink = Math.max(0, full.page - page);
+  const rest = up || raised ? parseFloat(getComputedStyle($('add')).bottom) : 0;
   const root = document.documentElement.style;
+  // Trang vừa co hay giãn là ô nhảy ngay theo trang. Bù lại đúng đoạn đó trước, rồi mới trượt phần còn thiếu.
+  if (raised && shrink !== shrunk) {
+    $('chat').style.transition = 'none';
+    root.setProperty('--rise', raised - shrink - rest + 'px');
+    void $('chat').offsetTop;
+    getComputedStyle($('chat')).translate;
+    $('chat').style.transition = '';
+  }
+  shrunk = shrink;
+  const goal = !up ? 0 : real ? hid : guessKeyboard();
+  if (!up || !raised || goal > raised || raised - goal > GAP_OK) raised = goal;
+  const rise = up ? Math.max(0, raised - shrink - rest) : 0;
   if (root.getPropertyValue('--rise') === rise + 'px' && root.getPropertyValue('--pan') === pan + 'px') return;
   // Đệm trên của khung tin đổi theo, nên giữ nguyên khoảng cách tới tin cuối.
   const box = $('talk');
@@ -996,7 +1016,7 @@ function fitKeyboard() {
 }
 /** Vừa chạm vào ô: bàn phím sắp lên. Không thấy lên (đang dùng bàn phím rời) thì hạ xuống và thôi đoán. */
 function expectKeyboard() {
-  if (!view || !touchScreen.matches || noKeyboard || full.height - view.height > 120) { fitKeyboard(); return; }
+  if (!view || (framed && !knownKeyboard()) || !touchScreen.matches || noKeyboard || full.height - view.height > 120) { fitKeyboard(); return; }
   expecting = true;
   clearTimeout(expectTimer);
   expectTimer = setTimeout(() => { expecting = false; noKeyboard = true; fitKeyboard(); }, KEYBOARD_WAIT);
