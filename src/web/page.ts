@@ -115,7 +115,7 @@ export const HTML = `<!doctype html>
       <div id="slip-choices"></div>
       <div id="slip-fields">
         <div class="slip-top"><input id="slip-amount" aria-label="Số tiền, 40 là 40k" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Số tiền?"><button type="button" id="slip-day">${icon('day')}<span></span></button></div>
-        <input id="slip-description" aria-label="Mô tả" maxlength="120" autocomplete="off" autocapitalize="none" placeholder="Mô tả?">
+        <div class="slip-desc"><input id="slip-description" aria-label="Mô tả" maxlength="120" autocomplete="off" autocapitalize="none" placeholder="Mô tả?"><button type="button" id="slip-clear" tabindex="-1" aria-label="Xoá mô tả" title="Xoá mô tả">${icon('close')}</button></div>
         <div id="slip-cats" role="group" aria-label="Nhóm"></div>
         <div id="slip-sources" role="group" aria-label="Trả bằng"></div>
       </div>
@@ -256,7 +256,7 @@ body{background:var(--bg);color:var(--ink);font:16px/1.45 Roboto,system-ui,sans-
 #slip-days #slip-pic{height:150px;max-height:none;padding:0;border-radius:12px;width:calc(100% - 24px);margin:0 12px}
 #slip-days #slip-pic canvas{width:100%;height:100%;max-width:none;max-height:none;border-radius:12px;object-fit:cover;box-shadow:none}
 #slip-days .slip-body{padding:10px 12px 4px}
-#slip-days #slip-act{position:static;padding:6px 12px 12px;background:none}
+#slip-days #slip-act{position:static;margin:0;padding:6px 12px 12px;background:none}
 #slip-days #slip-later{display:none}
 #slip-days #slip-ok{flex:1}
 #slip-pic{display:block;width:100%;height:84px;padding:0;border-radius:0;background:color-mix(in srgb,var(--brand2) 16%,var(--card));box-shadow:none;cursor:zoom-in}
@@ -275,7 +275,14 @@ body{background:var(--bg);color:var(--ink);font:16px/1.45 Roboto,system-ui,sans-
 #slip-amount:focus,#slip-description:focus{border-color:var(--brand2)}
 #slip-amount{flex:1;height:44px;font-size:32px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 #slip-amount.long{font-size:25px}
-#slip-description{height:34px;margin-top:-6px;font-size:18px}
+#slip-description{flex:1;min-width:0;height:36px;border:0;font-size:18px;text-overflow:ellipsis}
+/* Vạch dưới chạy hết hàng, dấu × là chấm tròn nhạt nằm thẳng mép phải với ô ngày. Vùng bấm vẫn rộng 44px. */
+.slip-desc{display:flex;align-items:center;margin-top:-6px;border-bottom:2px solid transparent;transition:border-color .15s}
+.slip-desc:focus-within{border-color:var(--brand2)}
+#slip-clear{flex:none;display:grid;place-items:center end;width:44px;height:44px;min-height:0;margin:-4px 0;padding:0;background:none;box-shadow:none;color:var(--muted);filter:none;transition:opacity .15s,scale .15s}
+#slip-clear svg{width:22px;height:22px;padding:6px;border-radius:50%;background:var(--track);stroke-width:2.6}
+#slip-clear:active svg{background:var(--brand2);color:#fff}
+#slip-description:placeholder-shown+#slip-clear{visibility:hidden;opacity:0;scale:.6}
 #slip-amount::placeholder,#slip-description::placeholder{color:#d9640d;opacity:1}
 #slip-cats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 #slip-cats.few{grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -294,7 +301,7 @@ body{background:var(--bg);color:var(--ink);font:16px/1.45 Roboto,system-ui,sans-
 #slip-sources{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
 #slip-sources button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:0;background:none;box-shadow:none;color:var(--muted);font-size:12px;line-height:1.1;white-space:nowrap}
 #slip-sources [aria-pressed=true]{background:var(--track);color:var(--ink);font-weight:600}
-#slip-act{position:sticky;bottom:calc(44px + var(--tray,0px) + env(safe-area-inset-bottom));display:flex;align-items:center;gap:8px;padding:10px 0;background:linear-gradient(transparent,var(--bg) 20%)}
+#slip-act{position:sticky;bottom:calc(44px + var(--tray,0px) + env(safe-area-inset-bottom));display:flex;align-items:center;gap:8px;margin:0 -14px;padding:10px 14px;background:linear-gradient(transparent,var(--bg) 30%)}
 #slip-act button{min-height:50px}
 #slip-drop{display:grid;place-items:center;flex:none;width:48px;padding:0;background:none;box-shadow:none;color:var(--muted)}
 #slip-later{flex:none;padding:0 16px}
@@ -597,7 +604,7 @@ body:has(>:is(#inbox,#settings):not([hidden])),body:has(>#add[hidden]):has(>#mon
 .slip-body{align-content:center;padding:28px}
 .slip-body,#slip-fields{gap:12px}
 #slip-sources button,#slip-cats.few button{font-size:13px}
-#slip-act{position:static;justify-content:flex-end}
+#slip-act{position:static;justify-content:flex-end;margin:0;padding:10px 0;background:none}
 #slip-ok{flex:none;padding:0 34px}
 #add .hero,#month .hero{margin:0}
 .duo{padding:20px}
