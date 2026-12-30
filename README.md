@@ -125,18 +125,16 @@ Gõ `/web`, bot gửi mã đăng nhập và nút mở trang `https://<địa ch�
 bằng **Chrome**, đăng nhập, rồi menu ⋮ > **Thêm vào màn hình chính**. Bấm giữ biểu tượng để vào thẳng
 "Ghi khoản" hoặc "Xem tháng này".
 
-- **Ghi khoản, kiểu Nhắn tin (mặc định):** gõ như trong Telegram, ví dụ `/eat_out cà phê 45k hsbc hqua`, trang trả lời ngay
+- **Ghi khoản:** gõ như trong Telegram, ví dụ `/eat_out cà phê 45k hsbc hqua`, trang trả lời ngay
   dưới tin. Bấm nút nhóm để khỏi gõ lệnh; bấm khoản hay ghi thì tin được viết sẵn vào ô, sửa rồi gửi. Ở đây chỉ ghi khoản, các
-  lệnh như `/thang`, `/undo` vẫn gõ trong Telegram. Vuốt ngang hoặc bấm **Chọn từng ô** ở trên cùng để đổi sang kiểu dưới đây; mở lại trang thì về Nhắn tin.
+  lệnh như `/thang`, `/undo` vẫn gõ trong Telegram. Vuốt ngang là sang tab Ảnh.
   Các tin đã ghi được khoản vẫn còn khi mở lại, trên mọi thiết bị; kéo lên để xem tin cũ hơn. Khoản sửa hay hoàn tác ở đâu thì câu
   trả lời dưới tin cũng đổi theo. Nếu bạn bỏ khoá riêng trang Ghi khoản thì tin cũ vẫn cần mở khoá mới hiện.
-- **Ghi khoản, kiểu Chọn từng ô:** số tiền gõ theo cùng luật với tin nhắn (`40`, `1tr5`; `3000` thì hỏi lại). Nút **×** cuối ô Mô tả xoá nhanh chữ trong ô. Khoản hay
-  ghi hiện thành nút, bấm là điền sẵn số tiền, mô tả, nhóm và nguồn trả; chọn ngày rồi bấm Lưu. Ấn giữ rồi kéo để đổi
-  vị trí, kéo xuống thùng rác ở cuối màn hình để xoá nút (khoản đã ghi vẫn còn). Muốn thêm nút thì nhập khoản đó rồi
-  bấm **+** ở cuối hàng, tối đa 12 nút tự thêm. Mọi thiết bị thấy cùng một hàng. Lưu xong nhập tiếp được ngay; thanh ở cuối trang
-  báo từng khoản đang ghi, đã ghi hay cần xem lại. Mất mạng thì trang giữ khoản và tự gửi khi có mạng, miễn là
-  chưa đóng trang. Mỗi khoản ghi từ trang vẫn có tin ✅ trong
-  Telegram, hoàn tác bằng nút dưới tin đó.
+  Hàng khoản hay ghi: ấn giữ rồi kéo để đổi vị trí, kéo xuống thùng rác ở cuối màn hình để xoá nút (khoản đã ghi vẫn còn).
+  Muốn thêm nút thì gõ khoản đó vào ô tin nhắn rồi bấm **+** ở cuối hàng, tối đa 12 nút tự thêm. Mọi thiết bị thấy cùng một
+  hàng. Mất mạng thì trang giữ khoản và tự gửi khi có mạng, miễn là chưa đóng trang. Mỗi khoản ghi từ trang vẫn có tin ✅
+  trong Telegram, hoàn tác bằng nút dưới tin đó.
+  Kiểu nhập **Chọn từng ô** đang ẩn; muốn có lại thì đổi `PICK_FIELDS` trong `src/web/page.ts` thành `true` rồi deploy.
 - **Ảnh:** tab riêng cho ảnh chuyển khoản. Trong ngày chỉ cần bấm **Chia sẻ** ở biên lai của app ngân hàng (hoặc ảnh
   chụp màn hình) rồi chọn **Chi tiêu**; gửi được nhiều ảnh một lúc. Mỗi ảnh thành một **tờ** nằm chờ, chưa vào Excel và
   chưa tính vào tháng. Khi rảnh thì mở tab Ảnh xem từng tờ: AI đã điền số tiền, ngày, nguồn trả, nhóm (theo thói quen

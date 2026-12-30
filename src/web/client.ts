@@ -894,6 +894,8 @@ function fill(f) {
 // Gõ như trong Telegram; máy chủ đọc tin bằng đúng luật của bot rồi trả lời ngay dưới tin. Khoản đi chung hàng chờ với
 // kiểu chọn từng ô, nên mất mạng hay đang khoá thì cũng được giữ và gửi lại. Tin đã ghi nằm ở máy chủ, xem loadTalk.
 let chatMode = true;
+/** Kiểu chọn từng ô đang ẩn, xem PICK_FIELDS trong page.ts. */
+const solo = $('add').classList.contains('solo');
 let talk = [];
 /** Mốc để tải tiếp các tin cũ hơn; null = đã hết. */
 let talkFrom = null;
@@ -1222,6 +1224,7 @@ let pane = null;
 let paneSide = 0;
 const modePart = () => $(chatMode ? 'chat' : 'entry-form');
 function dropPane() {
+  dropSweep();
   if (pane) pane.remove();
   pane = null;
   $('add').classList.remove('sliding');
@@ -1297,7 +1300,7 @@ let swipe = null;
 const onAdd = (target) => !$('add').hidden && ($('add').contains(target) || target === document.body || target === document.documentElement);
 document.addEventListener('pointerdown', (e) => {
   if (swipe && swipe.on) return;
-  swipe = !wide.matches && onAdd(e.target) && e.isPrimary && e.pointerType !== 'mouse' && !e.target.closest('#frequent,#cmds,#add-mode') && !e.target.value
+  swipe = !solo && !wide.matches && onAdd(e.target) && e.isPrimary && e.pointerType !== 'mouse' && !e.target.closest('#frequent,#cmds,#add-mode') && !e.target.value
     ? { x: e.clientX, id: e.pointerId, lastX: e.clientX, lastT: e.timeStamp, speed: 0, on: false } : null;
 });
 document.addEventListener('pointermove', (e) => {
@@ -1331,6 +1334,80 @@ for (const type of ['pointerup', 'pointercancel']) document.addEventListener(typ
   }
   markMode();
   landPanes(260);
+});
+
+// ── Vuốt từ Ghi khoản sang tab Ảnh ─────────────────────────
+// Chỉ khi kiểu chọn từng ô đang ẩn. Vuốt sang phải hay sang trái đều được: Ghi khoản đi theo ngón tay, Ảnh vào từ phía kia.
+let sweep = null;
+function dropSweep() {
+  const old = sweep;
+  sweep = null;
+  if (!old || !old.on) return;
+  $('add').classList.remove('sliding');
+  $('chat').style.transform = '';
+  $('inbox').classList.remove('sliding');
+  $('inbox').style.removeProperty('--sweep');
+  for (const a of old.moves || []) a.cancel();
+  if (pageNow() === 'ghi') $('inbox').hidden = true;
+}
+function hangSweep(dx) {
+  sweep.dx = sweep.side > 0 ? Math.min(0, dx) : Math.max(0, dx);
+  $('chat').style.transform = 'translateX(' + sweep.dx + 'px)';
+  $('inbox').style.setProperty('--sweep', sweep.dx + sweep.side * innerWidth + 'px');
+}
+/** Thả tay: trượt nốt sang Ảnh, hoặc trượt về. */
+async function landSweep(go) {
+  const mine = sweep;
+  mine.landing = true;
+  if (go && !may('anh')) { dropSweep(); location.hash = '#anh'; return; }
+  if (go) {
+    const old = document.querySelector('#tabs [aria-current]');
+    history.pushState(null, '', '/web#anh');
+    const tab = markTab();
+    slide(old, tab);
+    hop(tab.querySelector('svg'));
+  }
+  if (!calm.matches) {
+    const how = { duration: 240, easing: 'cubic-bezier(.2,.8,.3,1)', fill: 'forwards' };
+    const to = (x) => [{}, { transform: 'translateX(' + x + 'px)' }];
+    mine.moves = [$('chat').animate(to(go ? -mine.side * innerWidth : 0), how),
+      ...[...$('inbox').children].map((n) => n.animate(to(go ? 0 : mine.side * innerWidth), how))];
+    await mine.moves[0].finished.catch(() => {});
+  }
+  if (sweep !== mine) return;
+  if (go) route(); else dropSweep();
+}
+document.addEventListener('pointerdown', (e) => {
+  if (sweep && sweep.on) return;
+  sweep = solo && !wide.matches && onAdd(e.target) && e.isPrimary && e.pointerType !== 'mouse' && !e.target.closest('#frequent,#cmds') && !e.target.value
+    ? { x: e.clientX, id: e.pointerId, lastX: e.clientX, lastT: e.timeStamp, speed: 0, on: false } : null;
+});
+document.addEventListener('pointermove', (e) => {
+  if (!sweep || sweep.landing || e.pointerId !== sweep.id) return;
+  const dx = e.clientX - sweep.x;
+  if (!sweep.on) {
+    if (Math.abs(dx) < 10) return;
+    $('add').setPointerCapture(e.pointerId);
+    if (document.activeElement === $('say')) $('say').blur();
+    sweep.on = true;
+    sweep.side = dx < 0 ? 1 : -1;
+    $('add').classList.add('sliding');
+    if (may('anh')) {
+      $('inbox').classList.add('sliding');
+      $('inbox').hidden = false;
+      drawSlips();
+    }
+  }
+  if (e.timeStamp > sweep.lastT) sweep.speed = (e.clientX - sweep.lastX) / (e.timeStamp - sweep.lastT);
+  sweep.lastX = e.clientX;
+  sweep.lastT = e.timeStamp;
+  hangSweep(dx);
+});
+for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, (e) => {
+  if (!sweep || sweep.landing || e.pointerId !== sweep.id) return;
+  if (!sweep.on) { sweep = null; return; }
+  const far = -sweep.dx * sweep.side;
+  landSweep(type === 'pointerup' && (far > 80 || (far > 20 && -sweep.speed * sweep.side > .35)));
 });
 
 // ── Ảnh biên lai ───────────────────────────────────────────
