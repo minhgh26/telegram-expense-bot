@@ -37,6 +37,12 @@ const radios = (name: string, items: [value: string, label: string, attrs?: stri
 /** "Thẻ HSBC" → "HSBC", "Ví trả sau ZaloPay" → "ZaloPay": năm nút nằm vừa một hàng. */
 const shortSource = (label: string) => label.replace(/^(Thẻ|Ví trả sau) /, '');
 
+/**
+ * Kiểu ghi "Chọn từng ô" đang ẩn (30/12/2026). Đổi thành `true` rồi deploy là có lại thanh chọn kiểu, ô nhập và cách
+ * vuốt đổi kiểu như trước; khi đó vuốt không sang tab Ảnh nữa.
+ */
+const PICK_FIELDS: boolean = false;
+
 /** Khung trang, giống hệt nhau cho mọi người. Số liệu chỉ tới qua /web/api sau khi đăng nhập. */
 export const HTML = `<!doctype html>
 <html lang="vi">
@@ -80,7 +86,7 @@ export const HTML = `<!doctype html>
   </form>
 </main>
 
-<main id="add" class="chatting" hidden>
+<main id="add" class="chatting${PICK_FIELDS ? '' : ' solo'}" hidden>
   <div id="add-mode" role="group" aria-label="Cách ghi"><button type="button" value="chat" aria-pressed="true">Nhắn tin</button><button type="button" value="o" aria-pressed="false">Chọn từng ô</button></div>
   <section id="chat" aria-label="Ghi bằng tin nhắn">
     <div id="talk" role="log"><div class="bot"><p>Nhắn như trong Telegram:<br><b>/food ăn trưa 40k</b></p><p>Thêm <b>hqua</b> hay <b>25/12</b> để ghi ngày khác, <b>hsbc</b>, <b>vpb</b>, <b>spl</b>, <b>zlp</b> nếu trả bằng thẻ hay ví.</p></div><button id="talk-lock" type="button" hidden>Mở khoá để xem tin cũ</button></div>
@@ -323,6 +329,9 @@ body{background:var(--bg);color:var(--ink);font:16px/1.45 Roboto,system-ui,sans-
 main,nav{max-width:520px;margin:0 auto}
 #add-mode{position:relative;isolation:isolate;display:flex;gap:2px;margin:calc(8px + env(safe-area-inset-top)) 14px 8px;padding:3px;border-radius:13px;background:var(--track)}
 #add-mode button{position:relative;transition:color .2s;flex:1;min-height:34px;padding:0 10px;border-radius:10px;background:none;box-shadow:none;color:var(--muted);font-size:14px;font-weight:600}
+/* Chỉ còn Nhắn tin: thanh chọn kiểu rút thành một mép trống, vẫn che tin cuộn lên quá đỉnh màn hình. */
+#add.solo #add-mode{height:0;padding:0;margin-bottom:0}
+.solo #add-mode button{display:none}
 #add-mode [aria-pressed=true]{color:var(--ink)}
 #add-mode [aria-pressed=true]::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;background:var(--pill);box-shadow:0 1px 3px rgb(16 40 40/.16);transform-origin:0 0}
 #chat{display:flex;flex-direction:column;gap:8px;margin:0;--teal:color-mix(in srgb,var(--brand2),#fff var(--lift))}
@@ -621,6 +630,10 @@ section:not(.hero),fieldset{margin-top:11px}
 .chatting #talk{flex:1;min-height:0;margin-top:min(0px,var(--rise,0px))}
 .chatting #talk::before{content:"";flex:none;height:calc(max(0px,var(--rise,0px)) + var(--pan,0px))}
 #add.sliding{overflow-x:clip}
+.solo #add-mode::after{bottom:0}
+/* Vuốt sang tab Ảnh: hai trang nằm chồng nhau, chỉ phần bên trong dịch ngang nên khung trang không bị nới. */
+#inbox.sliding{overflow-x:hidden;pointer-events:none}
+#inbox.sliding>*{transform:translateX(var(--sweep,100vw))}
 #add.pane{position:fixed;inset:0;overflow:hidden;pointer-events:none}
 #add.pane.chatting{bottom:calc(44px + env(safe-area-inset-bottom))}
 #inbox{position:fixed;inset:0 0 calc(44px + var(--tray,0px) + env(safe-area-inset-bottom));display:flex;flex-direction:column;overflow-y:auto}
