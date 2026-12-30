@@ -11,6 +11,10 @@ Bản đầu (26/12/2026) không lưu ảnh: đọc xong là điền vào ô nh�
 - **Ảnh đi qua service worker, không đi thẳng lên máy chủ.** Android gửi ảnh chia sẻ bằng một yêu cầu POST.
   Service worker chặn yêu cầu đó ngay trên máy, giữ ảnh trong bộ nhớ tối đa một phút rồi đưa cho trang. Nhờ vậy
   phiên hết hạn thì đăng nhập xong vẫn còn ảnh, và ảnh không nằm trong Cache hay ổ đĩa.
+- **Khung trang giữ sẵn trên máy (30/12/2026).** Vừa chia sẻ ảnh thì trang mở từ bản giữ sẵn, không chờ mạng, nên ảnh lên
+  đường sớm hơn. Cache của service worker chỉ có ba file tĩnh ai cũng tải được (khung, mã, kiểu chữ), không có ảnh hay
+  số liệu. Mở trang bình thường thì khung vẫn lấy từ mạng. Đổi lại, lần chia sẻ đầu tiên sau khi deploy còn chạy bản
+  trang trước đó, nên máy chủ phải nhận được yêu cầu của bản liền trước.
 - **Trang vẽ lại ảnh trước khi gửi:** cạnh dài tối đa 1600px, mất luôn vị trí chụp và thông tin máy trong file.
 - **Ảnh nằm trong D1, bảng `web_slip`, tới khi xác nhận hoặc xoá**, lâu nhất 30 ngày; quá hạn thì chỉ mất ảnh, các ô
   đã đọc còn nguyên. Không dùng R2 để khỏi thêm một nơi giữ dữ liệu và một quyền mới. Chỉ phiên đã đăng nhập của đúng

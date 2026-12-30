@@ -7,12 +7,13 @@ import { d1Of } from './d1';
 import type { Env } from '../src/env';
 import worker from '../src/index';
 import { enqueue } from '../src/queue';
-import { CLIENT_JS, SW_JS } from '../src/web/client';
+import { CLIENT_JS } from '../src/web/client';
 import { readEntry } from '../src/web/entry';
 import { HTML, MANIFEST } from '../src/web/page';
 import { failureReason } from '../src/ai/ask';
 import { readAmount } from '../src/web/photo';
 import { rawSignature } from '../src/web/lock';
+import { SHELL_HTML, SW_JS } from '../src/web/shell';
 
 const CHAT = 111;
 const OTHER = 222;
@@ -318,6 +319,21 @@ describe('phiên', () => {
     expect(state.replies.at(-1)!.text).toContain('1 thiết bị');
     expect(state.replies.at(-1)!.text).toContain('Chưa rõ thiết bị');
     expect((await call('/web/api/frequent', { cookie })).status).toBe(200);
+  });
+
+  it('ghi chép cho /web ls không bắt người dùng chờ, nhưng vẫn được ghi', async () => {
+    const { signIn, sqlite, env } = setup();
+    const cookie = await signIn();
+    sqlite.exec('UPDATE web_session SET last_seen = last_seen - 3600000');
+    const seen = () => (sqlite.prepare('SELECT last_seen FROM web_session').get() as { last_seen: number }).last_seen;
+    const before = seen();
+    const later: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (p: Promise<unknown>) => { later.push(p); } } as unknown as ExecutionContext;
+    const r = await worker.fetch(new Request(`${ORIGIN}/web/api/lock`, { headers: { cookie } }), env, ctx);
+    expect(r.status).toBe(200);
+    expect(later.length).toBeGreaterThan(0);
+    await Promise.all(later);
+    expect(seen()).toBeGreaterThan(before);
   });
 
   it('/web ls trong nhóm → từ chối, không lộ vị trí', async () => {
@@ -1083,9 +1099,79 @@ describe('đọc ảnh biên lai', () => {
 });
 
 describe('mã chạy trong trình duyệt', () => {
-  it('sw.js: đúng cú pháp, không lưu ảnh, không gọi mạng', () => {
-    expect(() => new Function(SW_JS)).not.toThrow();
-    expect(SW_JS).not.toMatch(/caches|indexedDB|fetch\(/);
+  /** sw.js chạy với trình duyệt giả: `cached` là những gì nằm trong Cache, `net` là những gì đi ra mạng. */
+  function runSw() {
+    const on: Record<string, (e: unknown) => void> = {};
+    const cached = new Map<string, string[]>();
+    const net: string[] = [];
+    const caches = {
+      open: async (name: string) => ({ addAll: async (urls: string[]) => { cached.set(name, urls); } }),
+      keys: async () => [...cached.keys()],
+      delete: async (name: string) => cached.delete(name),
+      match: async (req: string | { url: string }) => {
+        const url = typeof req === 'string' ? req : req.url.replace(ORIGIN, '');
+        return [...cached.values()].flat().includes(url) ? `máy:${url}` : undefined;
+      },
+    };
+    new Function('addEventListener', 'skipWaiting', 'clients', 'caches', 'location', 'fetch', 'Response', 'setTimeout', SW_JS)(
+      (type: string, f: (e: unknown) => void) => { on[type] = f; }, () => {}, { claim: async () => {} }, caches,
+      { origin: ORIGIN }, async (r: { url: string }) => { net.push(r.url); return `mạng:${r.url.replace(ORIGIN, '')}`; },
+      { redirect: (to: string) => `chuyển:${to}` }, () => 0,
+    );
+    const fire = async (type: string, more = {}) => {
+      let wait: unknown;
+      on[type]!({ waitUntil: (p: unknown) => { wait = p; }, ...more });
+      await wait;
+    };
+    const go = async (path: string, more = {}) => {
+      let answer: unknown = 'thẳng ra mạng';
+      on.fetch!({ request: { method: 'GET', mode: 'cors', url: ORIGIN + path, ...more }, respondWith: (p: unknown) => { answer = p; }, waitUntil: () => {} });
+      return await answer;
+    };
+    const share = (files: unknown[]) => {
+      const form = new FormData();
+      for (const f of files) form.append('anh', f as Blob);
+      return go('/web/chia-se', { method: 'POST', mode: 'navigate', formData: async () => form });
+    };
+    return { fire, go, share, cached, net };
+  }
+  const PHOTO = new File(['x'], 'a.png', { type: 'image/png' });
+
+  it('sw.js: chỉ giữ khung trang trên máy, không giữ ảnh hay số liệu', async () => {
+    const sw = runSw();
+    await sw.fire('install');
+    await sw.share([PHOTO]);
+    const kept = [...sw.cached.values()].flat();
+    expect(kept.map((u) => u.split('?')[0])).toEqual(['/web', '/web/app.js', '/web/style.css']);
+    // Khung trỏ đúng tới bản mã đang giữ, và máy chủ trả được đúng địa chỉ đó.
+    for (const u of kept.slice(1)) {
+      expect(SHELL_HTML).toContain(`"${u}"`);
+      expect((await setup().call(u)).status).toBe(200);
+    }
+    expect(SW_JS).not.toMatch(/indexedDB|\.put\(/);
+    for (const p of ['/web/api/slips', '/web/api/lock', '/web/sw.js']) expect(await sw.go(p)).toBe('thẳng ra mạng');
+  });
+
+  it('sw.js: vừa chia sẻ ảnh thì trang mở từ máy, mở bình thường thì lấy bản mới từ mạng', async () => {
+    const sw = runSw();
+    await sw.fire('install');
+    const open = () => sw.go('/web', { mode: 'navigate' });
+    expect(await open()).toBe('thẳng ra mạng');
+    expect(await sw.share([PHOTO])).toBe('chuyển:/web#chia-se');
+    expect(await open()).toBe('máy:/web');
+    expect(sw.net).toEqual([]);
+    expect(await sw.share([])).toBe('chuyển:/web#anh-loi');
+    expect(await open()).toBe('thẳng ra mạng');
+    // Trang của bản khác không bao giờ nhận nhầm mã của bản này.
+    expect(await sw.go('/web/app.js?v=khac')).toBe('mạng:/web/app.js?v=khac');
+  });
+
+  it('sw.js: đổi bản thì dọn các bản cũ, chừa bản liền trước', async () => {
+    const sw = runSw();
+    sw.cached.set('khung-1', []).set('khung-2', []);
+    await sw.fire('install');
+    await sw.fire('activate');
+    expect([...sw.cached.keys()]).toEqual(['khung-2', expect.stringMatching(/^khung-[0-9a-z]{5,}$/)]);
   });
 
   it('đúng cú pháp, không có đường chèn HTML, không lưu gì trên máy', () => {
