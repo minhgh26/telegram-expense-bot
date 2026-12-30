@@ -159,7 +159,7 @@ export interface Session {
 export const isId = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{1,1400}$/.test(v);
 
 /** Phiên của yêu cầu này, `null` nếu chưa đăng nhập, hết hạn, hoặc tài khoản không còn được phép. */
-export async function findSession(env: Env, req: Request): Promise<Session | null> {
+export async function findSession(env: Env, req: Request, ctx?: ExecutionContext): Promise<Session | null> {
   const token = tokenOf(req);
   if (!token) return null;
   const now = Date.now();
@@ -177,12 +177,16 @@ export async function findSession(env: Env, req: Request): Promise<Session | nul
       WHERE token_hash = ? AND expires_at > ? AND last_seen > ?`,
   ).bind(hash, now, now - SESSION_IDLE_MS));
   if (!r || !allowedChatIds(env).includes(String(r.chat_id))) return null;
+  const notes: Promise<unknown>[] = [];
   if (now - r.last_seen > TOUCH_EVERY_MS) {
-    await env.DB.prepare('UPDATE web_session SET last_seen = ? WHERE token_hash = ?').bind(now, hash).run();
+    notes.push(env.DB.prepare('UPDATE web_session SET last_seen = ? WHERE token_hash = ?').bind(now, hash).run());
   }
   // Giữ nơi dùng gần nhất, không phải nơi đăng nhập: cookie bị lấy sang máy khác thì /web ls thấy được.
   const device = deviceOf(req);
-  if (device !== r.device) await saveDevice(env.DB, hash, device);
+  if (device !== r.device) notes.push(saveDevice(env.DB, hash, device));
+  // Ghi chép cho /web ls, không ảnh hưởng câu trả lời, nên người dùng khỏi phải chờ.
+  if (ctx) ctx.waitUntil(Promise.all(notes).catch((err) => console.error('findSession', err)));
+  else await Promise.all(notes);
   const minutes = r.minutes === null ? DEFAULT_MINUTES : r.minutes < 0 ? null : r.minutes;
   return {
     chatId: r.chat_id, hash, since: r.expires_at - SESSION_MAX_MS, minutes,

@@ -8,16 +8,17 @@ import { loadNote, noteAtHand } from '../note';
 import { countQueued } from '../queue';
 import { sendMessage } from '../telegram/api';
 import { deviceOf, keyAlert, loginAlert, logoutAllButton } from '../telegram/web';
-import { CLIENT_JS, SW_JS } from './client';
+import { CLIENT_JS } from './client';
 import { addQuick, cleanText, frequentEntries, hideQuick, readEntry, saveOrder, topCategories } from './entry';
 import { ICON_192, ICON_512 } from './icons';
 import { addKey, checkKey, dropKey, keepOpen, lockState, openWith, saveRule, startKey, type Page } from './lock';
 import { MAX_PHOTO_BODY } from './photo';
 import { NoWorkbookError, dueOverview, monthOverview } from './overview';
-import { HTML, MANIFEST, SHARE_PATH, STYLE_CSS } from './page';
+import { MANIFEST, SHARE_PATH, STYLE_CSS } from './page';
 import {
   EXPIRED_COOKIE, type Session, closeSession, openSession, findSession, redeemCode,
 } from './session';
+import { SHELL_HTML, SW_JS } from './shell';
 import {
   type SlipFailure, addSlip, confirmSlip, dropSlip, editSlip, listSlips, readSlip, retrySlip, slipImage,
 } from './slips';
@@ -60,7 +61,7 @@ const png = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeA
 
 /** Phần tĩnh: ai cũng tải được, nên không bao giờ chứa số liệu. */
 const STATIC: Record<string, () => Response> = {
-  '/web': () => reply(HTML, 'text/html; charset=utf-8'),
+  '/web': () => reply(SHELL_HTML, 'text/html; charset=utf-8'),
   '/web/app.js': () => reply(CLIENT_JS, 'text/javascript; charset=utf-8'),
   '/web/sw.js': () => reply(SW_JS, 'text/javascript; charset=utf-8', 200, { 'service-worker-allowed': '/web' }),
   '/web/style.css': () => reply(STYLE_CSS, 'text/css; charset=utf-8'),
@@ -250,7 +251,7 @@ export async function handleWeb(req: Request, env: Env, ctx?: ExecutionContext):
     const route = `${req.method} ${path.slice('/web/api/'.length)}`;
     if (route === 'POST login') return await login(env, req);
 
-    const session = await findSession(env, req);
+    const session = await findSession(env, req, ctx);
     if (session === null) return fail('Chưa đăng nhập.', 401);
     if (!session.open && !mayDo(session.free, route)) return fail('Trang đang khoá.', 423);
     const { chatId } = session;

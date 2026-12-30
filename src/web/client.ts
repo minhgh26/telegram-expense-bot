@@ -1,5 +1,3 @@
-import { SHARE_PATH } from './page';
-
 /**
  * Mã chạy trong trình duyệt, gửi nguyên văn ở /web/app.js. Nằm trong một chuỗi vì cách deploy của
  * dự án chỉ có một module. Không dùng dấu ` và ${ ở trong.
@@ -2061,7 +2059,7 @@ addEventListener('drop', (e) => {
 
 const sw = navigator.serviceWorker;
 if (sw) {
-  // "image": sw.js bản trước còn chạy ở lần chia sẻ đầu tiên sau khi trang đổi bản.
+  // "image": sw.js bản cũ còn chạy ở lần chia sẻ đầu tiên sau khi trang đổi bản.
   sw.addEventListener('message', (e) => { const files = e.data.images || (e.data.image ? [e.data.image] : []); if (files.length) takePhotos(files); });
   sw.startMessages();
   if (sw.controller) sw.controller.postMessage('lay-anh');
@@ -2675,30 +2673,4 @@ async function show() {
 syncSources();
 start();
 }
-`;
-
-/**
- * Service worker, chỉ làm một việc: nhận ảnh Android chia sẻ tới rồi đưa cho trang. Ảnh nằm trong bộ nhớ
- * tối đa một phút, không ghi vào Cache hay ổ đĩa. Mọi yêu cầu khác đi thẳng ra mạng như không có nó.
- */
-export const SW_JS = String.raw`'use strict';
-let images = [];
-let done = () => {};
-addEventListener('install', () => skipWaiting());
-addEventListener('activate', (e) => e.waitUntil(clients.claim()));
-addEventListener('fetch', (e) => {
-  if (e.request.method !== 'POST' || new URL(e.request.url).pathname !== '${SHARE_PATH}') return;
-  e.respondWith((async () => {
-    const files = await e.request.formData().then((form) => form.getAll('anh'), () => []);
-    images = files.filter((f) => f instanceof File);
-    return Response.redirect('/web' + (images.length ? '#chia-se' : '#anh-loi'), 303);
-  })());
-  // Giữ cho trình duyệt không tắt mã này trước khi trang kịp hỏi lấy ảnh.
-  e.waitUntil(new Promise((resolve) => { done = resolve; setTimeout(resolve, 60000); }).then(() => { images = []; }));
-});
-addEventListener('message', (e) => {
-  if (e.data !== 'lay-anh' || !images.length) return;
-  e.source.postMessage({ images });
-  done();
-});
 `;
