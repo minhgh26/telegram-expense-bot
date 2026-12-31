@@ -238,6 +238,13 @@ function lockRest() {
   if (!may('thang')) clearMonth();
   if (!may('ghi')) clearFrequent();
   if (!may('anh')) clearSlips();
+  // Lời nhắc trùng nêu nội dung khoản trong sổ. Lời báo đang hiện cũng có thể chép lại nó.
+  for (const s of slips) s.twin = seenTwin(s.twin);
+  $('toast').hidden = true;
+  $('toast').replaceChildren();
+  // Ở kiểu xem theo ngày thì ô này bị che chứ không được vẽ lại.
+  $('slip-note').textContent = '';
+  drawSlips();
   layout(pageNow());
   markTab();
   renderTray();
@@ -1535,7 +1542,7 @@ async function loadSlips(brief) {
   const fresh = list.filter((r) => !goneSlips.has(r.id)).map(({ thumb, ...r }) => {
     const s = known.get(r.id) || { id: r.id };
     // Đang sửa dở thì giữ của người dùng, máy chủ sẽ nhận sau.
-    if (!s.unsent && !s.saving) Object.assign(s, r, { saved: r.entry }); else s.state = 'ready';
+    if (!s.unsent && !s.saving) Object.assign(s, r, { saved: r.entry, twin: seenTwin(r.twin) }); else s.state = 'ready';
     if (thumb && !s.small) paintJpeg(thumb).then((c) => { s.small = c; drawSlips(); }, console.error);
     return s;
   });
@@ -1569,6 +1576,8 @@ function slipText(s) {
   return twinText(s);
 }
 /** Tờ nghi trùng: nêu khoản kia để người dùng tự quyết. Trang Tháng này đang khoá thì máy chủ không cho biết nội dung. */
+/** Tháng này đang khoá thì chỉ giữ mã, kể cả khi câu trả lời lên đường trước lúc khoá mà tới sau. */
+const seenTwin = (twin) => (twin && !twin.waiting && !may('thang') ? { id: twin.id } : twin);
 function twinText({ twin }) {
   if (!twin) return '';
   if (twin.waiting) return 'Giống một tờ khác đang chờ';
@@ -1897,7 +1906,7 @@ async function pushEdits(slip) {
         slip.state = 'ready';
         const { twin, ...entry } = r;
         slip.saved = entry;
-        slip.twin = twin;
+        slip.twin = seenTwin(twin);
         if (!slip.unsent) slip.entry = entry;
       }
     } catch (err) {
@@ -2017,7 +2026,7 @@ async function commitNow(slip) {
     slip.leaving = null;
     // Vừa có khoản giống tờ này được ghi: đưa tờ về, kèm lời nhắc, bấm xác nhận lần nữa thì ghi.
     if (err.twin) {
-      slip.twin = err.twin;
+      slip.twin = seenTwin(err.twin);
       if (!byDay) at = slip.id;
       if ($('login').hidden) toast(twinText(slip) + '. Vẫn muốn ghi thì xác nhận lần nữa.');
     } else if ($('login').hidden) toast(((slip.entry && slip.entry.description) || 'Tờ này') + ' vẫn còn chờ. ' + err.message);

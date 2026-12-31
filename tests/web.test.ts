@@ -1502,6 +1502,13 @@ describe('khoá vân tay', () => {
       const r = await t.call(`/web/api/${path}`, { cookie, body: { id: slip!.id, ...body } });
       expect(await r.text()).not.toContain('khoản kín');
     }
+    // Lệch một ngày mà đúng mô tả: lúc mở khoá thì nhắc, lúc khoá thì im, nếu không sẽ dò được mô tả.
+    t.sqlite.prepare("INSERT INTO web_slip (id, chat_id, created_at, entry) VALUES ('ke', 111, ?, ?)").run(
+      NOW + 1, JSON.stringify({ amount: 85_000, description: 'Khoản kín', date: '2026-08-11', category: 'other', source: null, unsure: [] }));
+    const twinOfKe = async () => (await (await t.call('/web/api/slips', { cookie })).json<{ id: string; twin: unknown }[]>()).find((s) => s.id === 'ke')!.twin;
+    expect(await twinOfKe()).toBeNull();
+    await t.unlock(cookie, p);
+    expect(await twinOfKe()).toMatchObject({ description: 'khoản kín' });
   });
 
   it('đang khoá: từng việc của máy chủ chỉ mở cho đúng trang cần nó', async () => {

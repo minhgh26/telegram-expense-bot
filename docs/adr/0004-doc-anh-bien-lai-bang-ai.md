@@ -31,7 +31,7 @@ Bản đầu (26/12/2026) không lưu ảnh: đọc xong là điền vào ô nh�
 - **Tờ nghi trùng thì nhắc, không chặn.** Nghi trùng là cùng số tiền và cùng ngày với một khoản trong sổ hay đang chờ
   vào Excel; không đòi giống mô tả vì khoản gõ tay thường viết khác nội dung chuyển khoản. Không dùng AI. Lệch một ngày
   chỉ tính khi giống mô tả hoặc ngày của tờ là ngày đoán. "Xác nhận nhiều tờ" bỏ qua các tờ này. Trang Tháng này đang
-  khoá thì lời nhắc không nêu nội dung khoản kia.
+  khoá thì lời nhắc không nêu nội dung khoản kia, không so mô tả, và lời nhắc đang hiện cũng bị rút gọn ngay lúc khoá.
 - **AI chỉ điền, không ghi.** Máy chủ kiểm lại từng ô AI trả về. Chữ trong ảnh có lừa được AI thì cũng chỉ
   ra một ô điền sai để người dùng thấy trước khi xác nhận.
 - **Hai AI, cùng của Cloudflare.** Gemma được hỏi trước. Sau 6 giây chưa trả lời, hoặc lỗi, thì hỏi thêm Mistral

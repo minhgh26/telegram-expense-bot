@@ -66,7 +66,8 @@ export async function findTwins(db: D1Database, slips: SlipLike[], details: bool
   ready.forEach((s, i) => {
     const score = (k: Known): number => {
       const gap = Math.abs(k.serial - s.serial);
-      const same = s.text !== '' && plainText(k.description) === s.text;
+      // Không được xem sổ thì cũng không được dò mô tả bằng cách đổi ngày rồi xem có lời nhắc hay không.
+      const same = details && s.text !== '' && plainText(k.description) === s.text;
       if (k.amount !== s.amount || gap > 1 || (gap === 1 && !same && !s.guess)) return 0;
       return 1 + Number(same) * 2 + Number(gap === 0);
     };
