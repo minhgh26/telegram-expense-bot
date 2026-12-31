@@ -81,8 +81,8 @@ function replay(events: EventRow[]): { history: Omit<EntryHistory, 'id'>; entry:
   for (const e of events) {
     const detail = e.detail === null ? {} : JSON.parse(e.detail);
     if (e.action === 'received' || e.action === 'restored') {
-      const { entryId: _id, said: _said, webId: _web, ...received } =
-        decodeStoredEntry<ExactEntry & { entryId?: string; said?: string; webId?: string }>(e.detail!);
+      const { entryId: _id, said: _said, webId: _web, fixed: _fixed, ...received } =
+        decodeStoredEntry<ExactEntry & { entryId?: string; said?: string; webId?: string; fixed?: true }>(e.detail!);
       entry = received;
     }
     if (!entry) return null;

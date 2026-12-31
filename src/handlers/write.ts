@@ -13,7 +13,7 @@ import { loadNote } from '../note';
 import { toExcelSerial, vnToday } from '../parse/date';
 import { expandShortcodes, type ParsedEntry } from '../parse/message';
 import {
-  MAX_ATTEMPTS, type Queued, changeQueued, dropQueued, enqueue, failQueued, listQueued, markWritten,
+  MAX_ATTEMPTS, type Queued, type ReceivedExtra, changeQueued, dropQueued, enqueue, failQueued, listQueued, markWritten,
 } from '../queue';
 import { editButtons, editMessage, sendMessage } from '../telegram/api';
 import { confirmation, entryLine, esc } from '../telegram/format';
@@ -82,11 +82,11 @@ export async function acceptEntry(
   env: Env, chatId: number, e: ExactEntry, webId?: string,
   /** Mã của khoản đã hoàn tác đang được lấy lại, để lịch sử của nó nối tiếp. */
   restoredId?: string,
-  said?: string,
+  extra?: ReceivedExtra,
 ): Promise<{ status: 'saved'; tell: () => Promise<void> } | { status: 'duplicate' } | { status: 'lost' }> {
   const entryId = restoredId ?? newEntryId();
   try {
-    if (!await enqueue(env.DB, chatId, { ...e, entryId }, webId, restoredId ? 'restored' : 'received', said)) return { status: 'duplicate' };
+    if (!await enqueue(env.DB, chatId, { ...e, entryId }, webId, restoredId ? 'restored' : 'received', extra)) return { status: 'duplicate' };
   } catch (err) {
     console.error('khong luu duoc khoan:', err);
     await sendMessage(env, chatId, `❌ Chưa lưu được khoản này, bạn gõ lại giúp:\n${describeEntry(e)}`)

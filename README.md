@@ -139,7 +139,9 @@ bằng **Chrome**, đăng nhập, rồi menu ⋮ > **Thêm vào màn hình chín
   chụp màn hình) rồi chọn **Chi tiêu**; gửi được nhiều ảnh một lúc. Mỗi ảnh thành một **tờ** nằm chờ, chưa vào Excel và
   chưa tính vào tháng. Khi rảnh thì mở tab Ảnh xem từng tờ: AI đã điền số tiền, ngày, nguồn trả, nhóm (theo thói quen
   của bạn nếu từng ghi mô tả đó), còn mô tả là nguyên văn nội dung chuyển khoản. Không rõ tiền
-  dùng vào việc gì thì nhóm là Linh tinh. Số tiền, mô tả hay ngày AI không chắc thì ô đó màu cam. Dòng nhóm có ba nhóm
+  dùng vào việc gì thì nhóm là Linh tinh. Bạn đổi nhóm một lần (ở tờ, dưới tin ✅, trên trang hay trong Excel) thì lần sau
+  mô tả đó theo nhóm mới. Tờ cùng ngày, cùng số tiền với khoản đã ghi thì có dòng cam "Giống khoản đã ghi"; vẫn ghi
+  được nếu đúng là hai khoản khác nhau. Số tiền, mô tả hay ngày AI không chắc thì ô đó màu cam. Dòng nhóm có ba nhóm
   bạn hay ghi nhất trong 90 ngày, nút cuối mở đủ chín nhóm.
   Sửa ô nào thì bấm vào ô đó (dấu × ở cuối ô Mô tả xoá hết chữ), rồi **Đúng, ghi vào sổ**. Vuốt ngang để xem tờ kế hay tờ trước, tới cuối thì quay về đầu.
   Nút **Theo ngày** ở trên cùng gom các tờ theo ngày chi, có tổng tiền từng ngày: bấm dấu tích để xác nhận một tờ,

@@ -33,6 +33,14 @@ export type EntryAction =
   /** Người dùng sửa tay trong Excel, bot nhận ra khi so với D1; rồi mốc đã báo người dùng tới đâu. */
   | 'excel_added' | 'excel_edited' | 'excel_removed' | 'excel_reported';
 
+/** Chỉ vào nhật ký, không vào khoản. */
+export interface ReceivedExtra {
+  /** Nguyên văn tin gõ ở ô chat của trang web, để mở lại trang vẫn thấy (`listSaid`). */
+  said?: string;
+  /** Người dùng đã đổi nhóm mà AI chọn cho ảnh biên lai (`categoryHabits`). */
+  fixed?: true;
+}
+
 export interface EntryEvent { entryId: string | null; chatId: number; action: EntryAction; detail?: unknown }
 
 /** Quá số lần này thì bot báo người dùng một lần rồi thôi thử. */
@@ -77,8 +85,7 @@ const remove = (db: D1Database, it: Queued) =>
 export async function enqueue(
   db: D1Database, chatId: number, entry: QueuedEntry & { entryId: string }, webId?: string,
   action: 'received' | 'restored' = 'received',
-  /** Nguyên văn tin gõ ở ô chat của trang web, chỉ vào nhật ký, để mở lại trang vẫn thấy (`listSaid`). */
-  said?: string,
+  extra?: ReceivedExtra,
 ): Promise<boolean> {
   await ensureQueueTables(db);
   try {
@@ -86,7 +93,7 @@ export async function enqueue(
       ...(webId ? [db.prepare('INSERT INTO web_entry (id, created_at) VALUES (?, ?)').bind(webId, Date.now())] : []),
       db.prepare('INSERT INTO outbox (chat_id, payload_json, created_at) VALUES (?, ?, ?)')
         .bind(chatId, JSON.stringify(entry), Date.now()),
-      eventStatement(db, { entryId: entry.entryId, chatId, action, detail: said === undefined ? entry : { ...entry, said, webId } }),
+      eventStatement(db, { entryId: entry.entryId, chatId, action, detail: extra ? { ...entry, ...extra, webId } : entry }),
     ]);
     return true;
   } catch (err) {

@@ -167,6 +167,10 @@ Một ảnh biên lai cùng các ô AI đã điền, nằm ở tab Ảnh. Chưa 
 Người dùng xác nhận thì tờ thành khoản, còn tờ và ảnh bị xoá.
 _Tránh_: khoản đang chờ (đó là khoản đã ghi nhưng chưa vào Excel)
 
+**Tờ nghi trùng**:
+Tờ biên lai cùng số tiền, cùng ngày với một khoản đã ghi, nên có thể là chính khoản đó đã gõ tay hay chia sẻ lần trước.
+Chỉ là lời nhắc: người dùng vẫn ghi được.
+
 **Dòng trống**:
 Dòng của bảng chi tiêu có cả ba ô (mô tả, ngày, số tiền) rỗng. Dòng thiếu một phần — ví dụ
 có mô tả mà chưa có số tiền — không phải dòng trống và không bao giờ bị xoá.

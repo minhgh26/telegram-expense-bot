@@ -593,7 +593,7 @@ describe('ghi bằng tin nhắn ở trang web', () => {
       const b = setup();
       const cookie = await b.signIn();
       const e = { category: 'food', description: 'x', source: null, date: { y: 2026, m: 8, d: 10 }, amount: 40000 } as const;
-      for (let i = 1; i <= 45; i++) await enqueue(b.env.DB, CHAT, { ...e, entryId: `w-${i}` }, `web-${i}`, 'received', `tin ${i}`);
+      for (let i = 1; i <= 45; i++) await enqueue(b.env.DB, CHAT, { ...e, entryId: `w-${i}` }, `web-${i}`, 'received', { said: `tin ${i}` });
       const pages: string[][] = [];
       for (let q: string | null = ''; q !== null;) {
         const r: Said = await recall(b, cookie, q);
@@ -780,6 +780,17 @@ describe('số liệu', () => {
   });
 });
 
+type Sql = { prepare: (sql: string) => { run: (...a: unknown[]) => unknown } };
+let made = 0;
+/** Một dòng đang có trong sổ. `day`: cách ngày 10/08/2026 mấy ngày. */
+function book(sqlite: Sql, category: string, description: string, { day = 0, amount = 1 } = {}): string {
+  const id = `w-so-${++made}`;
+  sqlite.prepare('INSERT INTO expense VALUES (?, 2026, 8, ?, ?, ?, ?, ?)').run(id, category, description, 46244 + day, amount, NOW);
+  return id;
+}
+const event = (sqlite: Sql, id: string, action: string, detail: unknown, at = NOW) =>
+  sqlite.prepare('INSERT INTO entry_event (entry_id, chat_id, action, detail, created_at) VALUES (?, 111, ?, ?, ?)').run(id, action, JSON.stringify(detail), at);
+
 describe('đọc ảnh biên lai', () => {
   const IMAGE = 'data:image/jpeg;base64,/9j/AAAA';
   const GOOD = {
@@ -787,7 +798,7 @@ describe('đọc ảnh biên lai', () => {
   };
   const { category_sure: _sure, ...GOOD_FIELDS } = GOOD;
   const READ = { ...GOOD_FIELDS, amount: 85_000 };
-  interface Slip { id: string; state: string; entry: Record<string, unknown>; error?: string | null; image: boolean; thumb?: string }
+  interface Slip { id: string; state: string; entry: Record<string, unknown>; error?: string | null; image: boolean; thumb?: string; twin: unknown }
   async function start(answer: unknown = GOOD) {
     const t = setup();
     const run = vi.fn(async (_model: string, _input: unknown) => {
@@ -851,8 +862,7 @@ describe('đọc ảnh biên lai', () => {
 
   it('nhóm: mô tả từng ghi thì theo nhóm hay dùng nhất, chưa từng thì theo AI; AI được xem các khoản đã ghi, không có số tiền', async () => {
     const { sqlite, read, run } = await start({ ...GOOD, description: 'NV' });
-    const log = sqlite.prepare('INSERT INTO write_log (created_at, table_name, row_index, description, amount) VALUES (?, ?, 0, ?, ?)');
-    for (const [table, d] of [['force_8', 'nv'], ['force_7', '[zlp] nv'], ['other_8', 'nv'], ['transport_8', 'gửi xe']]) log.run(NOW, table, d, 7_654_321);
+    for (const [category, d] of [['force', 'nv'], ['force', '[zlp] nv'], ['other', 'nv'], ['transport', 'gửi xe'], ['Nhóm lạ', 'nv']]) book(sqlite, category!, d!, { amount: 7_654_321 });
     expect((await read()).body).toMatchObject({ description: 'NV', category: 'force' });
     const asked = JSON.stringify(run.mock.calls[0]![1]);
     expect(asked).toContain('gửi xe');
@@ -864,9 +874,122 @@ describe('đọc ảnh biên lai', () => {
     for (const category_sure of [false, undefined, 'true']) {
       const { sqlite, read } = await start({ ...GOOD, category_sure });
       expect((await read()).body).toMatchObject({ ...READ, category: 'other' });
-      sqlite.prepare("INSERT INTO write_log (created_at, table_name, row_index, description, amount) VALUES (?, 'force_8', 0, 'ăn trưa', 1)").run(NOW);
+      book(sqlite, 'force', 'ăn trưa');
       expect((await read()).body.category).toBe('force');
     }
+  });
+
+  it('nhóm: đổi nhóm một lần là lần sau theo nhóm mới, dù trước đó ghi nhóm cũ nhiều lần', async () => {
+    const at = NOW - DAY;
+    const fixes: [string, unknown][] = [
+      ['category', { from: 'other', to: 'force' }],
+      ['reverted', { from: { category: 'other' }, to: { category: 'force' } }],
+      ['excel_edited', { from: { category: 'other' }, to: { category: 'force' } }],
+      ['received', { category: 'force', fixed: true }],
+    ];
+    for (const [action, detail] of fixes) {
+      const { sqlite, read, run } = await start({ ...GOOD, description: 'TIEN NHA' });
+      for (let i = 1; i <= 4; i++) book(sqlite, 'other', 'tiền nhà', { day: -i });
+      book(sqlite, 'transport', 'gửi xe');
+      expect((await read()).body.category).toBe('other');
+      const id = book(sqlite, 'force', 'tiền nhà', { day: -5 });
+      event(sqlite, id, action, detail, at);
+      expect((await read()).body.category).toBe('force');
+      const asked = JSON.stringify(run.mock.calls.at(-1)![1]);
+      expect(asked.indexOf('tiền nhà')).toBeLessThan(asked.indexOf('gửi xe'));
+      // Sau lần đổi đó lại ghi nhóm khác nhiều hơn thì theo thói quen mới.
+      for (let i = 0; i < 2; i++) event(sqlite, book(sqlite, 'saving', 'tiền nhà', { day: 0 }), 'received', {}, NOW);
+      expect((await read()).body.category).toBe('saving');
+    }
+  });
+
+  it('nhóm: sửa số tiền hay sửa mô tả trong Excel không phải là đổi nhóm; khoản đã xoá thì không tính', async () => {
+    const { sqlite, read } = await start();
+    for (let i = 0; i < 2; i++) book(sqlite, 'food', 'ăn trưa', { day: -9 });
+    const id = book(sqlite, 'other', 'ăn trưa', { day: -8 });
+    event(sqlite, id, 'amount', { from: 1, to: 2 });
+    event(sqlite, id, 'excel_edited', { from: { category: 'other' }, to: { category: 'other' } });
+    expect((await read()).body.category).toBe('food');
+    sqlite.exec("DELETE FROM expense WHERE category = 'food'");
+    expect((await read()).body.category).toBe('other');
+  });
+
+  it('nhóm: đổi nhóm AI chọn rồi mới xác nhận tờ → nhật ký nhớ, lịch sử khoản không lẫn gì lạ', async () => {
+    const { read, post, sqlite } = await start({ ...GOOD, category: 'food' });
+    const { id } = await read();
+    await post('slip-edit', { id, category: 'eat_out' });
+    await post('slip-save', { id });
+    const kept = await read();
+    await post('slip-save', { id: kept.id });
+    const details = sqlite.prepare("SELECT detail FROM entry_event WHERE action = 'received' ORDER BY id").all().map((r: { detail: string }) => JSON.parse(r.detail));
+    expect(details.map((d: { fixed?: true }) => d.fixed)).toEqual([true, undefined]);
+    expect(JSON.stringify(sqlite.prepare('SELECT payload_json FROM outbox').all())).not.toContain('fixed');
+  });
+
+  describe('tờ nghi trùng', () => {
+    const twinOf = async (t: { list: () => Promise<Slip[]> }) => (await t.list())[0]!.twin;
+
+    it.each([
+      ['cùng ngày, cùng số tiền, mô tả khác hẳn', { category: 'food', d: '[hsbc] cơm gà' }, {}, { description: 'cơm gà', date: '2026-08-09' }],
+      ['lệch một ngày mà khác mô tả', { category: 'food', d: 'cơm gà', day: 0 }, {}, null],
+      ['lệch một ngày, giống mô tả không dấu', { category: 'food', d: 'an trua', day: -2 }, {}, { description: 'an trua', date: '2026-08-08' }],
+      ['lệch một ngày, ngày của tờ chỉ là đoán', { category: 'food', d: 'cơm gà', day: -1 }, { date: null }, { description: 'cơm gà', date: '2026-08-09' }],
+      ['khác số tiền', { category: 'food', d: 'ăn trưa', amount: 84_999 }, {}, null],
+      ['lệch hai ngày', { category: 'food', d: 'ăn trưa', day: -3 }, {}, null],
+    ])('%s', async (_name, row, answer, twin) => {
+      const t = await start({ ...GOOD, ...answer });
+      const { category, d, ...more } = row as { category: string; d: string; day?: number; amount?: number };
+      const id = book(t.sqlite, category, d, { day: -1, amount: 85_000, ...more });
+      await t.read();
+      expect(await twinOf(t)).toEqual(twin && { id, ...twin });
+    });
+
+    it('có hai khoản khớp thì nêu khoản giống mô tả', async () => {
+      const t = await start();
+      book(t.sqlite, 'food', 'aaa', { day: -1, amount: 85_000 });
+      const id = book(t.sqlite, 'food', 'Ăn trưa', { day: -1, amount: 85_000 });
+      book(t.sqlite, 'food', 'zzz', { day: -1, amount: 85_000 });
+      await t.read();
+      expect(await twinOf(t)).toMatchObject({ id });
+    });
+
+    it('khoản còn chờ vào Excel cũng tính; sửa số tiền của tờ thì lời nhắc đổi theo', async () => {
+      const t = await start();
+      await enqueue(t.env.DB, CHAT, { category: 'food', description: 'cơm', amount: 90_000, date: { y: 2026, m: 8, d: 9 }, source: null, entryId: 'w-cho' });
+      const { id } = await t.read();
+      expect(await twinOf(t)).toBeNull();
+      expect((await t.post('slip-edit', { id, amount: '90k' })).body.twin).toEqual({ id: 'w-cho', description: 'cơm', date: '2026-08-09' });
+      expect((await t.post('slip-edit', { id, amount: '91k' })).body.twin).toBeNull();
+    });
+
+    it('chia sẻ một biên lai hai lần: báo ở tờ gửi sau; ghi tờ đầu rồi thì tờ sau bị giữ lại nhắc, xác nhận lần nữa mới ghi', async () => {
+      const t = await start();
+      // Tháng này đã được chép: khoản vào Excel rồi thì sang bảng khoản.
+      t.sqlite.prepare("INSERT INTO sheet_copy (year, month, address, values_json, synced_at) VALUES (2026, 8, 'S!A1:O3', ?, ?)")
+        .run(JSON.stringify([['Ăn ngoài', '', ''], ['Mô tả', 'Ngày', 'số tiền'], ['cơm', 46244, 90000]]), NOW);
+      const a = await t.read();
+      vi.setSystemTime(NOW + 1000);
+      const b = await t.read();
+      expect((await t.list()).map((s) => [s.id, s.twin])).toEqual([[b.id, { id: a.id, waiting: true }], [a.id, null]]);
+      expect((await t.post('slip-save', { id: a.id, twin: null })).status).toBe(200);
+      const held = await t.post('slip-save', { id: b.id, twin: a.id });
+      expect(held).toMatchObject({ status: 409, body: { twin: { description: 'ăn trưa', date: '2026-08-09' } } });
+      expect(await t.list()).toHaveLength(1);
+      expect((await t.post('slip-save', { id: b.id, twin: (held.body.twin as { id: string }).id })).status).toBe(200);
+      expect(t.state.rows.filter((x) => x[0])).toHaveLength(2);
+    });
+
+    it('tờ của tài khoản khác không lộ qua lời nhắc; tìm trùng hỏng thì vẫn xem và ghi được', async () => {
+      const t = await start();
+      const other = await t.signIn(OTHER);
+      await t.call('/web/api/slip', { cookie: other, body: { id: crypto.randomUUID(), image: IMAGE, thumb: IMAGE } });
+      vi.setSystemTime(NOW + 1000);
+      const { id } = await t.read();
+      expect(await twinOf(t)).toBeNull();
+      t.sqlite.exec('DROP TABLE expense');
+      expect(await twinOf(t)).toBeNull();
+      expect((await t.post('slip-save', { id, twin: null })).status).toBe(200);
+    });
   });
 
   it('ba nhóm hay ghi nhất trong 90 ngày, gộp các tháng; chưa đủ thì thêm nhóm quen', async () => {
@@ -990,7 +1113,7 @@ describe('đọc ảnh biên lai', () => {
       const { id } = await read();
       expect((await post('slip-edit', { id, amount: '1tr2' })).body).toMatchObject({ amount: 1_200_000, description: 'ăn trưa', unsure: ['date'] });
       expect((await post('slip-edit', { id, description: 'lương', category: 'income', date: '2026-08-09' })).body)
-        .toEqual({ amount: 1_200_000, description: 'lương', category: 'income', source: null, date: '2026-08-09', unsure: [] });
+        .toEqual({ amount: 1_200_000, description: 'lương', category: 'income', source: null, date: '2026-08-09', unsure: [], fixed: true, twin: null });
       vi.setSystemTime(NOW + DAY);
       expect((await list())[0]!.entry).toMatchObject({ amount: 1_200_000, description: 'lương' });
       expect(state.rows).toEqual([]);
@@ -1359,6 +1482,33 @@ describe('khoá vân tay', () => {
     expect(await t.lockOf(a)).toMatchObject({ minutes: 4, free: ['anh'] });
     expect((await t.post('lock-set', a, { minutes: 4, free: [] })).status).toBe(200);
     expect(await status('slips', b)).toBe(423);
+  });
+
+  it('tờ nghi trùng: chỉ bỏ khoá tab Ảnh thì không lộ nội dung khoản đã ghi; mở khoá rồi thì thấy', async () => {
+    const t = locked();
+    const cookie = await t.signIn();
+    const p = await phone();
+    await t.install(cookie, p);
+    const proof = async () => p.get((await t.start(cookie)).challenge);
+    book(t.sqlite, 'food', 'khoản kín', { amount: 85_000 });
+    t.sqlite.prepare("INSERT INTO web_slip (id, chat_id, created_at, entry) VALUES (?, 111, ?, ?)").run(
+      crypto.randomUUID(), NOW, JSON.stringify({ amount: 85_000, description: 'x', date: '2026-08-10', category: 'other', source: null, unsure: [] }));
+    expect(await (await t.call('/web/api/slips', { cookie })).text()).toContain('khoản kín');
+    await t.post('lock-set', cookie, { minutes: 5, free: ['anh'], ...await proof() });
+    await t.post('lock-now', cookie);
+    const [slip] = await (await t.call('/web/api/slips', { cookie })).json<{ id: string; twin: unknown }[]>();
+    expect(slip!.twin).toEqual({ id: expect.any(String) });
+    for (const [path, body] of [['slip-edit', { category: 'food' }], ['slip-save', { twin: null }]] as const) {
+      const r = await t.call(`/web/api/${path}`, { cookie, body: { id: slip!.id, ...body } });
+      expect(await r.text()).not.toContain('khoản kín');
+    }
+    // Lệch một ngày mà đúng mô tả: lúc mở khoá thì nhắc, lúc khoá thì im, nếu không sẽ dò được mô tả.
+    t.sqlite.prepare("INSERT INTO web_slip (id, chat_id, created_at, entry) VALUES ('ke', 111, ?, ?)").run(
+      NOW + 1, JSON.stringify({ amount: 85_000, description: 'Khoản kín', date: '2026-08-11', category: 'other', source: null, unsure: [] }));
+    const twinOfKe = async () => (await (await t.call('/web/api/slips', { cookie })).json<{ id: string; twin: unknown }[]>()).find((s) => s.id === 'ke')!.twin;
+    expect(await twinOfKe()).toBeNull();
+    await t.unlock(cookie, p);
+    expect(await twinOfKe()).toMatchObject({ description: 'khoản kín' });
   });
 
   it('đang khoá: từng việc của máy chủ chỉ mở cho đúng trang cần nó', async () => {
