@@ -23,9 +23,15 @@ Bản đầu (26/12/2026) không lưu ảnh: đọc xong là điền vào ô nh�
   chỉ ra một khoản.
 - **Đọc ảnh sau khi đã nhận**, để người dùng quay lại app ngân hàng ngay. Lượt đọc bị cắt hay lỗi thì cron đọc lại, tối
   đa ba lần; hết lượt trong ngày thì chờ sang ngày mới (7 giờ sáng giờ Việt Nam).
-- **AI luôn chọn sẵn một nhóm.** Mô tả từng ghi rồi thì lấy nhóm hay dùng nhất của nó; chưa từng thì theo AI, nhưng
+- **AI luôn chọn sẵn một nhóm.** Mô tả từng ghi rồi (không phân biệt dấu) thì lấy nhóm hay dùng nhất của nó trong sổ; người dùng
+  từng đổi nhóm của mô tả đó thì chỉ tính từ lần đổi gần nhất, nên sửa một lần là đủ. Đọc bản chép của Excel, không đọc
+  nhật ký ghi, vì nhật ký không biết khoản đã đổi nhóm, hoàn tác hay sửa tay; chưa từng thì theo AI, nhưng
   AI tự nhận là phải đoán thì lấy Linh tinh: người dùng thà sửa một nhóm trống nghĩa còn hơn soát một nhóm đoán sai. AI được xem
   kèm tối đa 50 mô tả đã ghi (không có số tiền) làm mẫu.
+- **Tờ nghi trùng thì nhắc, không chặn.** Nghi trùng là cùng số tiền và cùng ngày với một khoản trong sổ hay đang chờ
+  vào Excel; không đòi giống mô tả vì khoản gõ tay thường viết khác nội dung chuyển khoản. Không dùng AI. Lệch một ngày
+  chỉ tính khi giống mô tả hoặc ngày của tờ là ngày đoán. "Xác nhận nhiều tờ" bỏ qua các tờ này. Trang Tháng này đang
+  khoá thì lời nhắc không nêu nội dung khoản kia.
 - **AI chỉ điền, không ghi.** Máy chủ kiểm lại từng ô AI trả về. Chữ trong ảnh có lừa được AI thì cũng chỉ
   ra một ô điền sai để người dùng thấy trước khi xác nhận.
 - **Hai AI, cùng của Cloudflare.** Gemma được hỏi trước. Sau 6 giây chưa trả lời, hoặc lỗi, thì hỏi thêm Mistral
@@ -42,6 +48,8 @@ Bản đầu (26/12/2026) không lưu ảnh: đọc xong là điền vào ô nh�
   tài khoản. Xác nhận đều tay thì số ảnh đó ít.
 - D1 có bản khôi phục theo thời điểm (Time Travel, 7 ngày ở gói miễn phí, 30 ngày ở gói trả tiền), nên ảnh đã xoá vẫn
   khôi phục được trong chừng đó ngày bởi chủ tài khoản Cloudflare.
+- Ai cầm được máy đang mở tab Ảnh mà không mở được trang Tháng này vẫn có thể đổi số tiền, ngày của một tờ để dò xem
+  trong sổ có khoản nào như vậy không, nhưng không thấy nội dung.
 - AI đọc sai mà người dùng xác nhận không nhìn kỹ thì khoản sai vào file.
 - Trang lạ có thể đẩy một ảnh vào trang của người dùng (giống như bấm Chia sẻ). Hậu quả: thừa
   một tờ chờ và tốn một lượt đọc, không có khoản nào được ghi.

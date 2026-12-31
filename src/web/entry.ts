@@ -3,10 +3,12 @@ import type { Env } from '../env';
 import { sha256Base64Url } from '../graph/pkce';
 import { hasWorkbook, missingWorkbookText } from '../graph/workbook-year';
 import type { ExactEntry } from '../handlers/write';
+import { ensureLedger } from '../ledger';
 import { type Amount, parseAmount } from '../parse/amount';
-import type { VNDate } from '../parse/date';
+import { type VNDate, deaccent, toExcelSerial, vnToday } from '../parse/date';
 import { DEFERRED_ALLOWED, expandShortcodes, parseMessage } from '../parse/message';
 import type { NoteConfig } from '../note';
+import { ensureQueueTables } from '../queue';
 
 export const MAX_DESCRIPTION = 120;
 const MAX_AMOUNT = 100_000_000_000;
@@ -144,6 +146,12 @@ type Quick = Omit<Frequent, 'id'>;
 const quickKey = (f: Quick) => JSON.stringify([f.category, f.source, f.description.toLowerCase(), f.amount]);
 const quickId = async (key: string) => (await sha256Base64Url(key)).slice(0, 16);
 
+/** Bỏ nhãn nguồn trả sau ở đầu ô mô tả: "[hsbc] ăn trưa" → "ăn trưa". */
+export const withoutSource = (description: string): string => {
+  const m = /^\[(\w+)\]\s*(.*)$/s.exec(description);
+  return (m && isDeferredSource(m[1]!.toLowerCase()) ? m[2]! : description).trim();
+};
+
 interface LoggedRow { table_name: string; description: string | null; amount: number | null; n: number }
 
 /** Một dòng nhật ký ghi → khoản, `null` nếu dòng không đủ hoặc là của thứ khác. */
@@ -158,24 +166,61 @@ function loggedEntry(r: LoggedRow): Quick | null {
   return { category, description, amount: r.amount, source };
 }
 
+const DAY_MS = 86_400_000;
 const HABIT_DAYS = 365;
 
-/** Mỗi mô tả từng ghi trong một năm → nhóm hay dùng nhất cho nó. Mô tả ghi nhiều lần nhất đứng trước. */
-export async function categoryHabits(db: D1Database): Promise<Map<string, CategoryKey>> {
+const HABIT_ROWS = 3000;
+
+/** Chữ để so mô tả: nội dung chuyển khoản thường không dấu, nên "an trua" cũng là "ăn trưa". */
+export const plainText = (description: string): string => deaccent(description).replace(/\s+/g, ' ').trim();
+
+export interface Habit { description: string; category: CategoryKey }
+
+interface HabitRow { category: string; description: string; at: number; fixed_at: number | null }
+
+/**
+ * Mỗi mô tả đang có trong sổ một năm qua (khoá: `plainText`) → nhóm nên chọn cho nó. Đọc bản chép của Excel chứ không
+ * đọc `write_log`, vì chỉ bản chép theo kịp khoản đã đổi nhóm, hoàn tác hay sửa tay.
+ *
+ * Nhóm hay dùng nhất thắng. Người dùng từng đổi nhóm của mô tả này (nút dưới tin, trang web, Excel, hay nhóm AI chọn
+ * cho ảnh) thì các khoản trước lần đổi đó không tính nữa: sửa một lần là đủ, không phải sửa cho tới khi quá bán.
+ * Mô tả từng được sửa đứng trước, rồi tới mô tả ghi nhiều lần nhất.
+ */
+export async function categoryHabits(db: D1Database): Promise<Map<string, Habit>> {
+  await ensureLedger(db);
+  await ensureQueueTables(db);
+  const today = toExcelSerial(vnToday(Date.now()));
   const { results } = await db.prepare(
-    `SELECT table_name, description, MAX(amount) AS amount, COUNT(*) AS n FROM write_log
-      WHERE created_at > ? GROUP BY table_name, description ORDER BY n DESC LIMIT 500`,
-  ).bind(Date.now() - HABIT_DAYS * 86_400_000).all<LoggedRow>();
-  const counts = new Map<string, Map<CategoryKey, number>>();
+    `SELECT x.category, x.description,
+            MAX(COALESCE(MAX(e.created_at), 0), (x.serial - ?1) * 86400000 + ?2) AS at,
+            MAX(CASE WHEN e.action = 'category' OR (e.action = 'received' AND e.detail->>'$.fixed')
+                  OR (e.action IN ('reverted', 'excel_edited') AND e.detail->>'$.from.category' <> e.detail->>'$.to.category')
+                THEN e.created_at END) AS fixed_at
+       FROM expense x LEFT JOIN entry_event e ON e.entry_id = x.entry_id
+      WHERE x.serial > ?1 - ?3 AND x.serial < ?1 + 1
+      GROUP BY x.entry_id ORDER BY x.serial DESC LIMIT ?4`,
+  ).bind(today, Date.now() - DAY_MS, HABIT_DAYS, HABIT_ROWS).all<HabitRow>();
+
+  const groups = new Map<string, (Habit & { at: number; fixedAt: number })[]>();
   for (const r of results) {
-    const f = loggedEntry(r);
-    if (!f) continue;
-    const key = f.description.toLowerCase();
-    const byCategory = counts.get(key) ?? new Map<CategoryKey, number>();
-    byCategory.set(f.category, (byCategory.get(f.category) ?? 0) + r.n);
-    counts.set(key, byCategory);
+    const description = withoutSource(r.description);
+    const key = plainText(description);
+    if (!isCategory(r.category) || !key) continue;
+    const row = { description, category: r.category, at: r.at, fixedAt: r.fixed_at ?? 0 };
+    const group = groups.get(key);
+    if (group) group.push(row); else groups.set(key, [row]);
   }
-  return new Map([...counts].map(([key, c]) => [key, [...c].sort((a, b) => b[1] - a[1])[0]![0]]));
+  const habits = [...groups].map(([key, rows]) => {
+    const fixedAt = Math.max(...rows.map((r) => r.fixedAt));
+    const votes = new Map<CategoryKey, number>();
+    // Bằng phiếu thì nhóm gặp trước thắng: nhóm vừa được sửa, rồi nhóm mới dùng gần nhất.
+    const counted = rows.filter((r) => r.at >= fixedAt).sort((a, b) => b.fixedAt - a.fixedAt || b.at - a.at);
+    for (const { category } of counted) votes.set(category, (votes.get(category) ?? 0) + 1);
+    const category = [...votes].sort((a, b) => b[1] - a[1])[0]![0];
+    return { key, habit: { description: counted[0]!.description, category }, fixedAt, n: rows.length };
+  });
+  habits.sort((a, b) => b.fixedAt - a.fixedAt || b.n - a.n);
+  return new Map(habits.map(({ key, habit }) => [key, habit]));
 }
 
 const TOP_CATEGORIES = 3;

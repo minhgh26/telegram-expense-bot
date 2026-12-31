@@ -152,7 +152,8 @@ async function readSoon(env: Env, ctx: ExecutionContext | undefined, id: string)
   const rest = readSlip(env, id).catch((err) => console.error('readSlip', err));
   if (ctx) ctx.waitUntil(rest); else await rest;
 }
-const slipFail = (r: SlipFailure): Response => ('error' in r ? fail(r.error, r.status) : json({ choices: r.choices }, r.status));
+const slipFail = (r: SlipFailure): Response => ('error' in r
+  ? json({ error: r.error, ...(r.twin ? { twin: r.twin } : {}) }, r.status) : json({ choices: r.choices }, r.status));
 
 async function saveEntry(
   env: Env, req: Request, chatId: number, ctx: ExecutionContext | undefined,
@@ -163,7 +164,7 @@ async function saveEntry(
   if (!input.ok) return json('choices' in input ? { choices: input.choices } : { error: input.error }, 422);
 
   const chat = typeof body.text === 'string';
-  const r = await acceptEntry(env, chatId, input.entry, input.id, undefined, chat ? cleanText(body.text) : undefined);
+  const r = await acceptEntry(env, chatId, input.entry, input.id, undefined, chat ? { said: cleanText(body.text) } : undefined);
   if (r.status === 'lost') return fail('Chưa lưu được khoản này. Bạn thử lại giúp.', 503);
   // Ô chat không biết máy chủ đọc tin thành khoản nào, nên trả khoản đó về để hiện ra.
   const read = chat ? { entry: input.entry } : {};
@@ -255,6 +256,8 @@ export async function handleWeb(req: Request, env: Env, ctx?: ExecutionContext):
     if (session === null) return fail('Chưa đăng nhập.', 401);
     if (!session.open && !mayDo(session.free, route)) return fail('Trang đang khoá.', 423);
     const { chatId } = session;
+    // Tờ biên lai nghi trùng khoản đã ghi: nội dung khoản đó chỉ hiện khi xem được trang Tháng này.
+    const seesBook = session.open || mayDo(session.free, 'GET history');
     switch (route) {
       case 'GET lock': return json(await lockState(env.DB, session));
       case 'POST key-start': return json(await startKey(env.DB, session));
@@ -304,7 +307,7 @@ export async function handleWeb(req: Request, env: Env, ctx?: ExecutionContext):
         await drainQueue(env, WHILE_CONNECTED);
         return json({ left: await countQueued(env.DB, true) });
       case 'GET top-categories': return json(await topCategories(env.DB));
-      case 'GET slips': return json(await listSlips(env.DB, chatId, url.searchParams.has('brief')));
+      case 'GET slips': return json(await listSlips(env.DB, chatId, url.searchParams.has('brief'), seesBook));
       case 'GET slip-image': {
         const image = await slipImage(env.DB, chatId, url.searchParams.get('id'));
         return image ? json({ image }) : fail('Không còn ảnh này.', 404);
@@ -321,13 +324,13 @@ export async function handleWeb(req: Request, env: Env, ctx?: ExecutionContext):
         return json({ ok: true });
       }
       case 'POST slip-edit': {
-        const r = await editSlip(env, chatId, await readBody(req));
-        return 'entry' in r ? json(r.entry) : slipFail(r);
+        const r = await editSlip(env, chatId, await readBody(req), seesBook);
+        return 'entry' in r ? json({ ...r.entry, twin: r.twin }) : slipFail(r);
       }
       case 'POST slip-drop':
         return await dropSlip(env.DB, chatId, (await readBody(req))?.id) ? json({ ok: true }) : fail('Yêu cầu không hợp lệ.', 400);
       case 'POST slip-save': {
-        const r = await confirmSlip(env, chatId, await readBody(req));
+        const r = await confirmSlip(env, chatId, await readBody(req), seesBook);
         if (!('tell' in r)) return slipFail(r);
         if (r.tell) await moveSoon(env, ctx, r.tell);
         return json({ status: r.tell ? 'saved' : 'duplicate' });

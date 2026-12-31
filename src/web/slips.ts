@@ -7,6 +7,7 @@ import { DEFERRED_ALLOWED } from '../parse/message';
 import { ENTRY_ID, readEntry } from './entry';
 import { JPEG, readPhoto } from './photo';
 import { ensureWebTables } from './session';
+import { type Twin, findTwins } from './twin';
 
 /**
  * Tờ biên lai gửi vào trong ngày, nằm chờ người dùng xem lại rồi mới thành khoản. Chưa xác nhận thì
@@ -32,6 +33,8 @@ export interface SlipEntry {
   source: DeferredSource | null;
   /** Ô có điền sẵn nhưng AI không chắc; người dùng đụng vào thì hết. */
   unsure: 'date'[];
+  /** Người dùng đã đổi nhóm mà AI chọn: lần sau AI theo nhóm này. */
+  fixed?: true;
 }
 
 interface Row {
@@ -39,7 +42,7 @@ interface Row {
   tries: number; next_at: number; blank: number; thumb?: string | null;
 }
 
-export type SlipFailure = { error: string; status: number } | { choices: [number, number]; status: 422 };
+export type SlipFailure = { error: string; status: number; twin?: Twin } | { choices: [number, number]; status: 422 };
 const GONE: SlipFailure = { error: 'Tờ này không còn chờ nữa.', status: 404 };
 const INVALID: SlipFailure = { error: 'Yêu cầu không hợp lệ.', status: 400 };
 
@@ -65,12 +68,28 @@ function publicSlip(r: Row) {
   };
 }
 
-/** Các tờ đang chờ, mới nhất trước. `brief` = không kèm ảnh nhỏ. */
-export async function listSlips(db: D1Database, chatId: number, brief: boolean) {
+/** Tờ `id`, hay mọi tờ, nghi trùng với cái gì. Tờ gửi trước đứng sau. */
+async function twinsOf(db: D1Database, chatId: number, details: boolean): Promise<Map<string, Twin>> {
+  const { results } = await db.prepare(
+    'SELECT id, entry FROM web_slip WHERE chat_id = ? AND entry IS NOT NULL ORDER BY created_at DESC, id',
+  ).bind(chatId).all<{ id: string; entry: string }>();
+  return findTwins(db, results.map((r) => ({ id: r.id, entry: JSON.parse(r.entry) as SlipEntry })), details);
+}
+
+/** Như `twinsOf`, nhưng hỏng thì thôi nhắc: lời nhắc không được chặn việc xem và ghi. */
+const tryTwins = (db: D1Database, chatId: number, details: boolean): Promise<Map<string, Twin>> =>
+  twinsOf(db, chatId, details).catch((err) => { console.error('chua tim duoc to trung:', err); return new Map(); });
+
+/**
+ * Các tờ đang chờ, mới nhất trước, kèm khoản nghi trùng. `brief` = không kèm ảnh nhỏ. `details` = trang Tháng này
+ * đang mở khoá, nên được nêu nội dung khoản đã ghi.
+ */
+export async function listSlips(db: D1Database, chatId: number, brief: boolean, details: boolean) {
   const { results } = await db.prepare(
     `SELECT ${COLUMNS}${brief ? '' : ', thumb'} FROM web_slip WHERE chat_id = ? ORDER BY created_at DESC, id`,
   ).bind(chatId).all<Row>();
-  return results.map(publicSlip);
+  const twins = await tryTwins(db, chatId, details);
+  return results.map((r) => ({ ...publicSlip(r), twin: twins.get(r.id) ?? null }));
 }
 
 export async function slipImage(db: D1Database, chatId: number, id: string | null): Promise<string | null> {
@@ -165,8 +184,8 @@ async function loadEntry(db: D1Database, chatId: number, id: unknown): Promise<S
 
 /** Sửa vài ô của một tờ, chưa ghi khoản. Cùng luật với ô nhập tay. */
 export async function editSlip(
-  env: Env, chatId: number, body: Record<string, unknown> | null,
-): Promise<{ entry: SlipEntry } | SlipFailure> {
+  env: Env, chatId: number, body: Record<string, unknown> | null, details: boolean,
+): Promise<{ entry: SlipEntry; twin: Twin | null } | SlipFailure> {
   const old = await loadEntry(env.DB, chatId, body?.id);
   if (!body || !old) return GONE;
   const has = (k: string) => Object.hasOwn(body, k);
@@ -183,10 +202,12 @@ export async function editSlip(
     description: next.description === null ? null : r.entry.description,
     date: next.date as string, category: r.entry.category, source: r.entry.source,
     unsure: old.unsure.filter((k) => !has(k)),
+    ...(old.fixed || r.entry.category !== old.category ? { fixed: true } : {}),
   };
   const { meta } = await env.DB.prepare('UPDATE web_slip SET entry = ?, error = NULL WHERE id = ? AND chat_id = ?')
     .bind(JSON.stringify(entry), body.id, chatId).run();
-  return meta.changes ? { entry } : GONE;
+  if (!meta.changes) return GONE;
+  return { entry, twin: (await tryTwins(env.DB, chatId, details)).get(body.id as string) ?? null };
 }
 
 export async function dropSlip(db: D1Database, chatId: number, id: unknown): Promise<boolean> {
@@ -198,16 +219,23 @@ export async function dropSlip(db: D1Database, chatId: number, id: unknown): Pro
 /**
  * Xác nhận: tờ thành khoản như khoản nhập tay, rồi mất cả tờ lẫn ảnh. Mã của tờ cũng là mã của khoản,
  * nên bấm hai lần, hay bấm trên hai máy, vẫn chỉ ra một khoản.
+ *
+ * `body.twin` = mã khoản nghi trùng mà người dùng đã được nhắc, `null` nếu chưa thấy cái nào. Giờ có cái khác thì
+ * dừng lại nhắc trước đã. Trang bản cũ không gửi ô này thì ghi luôn như trước.
  */
 export async function confirmSlip(
-  env: Env, chatId: number, body: Record<string, unknown> | null,
+  env: Env, chatId: number, body: Record<string, unknown> | null, details: boolean,
 ): Promise<{ tell: (() => Promise<void>) | null } | SlipFailure> {
   const entry = await loadEntry(env.DB, chatId, body?.id);
   if (!body || !entry) return GONE;
   if (entry.amount === null) return { error: 'Tờ này chưa có số tiền.', status: 422 };
   const input = readEntry(env, { ...entry, id: body.id }, noteAtHand());
   if (!input.ok) return { error: 'error' in input ? input.error : 'Số tiền chưa đúng.', status: 422 };
-  const r = await acceptEntry(env, chatId, input.entry, input.id);
+  if (Object.hasOwn(body, 'twin')) {
+    const twin = (await tryTwins(env.DB, chatId, details)).get(input.id);
+    if (twin && twin.id !== body.twin) return { error: 'Tờ này giống một khoản khác.', status: 409, twin };
+  }
+  const r = await acceptEntry(env, chatId, input.entry, input.id, undefined, entry.fixed && { fixed: true });
   if (r.status === 'lost') return { error: 'Chưa ghi được tờ này. Bạn thử lại giúp.', status: 503 };
   await dropSlip(env.DB, chatId, input.id);
   return { tell: r.status === 'saved' ? r.tell : null };

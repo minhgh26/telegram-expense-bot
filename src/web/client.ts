@@ -37,7 +37,7 @@ async function api(path, body, more) {
   // Câu trả lời về muộn của yêu cầu gửi trước lần mở khoá vừa rồi thì không tính. Đang ở trang
   // không khoá mà vẫn bị chặn: máy khác vừa bật khoá cho trang này, nên hỏi lại.
   if (res.status === 423) { if (sentAt === unlocks && (!locked || inside())) relock(false); throw Object.assign(new Error(data.error), { shut: true }); }
-  if (!res.ok && !data.choices) throw Object.assign(new Error(data.error), { status: res.status });
+  if (!res.ok && !data.choices) throw Object.assign(new Error(data.error), { status: res.status, twin: data.twin });
   return data;
 }
 
@@ -1566,7 +1566,16 @@ function slipText(s) {
   if (s.local) return s.note || 'Đang gửi ảnh…';
   if (s.state === 'reading') return 'Đang đọc ảnh…';
   if (s.state === 'stuck') return s.error;
-  return '';
+  return twinText(s);
+}
+/** Tờ nghi trùng: nêu khoản kia để người dùng tự quyết. Trang Tháng này đang khoá thì máy chủ không cho biết nội dung. */
+function twinText({ twin }) {
+  if (!twin) return '';
+  if (twin.waiting) return 'Giống một tờ khác đang chờ';
+  if (!twin.description) return 'Giống một khoản đã ghi';
+  const [, m, d] = twin.date.split('-').map(Number);
+  // Mô tả đứng cuối: dài quá thì cắt mô tả, không cắt mất ngày.
+  return 'Giống khoản đã ghi ' + ([vnDate(0), vnDate(1)].includes(twin.date) ? dayName(twin.date).toLowerCase() : 'ngày ' + d + '/' + m) + ': ' + twin.description;
 }
 /** Số từ chục triệu thì chữ nhỏ lại, để không bị che mất số cuối. */
 const fitAmount = () => $('slip-amount').classList.toggle('long', $('slip-amount').value.length > 9);
@@ -1575,7 +1584,7 @@ $('slip-amount').addEventListener('input', fitAmount);
 const descOf = (s) => (s.blank ? '' : s.entry.description);
 /** Chỗ phải xem kỹ. Kiểu từng tờ thì chính ô đó hiện màu cam, không tốn thêm một dòng chữ. */
 const lookAt = (s) => (s.state === 'stuck' ? 'Chưa đọc được ảnh' : !s.entry.amount ? 'Chưa có số tiền' : !descOf(s) ? 'Chưa có mô tả'
-  : s.entry.unsure.includes('date') ? 'Chưa rõ ngày' : '');
+  : s.twin ? twinText(s) : s.entry.unsure.includes('date') ? 'Chưa rõ ngày' : '');
 /** Chỉ dựng lại nút khi nội dung đổi: đang bấm mà nút bị thay thì cú bấm mất. */
 function fillNode(node, key, make) {
   if (node.dataset.key === key) return;
@@ -1886,8 +1895,10 @@ async function pushEdits(slip) {
       } else {
         if ('amount' in patch) slip.choices = null;
         slip.state = 'ready';
-        slip.saved = r;
-        if (!slip.unsent) slip.entry = r;
+        const { twin, ...entry } = r;
+        slip.saved = entry;
+        slip.twin = twin;
+        if (!slip.unsent) slip.entry = entry;
       }
     } catch (err) {
       if (err.status === 422) {
@@ -1945,6 +1956,8 @@ function leave(list, path) {
       moreCats = false;
     }
     slip.leaving = path;
+    // Lời nhắc người dùng thấy lúc bấm. Trong vài giây chờ mà có khoản giống khác thì máy chủ trả tờ về để nhắc.
+    slip.told = slip.twin ? slip.twin.id : null;
     slip.leaveTimer = setTimeout(() => commit(slip), UNDO_MS);
   }
   if (!byDay) {
@@ -1989,15 +2002,25 @@ async function commitNow(slip) {
   clearTimeout(slip.leaveTimer);
   slip.committing = true;
   try {
-    if (!slip.local) await api(path, { id: slip.id });
+    if (!slip.local) await api(path, { id: slip.id, ...(path === 'slip-save' ? { twin: slip.told } : {}) });
     goneSlips.add(slip.id);
     slips = slips.filter((s) => s !== slip);
-    if (path === 'slip-save') { flush(); if (wide.matches && !$('month').hidden) loadMonth(); }
+    if (path === 'slip-save') {
+      // Tờ còn lại có thể giống khoản vừa ghi.
+      if (!slips.some((s) => s.leaving)) loadSlips(true);
+      flush();
+      if (wide.matches && !$('month').hidden) loadMonth();
+    }
   } catch (err) {
     if (err.status === 404) { goneSlips.add(slip.id); slips = slips.filter((s) => s !== slip); return; }
     slip.committing = false;
     slip.leaving = null;
-    if ($('login').hidden) toast(((slip.entry && slip.entry.description) || 'Tờ này') + ' vẫn còn chờ. ' + err.message);
+    // Vừa có khoản giống tờ này được ghi: đưa tờ về, kèm lời nhắc, bấm xác nhận lần nữa thì ghi.
+    if (err.twin) {
+      slip.twin = err.twin;
+      if (!byDay) at = slip.id;
+      if ($('login').hidden) toast(twinText(slip) + '. Vẫn muốn ghi thì xác nhận lần nữa.');
+    } else if ($('login').hidden) toast(((slip.entry && slip.entry.description) || 'Tờ này') + ' vẫn còn chờ. ' + err.message);
   }
   drawSlips();
 }

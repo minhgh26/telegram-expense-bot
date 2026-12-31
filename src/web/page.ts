@@ -283,7 +283,7 @@ body{background:var(--bg);color:var(--ink);font:16px/1.45 Roboto,system-ui,sans-
 .slip-say:has(#slip-note:empty){display:none}
 #slip-note{font-size:15px;color:var(--muted)}
 #slip-note.busy{padding:8px 0;animation:wait 1.2s ease-in-out infinite alternate}
-#slip-note.warn{padding:4px 10px;border-radius:9px;background:color-mix(in srgb,#d9640d 13%,var(--card));color:color-mix(in srgb,#a84700,#fff var(--lift));font-size:14px;font-weight:600}
+#slip-note.warn{min-width:0;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;padding:4px 10px;border-radius:9px;background:color-mix(in srgb,#d9640d 13%,var(--card));color:color-mix(in srgb,#a84700,#fff var(--lift));font-size:14px;font-weight:600}
 #slip-again,#slip-choices button{flex:none;padding:0 14px;background:var(--track);box-shadow:none;font-size:14px;font-weight:600}
 #slip-choices{display:flex;gap:8px}#slip-choices:empty{display:none}
 #slip-amount,#slip-description{width:100%;padding:0;border:0;border-bottom:2px solid transparent;background:none;outline:0}
