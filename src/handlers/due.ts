@@ -70,6 +70,7 @@ export async function dueItems(
           statement: await amountOf(
             read, config.source, Math.max(first, statement.first), Math.min(through, statement.last),
           ),
+          older: await amountOf(read, config.source, first, statement.first - 1),
         };
       } catch (err) {
         console.error('tinh so can tra that bai:', err);
@@ -79,6 +80,14 @@ export async function dueItems(
     items.push({ config, statement, amounts });
   }
   return items;
+}
+
+/** Đặt hay đổi ngày chốt và hạn trả. Tin nhắc gửi về `chatId`. */
+export async function setSchedule(
+  env: Env, chatId: number, s: Pick<PayDue, 'source' | 'cutoffDay' | 'rule'>,
+): Promise<void> {
+  // Người dùng thường trả hết nợ vào cuối tháng: nguồn mới coi như đã trả hết tháng trước.
+  await savePayDue(env.DB, { ...s, chatId, paidThrough: previousMonthEnd(vnToday(Date.now())) });
 }
 
 /** `/han`: xem số chưa trả, đặt lịch, hoặc tắt nhắc một nguồn. */
@@ -92,8 +101,7 @@ export async function handleDue(env: Env, chatId: number, args: string): Promise
   const serial = toExcelSerial(today);
   for (const c of cmd.changes) {
     if ('off' in c) await deletePayDue(env.DB, c.source);
-    // Người dùng thường trả hết nợ vào cuối tháng: nguồn mới coi như đã trả hết tháng trước.
-    else await savePayDue(env.DB, { ...c, chatId, paidThrough: previousMonthEnd(today) });
+    else await setSchedule(env, chatId, c);
   }
 
   const configs = await listPayDue(env.DB);

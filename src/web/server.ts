@@ -13,7 +13,7 @@ import { addQuick, cleanText, frequentEntries, hideQuick, readEntry, saveOrder, 
 import { ICON_192, ICON_512 } from './icons';
 import { addKey, checkKey, dropKey, keepOpen, lockState, openWith, saveRule, startKey, type Page } from './lock';
 import { MAX_PHOTO_BODY } from './photo';
-import { NoWorkbookError, dueOverview, monthOverview } from './overview';
+import { NoWorkbookError, dueOverview, monthOverview, saveDue } from './overview';
 import { MANIFEST, SHARE_PATH, STYLE_CSS } from './page';
 import {
   EXPIRED_COOKIE, type Session, closeSession, openSession, findSession, redeemCode,
@@ -301,6 +301,10 @@ export async function handleWeb(req: Request, env: Env, ctx?: ExecutionContext):
       }
       case 'POST history-back': return await goBack(env, req, ctx);
       case 'GET due': return json(await dueOverview(env));
+      case 'POST due-set': {
+        const r = await saveDue(env, chatId, await readBody(req));
+        return r ? json(r) : fail('Ngày sao kê và ngày đến hạn từ 1 đến 31.', 422);
+      }
       case 'POST entry': return await saveEntry(env, req, chatId, ctx);
       // Trang còn mở thì giữ kết nối này để ghi nốt các khoản đang chờ, khỏi đợi cron.
       case 'POST flush':

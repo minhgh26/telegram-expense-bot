@@ -9,8 +9,8 @@ export interface DueItem {
   config: PayDue;
   /** Kỳ có hạn trả gần nhất */
   statement: Statement;
-  /** Mọi khoản chưa trả, và phần của nó thuộc `statement`. null = chưa đọc được file Excel */
-  amounts: { unpaid: DeferredSpending; statement: DeferredSpending } | null;
+  /** Mọi khoản chưa trả, phần thuộc `statement`, và phần của các kỳ trước nó. null = chưa đọc được file Excel */
+  amounts: { unpaid: DeferredSpending; statement: DeferredSpending; older: DeferredSpending } | null;
 }
 
 const day = (serial: number) => dm(fromExcelSerial(serial));

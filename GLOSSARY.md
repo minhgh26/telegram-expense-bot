@@ -81,6 +81,7 @@ nghỉ hưu của thẻ HSBC; mọi tiền tố `[cc]` trong file được đổ
 **Kỳ sao kê**:
 Khoảng ngày từ sau ngày chốt trước đến hết ngày chốt này của một nguồn trả sau. Khoản tiêu đúng
 ngày chốt thuộc kỳ đó. Kỳ chỉ dùng để tính phần đến hạn của **số chưa trả**, không đổi tháng của khoản.
+Kỳ **đã chốt** thì số tiền không đổi nữa và phải trả trước hạn; kỳ **đang chạy** thì còn tăng.
 
 **Số chưa trả**:
 Tổng các khoản mang nhãn một nguồn có ngày sau **mốc đã trả**, kể cả phần chưa chốt sao kê. Cộng
