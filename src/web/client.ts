@@ -1112,14 +1112,23 @@ talkLock.addEventListener('click', async () => {
 });
 
 // Bàn phím điện thoại che phần dưới trang, và trình duyệt chỉ báo khi nó đã lên xong. Đợi báo rồi mới nhích thì ô tin nhắn
-// luôn chậm một nhịp, nên vừa chạm vào ô là nâng ngay theo chiều cao bàn phím lần trước; đo được thật thì chỉnh lại.
+// luôn chậm một nhịp; vừa chạm đã nâng ngay thì ô lại chạy trước bàn phím. Nên máy nhớ từ lúc chạm tới lúc trình duyệt báo
+// mất bao lâu, trừ đi thời gian bàn phím trượt, là ra lúc nó bắt đầu: nâng ô đúng lúc đó, theo chiều cao lần trước.
 // Nâng bằng "translate" (xem --rise trong style.css), không xếp lại trang, để không giật lúc bàn phím đang trượt lên.
 const view = window.visualViewport;
 const touchScreen = matchMedia('(pointer:coarse)');
-/** Bàn phím che bao nhiêu px ở lần gần nhất, kèm bề rộng màn hình lúc đó. Không phải số liệu chi tiêu. */
+/** Bề rộng màn hình, bàn phím che bao nhiêu px ở lần gần nhất, và từ lúc chạm tới lúc nó lên xong mất bao nhiêu ms. Không phải số liệu chi tiêu. */
 const KEYBOARD = 'ban-phim-2';
 /** Bàn phím mở lần đầu có thể mất hơn một giây; hạ xuống sớm quá thì ô tụt rồi lại lên. */
 const KEYBOARD_WAIT = 2500;
+/** Android trượt bàn phím lên trong chừng này ms; ô trượt cùng thời gian, cùng nhịp (xem .typing trong style.css). */
+const SLIDE = 285;
+/** Trình duyệt báo trễ một hai khung hình; nhấc sớm chừng này ms thì bàn phím không lướt qua che ô. */
+const LEAD = 30;
+/** Chưa đo được lần nào thì coi như bàn phím lên xong sau chừng này. */
+const KEYBOARD_TIME = 450;
+/** Có lần máy chậm hẳn: không để ô đứng yên lâu hơn chừng này. */
+const MAX_DELAY = 450;
 /** Đoán cao hơn thật chừng này thì để hở, không kéo ô xuống: ô chỉ đi lên một chiều, lần sau máy đã nhớ đúng. */
 const GAP_OK = 90;
 /** Trang nằm trong khung của trang khác (bản mẫu) có thể không bao giờ biết bàn phím đã lên, nên chưa đo được thì không đoán. */
@@ -1138,10 +1147,14 @@ try { keyboard = (localStorage.getItem(KEYBOARD) || '').split('x').map(Number); 
 let full = { width: 0, height: 0, page: 0 };
 let expecting = false;
 let expectTimer;
+let liftTimer;
+/** Lúc chạm vào ô mà bàn phím chưa lên; 0 = không chờ bàn phím nào. */
+let tappedAt = 0;
 let noKeyboard = false;
 let leftWindow = false;
 
 const knownKeyboard = () => (keyboard[0] === Math.round(full.width) ? keyboard[1] : 0);
+const keyboardTime = () => (knownKeyboard() && keyboard[2]) || KEYBOARD_TIME;
 /** Lần đầu chưa biết thì ước lượng hơi thấp: thiếu thì ô đi lên tiếp, không phải tụt xuống. */
 const guessKeyboard = () => knownKeyboard() || Math.round(full.height * .36);
 
@@ -1165,10 +1178,12 @@ function fitKeyboard() {
   const real = view.scale === 1 && hid > 120;
   const typing = chatting() && !wide.matches && document.activeElement === $('say');
   if (real) {
-    clearTimeout(expectTimer);
-    expecting = false;
-    if (typing && knownKeyboard() !== Math.round(hid)) {
-      keyboard = [Math.round(view.width), Math.round(hid)];
+    const took = tappedAt ? performance.now() - tappedAt : 0;
+    stopExpecting();
+    // Lâu quá là lần bàn phím khởi động nguội, không đại diện cho các lần sau. Còn lại thì lấy trung bình với lần trước.
+    const time = took > 0 && took < 1200 ? Math.round(knownKeyboard() && keyboard[2] ? (keyboard[2] + took) / 2 : took) : keyboardTime();
+    if (typing && (knownKeyboard() !== Math.round(hid) || keyboard[2] !== time)) {
+      keyboard = [Math.round(view.width), Math.round(hid), time];
       try { localStorage.setItem(KEYBOARD, keyboard.join('x')); } catch { /* như trên */ }
     }
   }
@@ -1209,20 +1224,27 @@ function fitKeyboard() {
   root.style.setProperty('--pan', pan + 'px');
   box.scrollTop = box.scrollHeight - below;
 }
+function stopExpecting() {
+  clearTimeout(expectTimer);
+  clearTimeout(liftTimer);
+  expecting = false;
+  tappedAt = 0;
+}
 /** Vừa chạm vào ô: bàn phím sắp lên. Không thấy lên (đang dùng bàn phím rời) thì hạ xuống và thôi đoán. */
 function expectKeyboard() {
   if (!view || (framed && !knownKeyboard()) || !touchScreen.matches || noKeyboard || full.height - view.height > 120) { fitKeyboard(); return; }
-  expecting = true;
-  clearTimeout(expectTimer);
-  expectTimer = setTimeout(() => { expecting = false; noKeyboard = true; fitKeyboard(); }, KEYBOARD_WAIT);
-  fitKeyboard();
+  // Một lần chạm gây cả "focus" lẫn "click": chỉ tính giờ từ cái đầu.
+  if (tappedAt) return;
+  tappedAt = performance.now();
+  expectTimer = setTimeout(() => { stopExpecting(); noKeyboard = true; fitKeyboard(); }, KEYBOARD_WAIT);
+  liftTimer = setTimeout(() => { expecting = true; fitKeyboard(); }, Math.min(MAX_DELAY, Math.max(0, keyboardTime() - SLIDE - LEAD)));
 }
 if (view) for (const type of ['resize', 'scroll']) view.addEventListener(type, () => { if (full.height - view.height > 120) noKeyboard = false; fitKeyboard(); });
 // Quay lại từ app khác thì ô tự có con trỏ nhưng bàn phím chưa chắc lên.
 $('say').addEventListener('focus', () => { if (leftWindow) leftWindow = false; else expectKeyboard(); });
 // Ô còn con trỏ mà bàn phím đã bị đóng bằng nút Back: chạm lại không có "focus".
 $('say').addEventListener('click', expectKeyboard);
-$('say').addEventListener('blur', () => { leftWindow = !document.hasFocus(); clearTimeout(expectTimer); expecting = false; fitKeyboard(); });
+$('say').addEventListener('blur', () => { leftWindow = !document.hasFocus(); stopExpecting(); fitKeyboard(); });
 
 // ── Trượt giữa hai kiểu ghi ────────────────────────────────
 // Nhắn tin nằm bên trái, Chọn từng ô bên phải. Trang chỉ có một kiểu thật đang hiện; lúc trượt, "pane" là hình chụp của
