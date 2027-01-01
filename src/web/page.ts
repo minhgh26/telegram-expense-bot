@@ -148,10 +148,10 @@ export const HTML = `<!doctype html>
     <p id="total" class="total">…</p>
     <p id="compare"></p>
   </section>
+  <section class="card"><h2>Thẻ và ví chưa trả</h2><ul id="due" class="dues"></ul></section>
   <section class="card"><h2>Theo nhóm</h2><ul id="spend" class="bars"></ul></section>
   <section class="card wide" id="history" hidden><h2>Khoản đã ghi</h2><ul id="entries"></ul><button type="button" id="entries-more" hidden>Xem thêm</button></section>
   <section class="card wide"><h2>Tiền vào và để dành</h2><div id="others" class="rows"></div></section>
-  <section class="card"><h2>Thẻ và ví chưa trả</h2><ul id="due" class="dues"></ul></section>
   <section class="foot"><button id="reload" type="button">Tải lại</button><button id="logout" type="button">Đăng xuất</button></section>
 </main>
 
@@ -509,6 +509,7 @@ button:disabled{opacity:.55}
 #settings h1{padding:0 2px 12px;font-size:20px;line-height:1.2}
 #due-card{margin-bottom:14px}
 #due-card h2{margin:0 0 4px;font-size:16px}
+#due:empty{min-height:289px}
 #due-set:empty{min-height:239px}
 #due-card,#lock-form{padding:16px;border-radius:18px;background:var(--card);box-shadow:var(--shade)}
 #lock-note{margin-top:8px;font-size:14px;font-weight:600}
