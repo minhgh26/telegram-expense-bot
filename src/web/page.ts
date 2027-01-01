@@ -2,6 +2,8 @@ import { CATEGORIES, type CategoryKey, DEFERRED_SOURCES } from '../config';
 import { DEFERRED_ALLOWED } from '../parse/message';
 
 const THEME = '#0b5d63';
+/** Nền trang ở giao diện sáng, trùng --bg. */
+const PAPER = '#eef3f1';
 
 /** Nét vẽ 24×24 của từng nhóm và của thanh dưới cùng. */
 const ICONS: Record<CategoryKey | 'close' | 'add' | 'slip' | 'day' | 'bin' | 'chart' | 'pen' | 'left' | 'right' | 'gear' | 'send', string> = {
@@ -198,7 +200,9 @@ export const SHARE_PATH = '/web/chia-se';
 export const MANIFEST = JSON.stringify({
   id: '/web', name: 'Chi tiêu', short_name: 'Chi tiêu', lang: 'vi',
   start_url: '/web#ghi', scope: '/web', display: 'standalone',
-  background_color: THEME, theme_color: THEME,
+  // Lúc bàn phím trượt lên, Android để lộ nền cửa sổ và thanh điều hướng của máy, hai chỗ tô theo hai màu này: phải trùng
+  // nền trang. Thanh trạng thái trên cùng vẫn theo THEME, nhờ thẻ meta của trang.
+  background_color: PAPER, theme_color: PAPER,
   icons: [192, 512].map((n) => ({
     src: `/web/icon-${n}.png`, sizes: `${n}x${n}`, type: 'image/png', purpose: 'any maskable',
   })),

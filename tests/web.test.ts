@@ -9,7 +9,7 @@ import worker from '../src/index';
 import { enqueue } from '../src/queue';
 import { CLIENT_JS } from '../src/web/client';
 import { readEntry } from '../src/web/entry';
-import { HTML, MANIFEST } from '../src/web/page';
+import { HTML, MANIFEST, STYLE_CSS } from '../src/web/page';
 import { failureReason } from '../src/ai/ask';
 import { readAmount } from '../src/web/photo';
 import { rawSignature } from '../src/web/lock';
@@ -1305,6 +1305,11 @@ describe('mã chạy trong trình duyệt', () => {
       "localStorage.getItem(VIEW)", "localStorage.setItem(VIEW, 'ngay')", "localStorage.removeItem(VIEW)",
       "localStorage.getItem(FOLD)", "localStorage.setItem(FOLD, '1')", "localStorage.removeItem(FOLD)"]);
     expect(CLIENT_JS.match(/localStorage[.[]/g)).toHaveLength(6);
+  });
+
+  it('màu app đã cài trùng nền trang, để bàn phím trượt lên không lộ mảng màu khác', () => {
+    const { background_color: back, theme_color: bar } = JSON.parse(MANIFEST);
+    expect([back, bar]).toEqual(Array(2).fill(STYLE_CSS.match(/--bg:(#\w+)/)![1]));
   });
 
   it('khung trang không có script, style hay sự kiện viết thẳng (CSP sẽ chặn)', () => {
