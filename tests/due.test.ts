@@ -267,6 +267,59 @@ describe('tin gộp cuối tháng', () => {
   });
 });
 
+describe('/han <nguồn> nợ <số>', () => {
+  it('chỉ trả phần đã chốt: lấy số ngân hàng báo, rồi cộng tiếp khoản mới', async () => {
+    const bot = setup();
+    await bot.say('/han hsbc 7 55 ngày');
+    at(2026, 12, 31); await bot.cron(); await bot.press();
+    at(2027, 1, 1, 22);
+    expect(await bot.say('/han')).toContain('Chưa trả: <b>0đ</b>');
+    const reply = await bot.say('/han hsbc nợ 301.642');
+    expect(reply).toContain('Chưa trả: <b>301.642đ</b> (gồm 301.642đ nợ trước 01/01)');
+    expect(reply).toContain('Hạn tới 01/01 (hôm nay): 0đ');
+    at(2027, 1, 6);
+    expect(await bot.say('/han')).toContain('Hạn tới 01/02 (còn 26 ngày): 401.642đ, kỳ 08/12–07/01');
+    // Tới hạn thì tin nhắc cũng gồm số này.
+    at(2027, 1, 30);
+    expect(await bot.cron()).toEqual([expect.stringContaining('401.642đ')]);
+  });
+
+  it('khoản đã ghi trong ngày đặt không bị cộng hai lần', async () => {
+    const bot = setup();
+    await bot.say('/han hsbc 7 55 ngày');
+    at(2027, 1, 5);
+    expect(await bot.say('/han hsbc no 350k')).toContain('Chưa trả: <b>350.000đ</b> (gồm 250.000đ nợ trước 05/01)');
+  });
+
+  it('Đã trả hết xoá nợ cũ, Bấm nhầm trả lại; nút hoàn của tin cũ không cộng trùng', async () => {
+    const bot = setup();
+    await bot.say('/han hsbc 7 55 ngày');
+    at(2027, 1, 1); await bot.say('/han hsbc nợ 200k');
+    at(2027, 1, 3); await bot.say('/han'); await bot.press();
+    const undo = bot.sent[0]!.button!;
+    expect(await bot.say('/han')).toContain('Chưa trả: <b>0đ</b>');
+    await bot.press(undo);
+    expect(await bot.say('/han')).toContain('Chưa trả: <b>200.000đ</b>');
+    await bot.press(`han:unpaid:${toExcelSerial({ y: 2026, m: 11, d: 30 })}`);
+    expect(await bot.say('/han')).toContain('Chưa trả: <b>200.000đ</b>');
+    await bot.say('/han hsbc nợ 0');
+    expect(await bot.say('/han')).toContain('Chưa trả: <b>0đ</b>');
+  });
+
+  it('chưa đặt ngày chốt, số không rõ, hay không đọc được Excel → không đổi gì', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const bot = setup();
+    expect(await bot.say('/han hsbc 7 55 ngày\nvpb nợ 200k')).toContain('Thẻ VPBank chưa có ngày chốt');
+    expect(await bot.say('/han')).toContain('Chưa đặt hạn trả');
+    await bot.say('/han hsbc 7 55 ngày');
+    expect(await bot.say('/han hsbc nợ 1500')).toContain('chưa đổi gì');
+    bot.state.graphDown = true;
+    expect(await bot.say('/han hsbc nợ 200k')).toContain('Chưa đọc được file Excel nên chưa đổi gì');
+    bot.state.graphDown = false;
+    expect(await bot.say('/han')).toContain('Chưa trả: <b>430.000đ</b>');
+  });
+});
+
 describe('nhắc trước hạn khi hạn nằm giữa tháng', () => {
   it('bắt đầu trước hạn 3 ngày, một tin mỗi ngày', async () => {
     const bot = setup();

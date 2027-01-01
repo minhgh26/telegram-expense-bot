@@ -79,6 +79,7 @@ Tháng 1 so với tháng 12 ở file năm trước; năm đó không có file th
 |---|---|
 | `/han spl 24 10` | SPayLater chốt sao kê ngày 24, hạn trả ngày 10 |
 | `/han hsbc 7 55 ngày` | HSBC chốt ngày 7, miễn lãi tối đa 55 ngày: hạn trả là 25 ngày sau ngày chốt |
+| `/han hsbc nợ 300000` | lấy số này (app ngân hàng báo) làm số đang nợ hôm nay, từ giờ cộng tiếp khoản mới |
 | `/han hsbc tat` | thôi nhắc thẻ HSBC |
 | `/han` | số chưa trả và hạn tới của mọi nguồn đã đặt |
 
@@ -92,6 +93,9 @@ Trên trang web: đặt ngày sao kê và hạn trả (45 ngày, 55 ngày hoặc
   khoản tiêu sau đó dồn sang tháng sau.
 - **Trước hạn:** kỳ đã chốt mà chưa bấm Đã trả thì bot nhắc mỗi sáng, từ 3 ngày trước hạn
   tới ngày hạn. Ngày nào còn tin gộp cuối tháng kịp trước hạn thì bot để tin đó nhắc.
+
+Dùng `/han <nguồn> nợ <số>` khi số chưa trả lệch với ngân hàng, hoặc khi chỉ trả phần đã chốt. Số
+này được tính vào kỳ sao kê chứa hôm nay; mọi kỳ trước coi như đã trả. Excel không đổi.
 
 Nguồn mới đặt được coi như đã trả hết đến cuối tháng trước. Khoản ghi bù cho ngày đã bấm Đã trả sẽ
 không được tính vào số chưa trả. Số tiền cộng từ các khoản mang nhãn của nguồn đó (khoản tiêu đúng

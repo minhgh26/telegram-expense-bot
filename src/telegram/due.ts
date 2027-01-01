@@ -93,7 +93,9 @@ export function dueListText(items: DueItem[], today: number, saved: boolean): st
       ? `hạn ${config.rule.dueDay}` : `miễn lãi ${config.rule.freeDays} ngày`;
     const lines = [`${name(config.source)} · chốt ${config.cutoffDay}, ${rule}`];
     if (amounts) {
-      lines.push(`Chưa trả: <b>${formatVND(amounts.unpaid.amount)}</b> (từ ${day(config.paidThrough + 1)})`);
+      lines.push(`Chưa trả: <b>${formatVND(amounts.unpaid.amount)}</b> (${config.balance
+        ? `gồm ${formatVND(config.balance.amount)} nợ trước ${day(config.balance.serial)}`
+        : `từ ${day(config.paidThrough + 1)}`})`);
     }
     const share = amounts
       ? `: ${formatVND(amounts.statement.amount)}, kỳ ${period(s)}${today <= s.last ? ', chưa chốt' : ''}` : '';

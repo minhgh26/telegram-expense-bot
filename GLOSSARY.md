@@ -85,11 +85,12 @@ Kỳ **đã chốt** thì số tiền không đổi nữa và phải trả trư�
 
 **Số chưa trả**:
 Tổng các khoản mang nhãn một nguồn có ngày sau **mốc đã trả**, kể cả phần chưa chốt sao kê. Cộng
-từ khoản đã ghi nên có thể lệch số thật (phí, lãi, khoản quên ghi).
+từ khoản đã ghi nên có thể lệch số thật (phí, lãi, khoản quên ghi). Đặt lại theo số ngân hàng báo thì
+gồm **nợ cũ** đến ngày đặt, cộng khoản ghi từ đó.
 _Tránh_: "dư nợ".
 
 **Mốc đã trả**:
-Ngày mà mọi khoản của một nguồn đến hết ngày đó coi như đã trả. Chỉ đổi khi người dùng bấm nút;
+Ngày mà mọi khoản của một nguồn đến hết ngày đó coi như đã trả. Chỉ đổi khi người dùng bấm nút hoặc đặt lại số đang nợ;
 bot không thấy được tiền rời tài khoản.
 
 **Trả ngay**:

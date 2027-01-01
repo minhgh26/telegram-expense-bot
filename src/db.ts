@@ -239,11 +239,13 @@ export interface PayDue {
   source: DeferredSource; cutoffDay: number; rule: DueRule; chatId: number;
   /** Khoản có ngày đến hết serial này coi như đã trả */
   paidThrough: number;
+  /** Nợ cũ tính đến trước ngày `serial`, theo số ngân hàng báo. Hết hiệu lực khi mốc đã trả qua ngày đó. */
+  balance?: { serial: number; amount: number } | null;
 }
 
 /**
  * Tự tạo bảng thay vì chờ chạy migration: deploy từ cloud không có quyền D1.
- * Cùng câu lệnh với migrations/0005_pay_due.sql.
+ * Cùng câu lệnh với migrations/0005_pay_due.sql và 0018_pay_balance.sql.
  */
 async function ensurePayDue(db: D1Database): Promise<void> {
   await db.prepare(
@@ -252,22 +254,31 @@ async function ensurePayDue(db: D1Database): Promise<void> {
        chat_id INTEGER NOT NULL, paid_through INTEGER NOT NULL,
        reminded_for INTEGER, month_reminded_for INTEGER)`,
   ).run();
+  await db.prepare(
+    `CREATE TABLE IF NOT EXISTS pay_balance (
+       source TEXT PRIMARY KEY, serial INTEGER NOT NULL, amount INTEGER NOT NULL)`,
+  ).run();
 }
 
 export async function listPayDue(db: D1Database): Promise<
 (PayDue & { remindedFor: number | null; monthRemindedFor: number | null })[]> {
   await ensurePayDue(db);
   const { results } = await db.prepare(
-    `SELECT source, cutoff_day, due_day, free_days, chat_id, paid_through, reminded_for,
-       month_reminded_for FROM pay_due`,
+    `SELECT p.source, cutoff_day, due_day, free_days, chat_id, paid_through, reminded_for,
+       month_reminded_for, b.serial AS balance_serial, b.amount AS balance_amount
+     FROM pay_due p LEFT JOIN pay_balance b ON b.source = p.source`,
   ).all<{
     source: string; cutoff_day: number; due_day: number | null; free_days: number | null;
     chat_id: number; paid_through: number; reminded_for: number | null;
-    month_reminded_for: number | null;
+    month_reminded_for: number | null; balance_serial: number | null; balance_amount: number | null;
   }>();
   return (Object.keys(DEFERRED_SOURCES) as DeferredSource[]).flatMap((source) =>
     results.filter((r) => r.source === source).map((r) => ({
-      source, cutoffDay: r.cutoff_day, chatId: r.chat_id, paidThrough: r.paid_through,
+      source, cutoffDay: r.cutoff_day, chatId: r.chat_id,
+      // Khoản trước ngày đặt dư nợ đã nằm trong số đó: nút hoàn lại của tin cũ không được cộng chúng lần nữa.
+      paidThrough: Math.max(r.paid_through, (r.balance_serial ?? 0) - 1),
+      balance: r.balance_serial !== null && r.paid_through < r.balance_serial
+        ? { serial: r.balance_serial, amount: r.balance_amount! } : null,
       rule: r.due_day === null ? { freeDays: r.free_days! } : { dueDay: r.due_day },
       remindedFor: r.reminded_for, monthRemindedFor: r.month_reminded_for,
     })));
@@ -289,7 +300,21 @@ export async function savePayDue(db: D1Database, p: PayDue): Promise<void> {
 
 export async function deletePayDue(db: D1Database, source: DeferredSource): Promise<void> {
   await ensurePayDue(db);
-  await db.prepare('DELETE FROM pay_due WHERE source = ?').bind(source).run();
+  await db.batch(['pay_due', 'pay_balance'].map((table) =>
+    db.prepare(`DELETE FROM ${table} WHERE source = ?`).bind(source)));
+}
+
+/** Nợ cũ của một nguồn tính đến trước ngày `serial`; từ ngày đó trở đi cộng từ khoản đã ghi. */
+export async function saveBalance(
+  db: D1Database, source: DeferredSource, serial: number, amount: number,
+): Promise<void> {
+  await db.batch([
+    db.prepare(
+      `INSERT INTO pay_balance (source, serial, amount) VALUES (?, ?, ?)
+       ON CONFLICT(source) DO UPDATE SET serial = excluded.serial, amount = excluded.amount`,
+    ).bind(source, serial, amount),
+    db.prepare('UPDATE pay_due SET paid_through = ? WHERE source = ?').bind(serial - 1, source),
+  ]);
 }
 
 export async function setPaidThrough(

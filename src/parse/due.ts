@@ -1,15 +1,18 @@
 import { DEFERRED_SOURCES, type DeferredSource, isDeferredSource } from '../config';
 import type { DueRule } from '../db';
+import { parseAmount } from './amount';
 import { type VNDate, fromExcelSerial, toExcelSerial } from './date';
 
 export type DueChange =
   | { source: DeferredSource; cutoffDay: number; rule: DueRule }
-  | { source: DeferredSource; off: true };
+  | { source: DeferredSource; off: true }
+  | { source: DeferredSource; owed: number };
 
 export type DueCommand = { ok: true; changes: DueChange[] } | { ok: false; error: string };
 
 const USAGE = 'Gõ <code>/han hsbc 7 22</code> (chốt ngày 7, hạn trả ngày 22), '
-  + '<code>/han hsbc 7 55 ngày</code> (chốt ngày 7, miễn lãi tối đa 55 ngày) hoặc '
+  + '<code>/han hsbc 7 55 ngày</code> (chốt ngày 7, miễn lãi tối đa 55 ngày), '
+  + '<code>/han hsbc nợ 300000</code> (app ngân hàng báo đang nợ 300.000đ) hoặc '
   + '<code>/han hsbc tat</code> để thôi nhắc. '
   + `Nguồn: ${Object.keys(DEFERRED_SOURCES).join(', ')}.`;
 
@@ -31,6 +34,12 @@ function parseLine(line: string): DueChange | null {
   if (!isDeferredSource(name)) return null;
   const args = rest.join(' ');
   if (args === 'tat' || args === 'tắt') return { source: name, off: true };
+  const debt = /^(?:nợ|no)\s+(\S+)$/u.exec(args)?.[1];
+  if (debt) {
+    const amount = parseAmount(debt);
+    if (/^0+đ?$/u.test(debt)) return { source: name, owed: 0 };
+    return amount?.kind === 'exact' ? { source: name, owed: amount.amount } : null;
+  }
   const match = SCHEDULE.exec(args);
   if (!match) return null;
   const cutoffDay = Number(match[1]);
@@ -47,7 +56,7 @@ export function parseDueCommand(args: string): DueCommand {
     if (!line) continue;
     const change = parseLine(line);
     if (!change) {
-      return { ok: false, error: `Không hiểu ngày chốt và hạn trả, chưa đổi gì. ${USAGE}` };
+      return { ok: false, error: `Không hiểu tin này, chưa đổi gì. ${USAGE}` };
     }
     changes.push(change);
   }
