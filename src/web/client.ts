@@ -2409,11 +2409,16 @@ function dueRow(d, notes, tail, onClick) {
 function drawDues(dues) {
   const set = dues.filter((d) => d.rule);
   $('due').replaceChildren(...set.map((d) => {
-    const s = d.statements[0];
+    // Số to là toàn bộ nợ chưa trả. Kỳ đã chốt mà trả xong thì nói hạn của kỳ đang chạy, không để số 0 gây hiểu nhầm.
+    const [first, running] = d.statements;
+    const unread = first.amount === null;
+    const s = first.closed && first.amount === 0 && running ? running : first;
     const notes = [el('small', s.closed && s.amount && s.days <= 3 ? 'soon' : '',
-      s.closed ? 'Hạn ' + s.due + ', ' + leftText(s) : 'Chưa chốt, hạn ' + s.due)];
+      !s.closed ? 'Chưa chốt, hạn ' + s.due
+        : (s.amount ? 'Cần trả ' + money(s.amount) + ', hạn ' : 'Hạn ') + s.due + ', ' + leftText(s))];
     if (d.older) notes.push(el('small', 'soon', 'Kỳ trước còn ' + money(d.older)));
-    return el('li', '', dueRow(d, notes, [el('b', 'sum', sumText(s.amount))], () => openDue(d)));
+    const total = unread ? null : d.statements.reduce((sum, one) => sum + one.amount, d.older);
+    return el('li', '', dueRow(d, notes, [el('b', 'sum', sumText(total))], () => openDue(d)));
   }), el('li', 'note', el('small', '', set.length ? 'Cộng từ khoản đã ghi, chưa gồm phí và lãi. Đối chiếu với app trước khi trả.'
     : 'Chưa đặt ngày sao kê nào. Bạn đặt ở trang Cài đặt.')));
 }

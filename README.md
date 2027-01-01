@@ -84,7 +84,7 @@ Tháng 1 so với tháng 12 ở file năm trước; năm đó không có file th
 | `/han` | số chưa trả và hạn tới của mọi nguồn đã đặt |
 
 Trên trang web: đặt ngày sao kê và hạn trả (45 ngày, 55 ngày hoặc ngày cố định) ở **Cài đặt**; chạm vào một thẻ hay ví ở
-**Tháng này** để xem kỳ đã chốt và kỳ đang chạy. Dùng chung lịch với `/han`.
+**Tháng này** (đang hiện toàn bộ số chưa trả) để xem kỳ đã chốt và kỳ đang chạy. Dùng chung lịch với `/han`.
 
 Đặt nhiều nguồn trong một tin: mỗi dòng một nguồn. Tin nhắc gửi về tài khoản đã đặt.
 

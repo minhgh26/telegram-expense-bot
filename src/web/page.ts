@@ -151,7 +151,7 @@ export const HTML = `<!doctype html>
   <section class="card"><h2>Theo nhóm</h2><ul id="spend" class="bars"></ul></section>
   <section class="card wide" id="history" hidden><h2>Khoản đã ghi</h2><ul id="entries"></ul><button type="button" id="entries-more" hidden>Xem thêm</button></section>
   <section class="card wide"><h2>Tiền vào và để dành</h2><div id="others" class="rows"></div></section>
-  <section class="card"><h2>Thẻ và ví phải trả</h2><ul id="due" class="dues"></ul></section>
+  <section class="card"><h2>Thẻ và ví chưa trả</h2><ul id="due" class="dues"></ul></section>
   <section class="foot"><button id="reload" type="button">Tải lại</button><button id="logout" type="button">Đăng xuất</button></section>
 </main>
 
