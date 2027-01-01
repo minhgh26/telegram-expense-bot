@@ -28,7 +28,7 @@ const SOURCE_PREFIX = /^\[\w+\]\s*/;
 const startRow = (address: string): number =>
   Number(/!\$?[A-Z]+\$?(\d+)/.exec(address)?.[1] ?? 1);
 
-const normalize = (description: string): string =>
+export const normalize = (description: string): string =>
   deaccent(description.replace(SOURCE_PREFIX, '')).replace(/\s+/g, ' ').trim();
 
 /**

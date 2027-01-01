@@ -88,6 +88,11 @@ export const spendRows = (sheet: SheetData): SpendRow[] =>
   locateSpend(sheet)
     .map(({ category, description, date, amount }) => ({ category, description, date, amount }));
 
+/** Mọi khoản thu nhập, đầu tư, tiết kiệm trên sheet, kèm nhóm. */
+export const otherRows = (sheet: SheetData): SpendRow[] =>
+  locateOthers(sheet)
+    .map(({ category, description, date, amount }) => ({ category, description, date, amount }));
+
 /** Một dòng của sổ, thuộc bất kỳ nhóm nào. */
 export interface BookRow {
   /** Khoá trong CATEGORIES; tên trên sheet nếu không nhận ra nhóm. */
@@ -155,7 +160,7 @@ export function addRow(sheet: SheetData, label: string, values: RowValues, spend
 }
 
 /** Nguồn trả sau của một khoản, đọc từ tiền tố trong mô tả. */
-function sourceOf(r: SpendRow): DeferredSource | null {
+export function sourceOf(r: SpendRow): DeferredSource | null {
   const token = SOURCE_PREFIX.exec(r.description)?.[1]?.toLowerCase();
   return token && isDeferredSource(token) ? token : null;
 }
