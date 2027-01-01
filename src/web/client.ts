@@ -1118,7 +1118,7 @@ talkLock.addEventListener('click', async () => {
 const view = window.visualViewport;
 const touchScreen = matchMedia('(pointer:coarse)');
 /** Bề rộng màn hình, bàn phím che bao nhiêu px ở lần gần nhất, và từ lúc chạm tới lúc nó lên xong mất bao nhiêu ms. Không phải số liệu chi tiêu. */
-const KEYBOARD = 'ban-phim-2';
+const KEYBOARD = 'ban-phim-3';
 /** Bàn phím mở lần đầu có thể mất hơn một giây; hạ xuống sớm quá thì ô tụt rồi lại lên. */
 const KEYBOARD_WAIT = 2500;
 /** Android trượt bàn phím lên trong chừng này ms; ô trượt cùng thời gian, cùng nhịp (xem .typing trong style.css). */
@@ -1129,8 +1129,8 @@ const LEAD = 30;
 const KEYBOARD_TIME = 450;
 /** Có lần máy chậm hẳn: không để ô đứng yên lâu hơn chừng này. */
 const MAX_DELAY = 450;
-/** Đoán cao hơn thật chừng này thì để hở, không kéo ô xuống: ô chỉ đi lên một chiều, lần sau máy đã nhớ đúng. */
-const GAP_OK = 90;
+/** Đoán cao hơn thật thì đợi bàn phím đứng yên chừng này ms rồi hạ ô xuống sát, để ô không tụt giữa lúc bàn phím còn đang lên. */
+const SETTLE = 150;
 /** Trang nằm trong khung của trang khác (bản mẫu) có thể không bao giờ biết bàn phím đã lên, nên chưa đo được thì không đoán. */
 const framed = window.parent !== window;
 /** Bàn phím đóng xong thì trang mới giãn lại; chờ chừng này rồi mới coi là trang nhỏ thật. */
@@ -1143,11 +1143,15 @@ let closeTimer;
 let closed = false;
 let keyboard = [];
 try { keyboard = (localStorage.getItem(KEYBOARD) || '').split('x').map(Number); } catch { /* trình duyệt chặn: ước lượng */ }
-/** Kích thước lúc chưa có bàn phím. Không dùng innerHeight: trên máy thật nó dài hơn phần nhìn thấy. */
+/**
+ * Kích thước lúc chưa có bàn phím. "height" chỉ để biết bàn phím đã lên chưa: ở trang đã cài trên máy thật, nó dài hơn phần
+ * nhìn thấy khoảng 56px khi chưa có bàn phím, mà có bàn phím thì lại đúng. Chỗ đứng của ô tính từ "page", chiều cao trang.
+ */
 let full = { width: 0, height: 0, page: 0 };
 let expecting = false;
 let expectTimer;
 let liftTimer;
+let settleTimer;
 /** Lúc chạm vào ô mà bàn phím chưa lên; 0 = không chờ bàn phím nào. */
 let tappedAt = 0;
 let noKeyboard = false;
@@ -1169,13 +1173,14 @@ function askResize() {
   if (meta.content !== want) meta.content = want;
 }
 
-function fitKeyboard() {
+function fitKeyboard(settled) {
   if (!view) return;
   askResize();
   const page = document.documentElement.clientHeight;
   if (full.width !== view.width || view.height > full.height) full = { width: view.width, height: view.height, page };
-  const hid = full.height - view.height;
-  const real = view.scale === 1 && hid > 120;
+  const real = view.scale === 1 && full.height - view.height > 120;
+  if (!real && Math.abs(full.page - page) < 120) full.page = page;
+  const hid = full.page - view.height;
   const typing = chatting() && !wide.matches && document.activeElement === $('say');
   if (real) {
     const took = tappedAt ? performance.now() - tappedAt : 0;
@@ -1213,9 +1218,11 @@ function fitKeyboard() {
   }
   stood = shrink + rest;
   const goal = !up ? 0 : real ? hid : guessKeyboard();
-  if (!up || !raised || goal > raised || raised - goal > GAP_OK) raised = goal;
+  clearTimeout(settleTimer);
+  if (!up || goal >= raised || settled === true) raised = goal;
+  else if (real) settleTimer = setTimeout(() => fitKeyboard(true), SETTLE);
   // Âm là đi xuống: thanh tab dưới đã ẩn, ô tin nhắn nằm luôn vào chỗ của nó.
-  const rise = covered ? Math.max(-rest, raised - stood) : 0;
+  const rise = covered ? Math.max(real ? -Infinity : -rest, raised - stood) : 0;
   if (!moved && root.style.getPropertyValue('--rise') === rise + 'px' && root.style.getPropertyValue('--pan') === pan + 'px') return;
   // Đệm trên của khung tin đổi theo, nên giữ nguyên khoảng cách tới tin cuối; bàn phím vừa lên thì về tin cuối.
   const box = $('talk');
