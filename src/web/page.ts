@@ -627,6 +627,8 @@ section:not(.hero),fieldset{margin-top:11px}
 .chatting #add-mode::after{content:"";position:absolute;z-index:-2;inset:-100vh -14px -8px;background:var(--bg)}
 .chatting #add-mode::before{content:"";position:absolute;z-index:-1;inset:0;border-radius:inherit;background:var(--track)}
 .chatting #chat{position:relative;top:var(--pan,0px);flex:1;min-height:0;translate:0 calc(-1*var(--rise,0px));transition:translate .22s cubic-bezier(.2,.8,.2,1)}
+/* Lúc đi lên: đúng thời gian và nhịp của bàn phím Android, để hai thứ đi cùng nhau. */
+.typing .chatting #chat{transition:translate .285s cubic-bezier(.2,0,0,1)}
 .chatting #talk{flex:1;min-height:0;margin-top:min(0px,var(--rise,0px))}
 .chatting #talk::before{content:"";flex:none;height:calc(max(0px,var(--rise,0px)) + var(--pan,0px))}
 #add.sliding{overflow-x:clip}
