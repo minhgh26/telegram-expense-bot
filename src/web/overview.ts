@@ -1,11 +1,12 @@
-import { DEFERRED_SOURCES, sheetName } from '../config';
-import { listPayDue } from '../db';
+import { DEFERRED_SOURCES, type DeferredSource, isDeferredSource, sheetName } from '../config';
+import { type DueRule, listPayDue } from '../db';
 import type { Env } from '../env';
 import { spendingUntil, summarizeMonth } from '../graph/month';
 import type { SheetData } from '../graph/sheet';
 import { hasWorkbook, missingWorkbookText } from '../graph/workbook-year';
-import { dueItems, sheetReader } from '../handlers/due';
+import { dueItems, setSchedule, sheetReader } from '../handlers/due';
 import { fromExcelSerial, toExcelSerial, vnToday } from '../parse/date';
+import { type Statement, isSchedule, runningStatement } from '../parse/due';
 import { dm } from '../telegram/format';
 
 /** Người dùng đọc được: thiếu file năm này. */
@@ -40,19 +41,48 @@ export async function monthOverview(env: Env) {
   };
 }
 
-/** Số chưa trả của từng nguồn — cùng cách tính với `/han`. */
-export async function dueOverview(env: Env) {
+/**
+ * Ngày sao kê, hạn trả và số chưa trả của từng nguồn, tách theo kỳ — cùng cách tính với `/han`.
+ * Nguồn chưa đặt ngày vẫn có mặt, với `rule` null. `only`: chỉ một nguồn.
+ */
+export async function dueOverview(env: Env, only?: DeferredSource) {
   const today = vnToday(Date.now());
-  const serial = toExcelSerial(today);
-  const items = await dueItems(sheetReader(env), await listPayDue(env.DB), today, serial);
-  return items.map(({ config, statement, amounts }) => ({
-    source: config.source,
-    label: DEFERRED_SOURCES[config.source].label,
-    unpaid: amounts?.unpaid.amount ?? null,
-    undated: amounts?.unpaid.undated ?? 0,
-    statement: amounts?.statement.amount ?? null,
-    closed: serial > statement.last,
-    due: dm(fromExcelSerial(statement.due)),
-    days: statement.due - serial,
-  }));
+  const now = toExcelSerial(today);
+  const sources = only ? [only] : Object.keys(DEFERRED_SOURCES) as DeferredSource[];
+  const configs = (await listPayDue(env.DB)).filter((c) => sources.includes(c.source));
+  const items = new Map((await dueItems(sheetReader(env), configs, today, now)).map((i) => [i.config.source, i]));
+  const show = (s: Statement, amount: number | null) => {
+    const at = (serial: number) => Math.round(Math.min(100, 100 * (serial - s.first) / (s.due - s.first)));
+    return {
+      first: dm(fromExcelSerial(s.first)), last: dm(fromExcelSerial(s.last)), due: dm(fromExcelSerial(s.due)),
+      days: s.due - now, closed: now > s.last, amount, cutAt: at(s.last), nowAt: at(now),
+    };
+  };
+  return sources.map((source) => {
+    const item = items.get(source);
+    const base = { source, label: DEFERRED_SOURCES[source].label };
+    if (!item) return { ...base, rule: null, older: 0, undated: 0, statements: [] };
+    const { config: { cutoffDay, rule }, statement, amounts } = item;
+    const running = runningStatement(cutoffDay, rule, statement, today);
+    return {
+      ...base, rule: { cutoffDay, ...rule },
+      older: amounts?.older.amount ?? 0,
+      undated: amounts?.unpaid.undated ?? 0,
+      statements: [
+        show(statement, amounts && amounts.statement.amount),
+        ...(running ? [show(running, amounts && amounts.unpaid.amount - amounts.older.amount - amounts.statement.amount)] : []),
+      ],
+    };
+  });
+}
+
+/** Trang Cài đặt đổi ngày sao kê, hạn trả của một nguồn. null = không hợp lệ, chưa đổi gì. */
+export async function saveDue(env: Env, chatId: number, body: Record<string, unknown> | null) {
+  const { source, cutoffDay, freeDays, dueDay } = body ?? {};
+  const rule = freeDays === undefined ? { dueDay } : { freeDays };
+  if (typeof source !== 'string' || !isDeferredSource(source) || !isSchedule(cutoffDay, rule)) return null;
+  // Nguồn đã đặt từ Telegram thì tin nhắc vẫn về đúng chat cũ.
+  const old = (await listPayDue(env.DB)).find((p) => p.source === source);
+  await setSchedule(env, old?.chatId ?? chatId, { source, cutoffDay: cutoffDay as number, rule: rule as DueRule });
+  return (await dueOverview(env, source))[0]!;
 }

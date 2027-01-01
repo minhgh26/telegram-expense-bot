@@ -151,12 +151,13 @@ export const HTML = `<!doctype html>
   <section class="card"><h2>Theo nhóm</h2><ul id="spend" class="bars"></ul></section>
   <section class="card wide" id="history" hidden><h2>Khoản đã ghi</h2><ul id="entries"></ul><button type="button" id="entries-more" hidden>Xem thêm</button></section>
   <section class="card wide"><h2>Tiền vào và để dành</h2><div id="others" class="rows"></div></section>
-  <section class="card"><h2>Thẻ và ví chưa trả</h2><ul id="due" class="dues"></ul></section>
+  <section class="card"><h2>Thẻ và ví phải trả</h2><ul id="due" class="dues"></ul></section>
   <section class="foot"><button id="reload" type="button">Tải lại</button><button id="logout" type="button">Đăng xuất</button></section>
 </main>
 
 <main id="settings" hidden>
   <h1>Cài đặt</h1>
+  <div id="due-card"><h2>Ngày sao kê và hạn trả</h2><ul id="due-set"></ul></div>
   <form id="lock-form" class="card" autocomplete="off">
     <h2>Khoá vân tay</h2>
     <label class="lock-row"><span>Hỏi vân tay khi mở trang</span><input type="checkbox" id="lock-on" role="switch"></label>
@@ -186,6 +187,7 @@ export const HTML = `<!doctype html>
 <p id="past-note" role="status"></p>
 <ol id="past-steps"></ol>
 </div>
+<div id="due-sheet" popover role="dialog" aria-labelledby="due-name"></div>
 <div id="photo-big" popover role="dialog" aria-label="Ảnh đang ghi, bấm để đóng"><canvas></canvas></div>
 <template id="bin"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="lid" d="M4.5 6.5h15M9.5 6.5V4h5v2.5"/><path d="M6.5 9.5 7.4 20h9.2l.9-10.5M10.4 12.5v4.5M13.6 12.5v4.5"/></svg></template>
 <button type="button" id="month-fold" hidden>${icon('chart')}<span></span></button>
@@ -411,13 +413,13 @@ body:has(>#login:not([hidden])){padding:0}
 #toast[hidden]{opacity:0;translate:0 -14px}
 #tray[hidden],#trash[hidden]{opacity:0;translate:0 12px}
 @starting-style{#toast{opacity:0;translate:0 -14px}}
-#cal,#past,#photo-big{transition:opacity .18s,translate .18s,scale .18s,display .18s allow-discrete,overlay .18s allow-discrete}
-:is(#cal,#past,#photo-big):not(:popover-open){opacity:0;translate:0 24px;pointer-events:none}
+#cal,#past,#due-sheet,#photo-big{transition:opacity .18s,translate .18s,scale .18s,display .18s allow-discrete,overlay .18s allow-discrete}
+:is(#cal,#past,#due-sheet,#photo-big):not(:popover-open){opacity:0;translate:0 24px;pointer-events:none}
 #photo-big:not(:popover-open){translate:0 0;scale:.94}
-:is(#cal,#past,#photo-big)::backdrop{transition:opacity .18s,display .18s allow-discrete,overlay .18s allow-discrete;opacity:0}
-:is(#cal,#past,#photo-big):popover-open::backdrop{opacity:1}
-@starting-style{:is(#cal,#past,#photo-big):popover-open::backdrop{opacity:0}#photo-big:popover-open{opacity:0;scale:.94}}
-body:has(>#login:not([hidden])) :is(#toast,#tray,#trash,#cal,#past,#photo-big),.pane *,.sheet *{transition:none!important}
+:is(#cal,#past,#due-sheet,#photo-big)::backdrop{transition:opacity .18s,display .18s allow-discrete,overlay .18s allow-discrete;opacity:0}
+:is(#cal,#past,#due-sheet,#photo-big):popover-open::backdrop{opacity:1}
+@starting-style{:is(#cal,#past,#due-sheet,#photo-big):popover-open::backdrop{opacity:0}#photo-big:popover-open{opacity:0;scale:.94}}
+body:has(>#login:not([hidden])) :is(#toast,#tray,#trash,#cal,#past,#due-sheet,#photo-big),.pane *,.sheet *{transition:none!important}
 .leaving{position:fixed!important;margin:0!important;pointer-events:none;transition:none!important}
 #spend .track i{transform-origin:0 0}
 button{transition:transform .12s,background-color .2s,color .2s,box-shadow .2s,opacity .2s;min-height:44px;border:0;border-radius:12px;background:var(--card);box-shadow:var(--shade);padding:8px 18px;cursor:pointer}
@@ -496,8 +498,8 @@ button:disabled{opacity:.55}
 #entries .sum{flex:none;font-weight:600;font-variant-numeric:tabular-nums}
 #entries :is(.undone,.removed) .grow b,#entries :is(.undone,.removed) .sum{color:var(--muted);text-decoration:line-through}
 #entries-more{width:100%;margin-top:6px;background:var(--track);box-shadow:none;font-size:14px}
-#past{position:fixed;inset:auto 8px calc(8px + env(safe-area-inset-bottom));width:auto;max-width:504px;max-height:78vh;overflow-y:auto;overscroll-behavior:contain;margin:0 auto;padding:14px 16px 16px;border:0;border-radius:22px;background:var(--card);color:var(--ink);box-shadow:0 0 0 1px var(--rule),0 12px 40px rgb(6 30 32/.28)}
-#past::backdrop{background:rgb(6 24 26/.35)}
+#past,#due-sheet{position:fixed;inset:auto 8px calc(8px + env(safe-area-inset-bottom));width:auto;max-width:504px;max-height:78vh;overflow-y:auto;overscroll-behavior:contain;margin:0 auto;padding:14px 16px 16px;border:0;border-radius:22px;background:var(--card);color:var(--ink);box-shadow:0 0 0 1px var(--rule),0 12px 40px rgb(6 30 32/.28)}
+#past::backdrop,#due-sheet::backdrop{background:rgb(6 24 26/.35)}
 .past-head{display:flex;align-items:center;gap:12px}
 #past-title{font-size:17px}
 #past-close{display:grid;place-items:center;flex:none;width:44px;padding:0;margin-right:-10px;background:none;box-shadow:none;color:var(--muted)}
@@ -505,7 +507,10 @@ button:disabled{opacity:.55}
 #past-note:empty{display:none}
 #settings{padding:calc(18px + env(safe-area-inset-top)) 14px 14px}
 #settings h1{padding:0 2px 12px;font-size:20px;line-height:1.2}
-#lock-form{padding:16px;border-radius:18px;background:var(--card);box-shadow:var(--shade)}
+#due-card{margin-bottom:14px}
+#due-card h2{margin:0 0 4px;font-size:16px}
+#due-set:empty{min-height:239px}
+#due-card,#lock-form{padding:16px;border-radius:18px;background:var(--card);box-shadow:var(--shade)}
 #lock-note{margin-top:8px;font-size:14px;font-weight:600}
 #lock-note:empty{display:none}
 .lock-row{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:56px;padding:6px 0;border-bottom:1px solid var(--rule)}
@@ -547,9 +552,33 @@ section.card{margin:12px 14px 0;padding:14px 16px;border-radius:18px;background:
 .pair b{flex:none;white-space:nowrap;font-weight:600;font-variant-numeric:tabular-nums}
 .track{height:7px;margin-top:5px;border-radius:4px;background:var(--track)}
 .track i{display:block;height:100%;min-width:4px;border-radius:4px;background:color-mix(in srgb,var(--brand2),#fff calc(var(--lift)*.7))}
-.dues li+li{border-top:1px solid var(--rule)}
-.dues small{display:block;color:var(--muted);font-size:14px}
-.dues .soon{color:var(--bad);font-weight:600}
+.dues li{padding:0}
+#due li+li,#due-set li+li{border-top:1px solid var(--rule)}
+#due .note{padding:10px 0 0}
+.due-row{display:flex;align-items:center;gap:12px;width:100%;min-height:59px;padding:8px 0;border-radius:0;background:none;box-shadow:none;text-align:left}
+.due-row b{font-weight:600}
+.due-row .sum{flex:none;font-variant-numeric:tabular-nums}
+.due-row small,.dues small,#due-sheet small{display:block;color:var(--muted);font-size:13px}
+.dues small.soon{color:var(--bad);font-weight:600}
+.turn{flex:none;width:8px;height:8px;margin-right:4px;border:solid var(--muted);border-width:0 2px 2px 0;transform:rotate(-45deg)}
+#due-set .turn{margin-top:-4px;transform:rotate(45deg)}
+#due-set [aria-expanded=true] .turn{margin-top:4px;transform:rotate(225deg)}
+.due-edit{padding-bottom:14px}
+.due-edit .lock-row{min-height:52px;border:0}
+.due-edit input{flex:none;width:64px;height:44px;border:0;border-radius:12px;background:var(--track);text-align:center;font-size:18px;font-weight:700;outline:0}
+.due-edit input:focus{box-shadow:0 0 0 2px var(--brand2)}
+.due-edit .segment{margin-top:6px}
+.due-edit .segment button{min-height:42px;padding:0 4px;border-radius:10px;background:none;box-shadow:none;color:var(--muted);font-size:14px}
+.due-edit .segment [aria-pressed=true]{background:var(--pill);color:var(--ink);font-weight:600;box-shadow:var(--shade)}
+.due-say{margin-top:12px;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--brand2) 10%,var(--card));font-size:14px}
+#due-name{font-size:17px}
+.period{padding:14px 0 0}
+.period+small{margin-top:14px}
+.period .track{position:relative;height:8px;margin:8px 0 5px;background:color-mix(in srgb,#d9640d 32%,var(--card))}
+.period .track i{border-radius:4px 0 0 4px}
+.period .track em{position:absolute;top:-4px;width:4px;height:16px;margin-left:-2px;border-radius:2px;background:var(--ink);box-shadow:0 0 0 2px var(--card)}
+.period>:last-child{display:flex;justify-content:space-between}
+.due-go{width:100%;margin-top:14px;background:var(--track);box-shadow:none;font-size:14px;font-weight:600}
 .foot{display:flex;gap:8px;padding-bottom:20px!important}
 .foot button{flex:1}
 
@@ -600,7 +629,7 @@ nav a[aria-current]{color:color-mix(in srgb,var(--brand2),#fff var(--lift));font
 #tray .more{display:flex;align-items:center;justify-content:center;gap:5px;width:44px;min-height:28px;padding:0;background:color-mix(in srgb,var(--c) 14%,var(--card));color:color-mix(in srgb,var(--c),var(--ink) 25%);box-shadow:none}
 #tray .more::after{content:"";width:6px;height:6px;margin-top:3px;border:solid currentColor;border-width:2px 0 0 2px;transform:rotate(45deg)}
 #tray .more.open::after{margin-top:-3px;transform:rotate(225deg)}
-@media(prefers-reduced-motion:reduce){button,input,label,:is(#toast,#tray,#trash,#cal,#past,#photo-big,#lock-form *),:is(#cal,#past,#photo-big)::backdrop,#month-fold,:is(#login,#inbox,#past) *,#inbox,#chat,#save,.cell::after,.pick span,.tiles svg,.tiles span::before,nav a{transition:none!important}#tray .mark{animation:none!important}#tray .track i{transition:none}#tray .binned,#tray .binned .lid,#slip-note.busy,.day-wait,.bot.wait{animation:none}}
+@media(prefers-reduced-motion:reduce){button,input,label,:is(#toast,#tray,#trash,#cal,#past,#due-sheet,#photo-big,#lock-form *),:is(#cal,#past,#due-sheet,#photo-big)::backdrop,#month-fold,:is(#login,#inbox,#past,#due-sheet) *,#inbox,#chat,#save,.cell::after,.pick span,.tiles svg,.tiles span::before,nav a{transition:none!important}#tray .mark{animation:none!important}#tray .track i{transition:none}#tray .binned,#tray .binned .lid,#slip-note.busy,.day-wait,.bot.wait{animation:none}}
 #toast{position:fixed;z-index:1;left:14px;right:14px;top:calc(12px + env(safe-area-inset-top));max-width:492px;margin:0 auto;padding:14px 16px;border-radius:14px;background:var(--ink);color:var(--bg);box-shadow:0 8px 28px rgb(0 0 0/.28)}
 #toast:has(button){display:flex;align-items:center;gap:12px}
 #toast button{flex:none;margin-left:auto;min-height:36px;padding:0 14px;background:color-mix(in srgb,var(--bg) 18%,var(--ink));color:inherit;box-shadow:none;font-weight:600}
@@ -690,7 +719,7 @@ body:has(>:is(#inbox,#settings):not([hidden])),body:has(>#add[hidden]):has(>#mon
 #add[hidden]~#month{max-width:820px;margin:24px auto 0}
 #login{width:100%}
 #inbox h1,#settings h1{font-size:28px}
-#lock-form{padding:22px 24px}
+#due-card,#lock-form{padding:22px 24px}
 #inbox>header{margin-bottom:6px}
 #slip{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr)}
 #slip-pic{height:clamp(360px,100vh - 335px,600px);padding:20px}
@@ -713,7 +742,7 @@ body:has(>:is(#inbox,#settings):not([hidden])),body:has(>#add[hidden]):has(>#mon
 #trash{max-width:360px;bottom:16px}
 #cal{inset:auto;width:316px;margin:0;border-radius:18px}
 #cal::backdrop{background:none}
-#past{inset:0;width:460px;height:fit-content;margin:auto}
+#past,#due-sheet{inset:0;width:460px;height:fit-content;margin:auto}
 #entries{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:28px}
 #entries li:nth-child(2){border-top:0}
 #entries-more{width:auto}

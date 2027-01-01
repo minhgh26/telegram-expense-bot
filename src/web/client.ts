@@ -62,7 +62,8 @@ function categoryBadge(label) {
 
 // ── Đăng nhập ──────────────────────────────────────────────
 function clearMonth() {
-  for (const id of ['spend', 'others', 'due', 'entries', 'past-steps']) $(id).replaceChildren();
+  clearDues();
+  for (const id of ['spend', 'others', 'entries', 'past-steps']) $(id).replaceChildren();
   $('history').hidden = true;
   $('past-title').textContent = $('past-now').textContent = '';
   if ($('past').matches(':popover-open')) $('past').hidePopover();
@@ -361,6 +362,7 @@ const ruleTyped = () => [$('lock-on').checked, $('lock-minutes').value, ...freeT
 /** Hiện ngay cài đặt đang biết, rồi hỏi lại máy chủ vì máy khác có thể vừa đổi. Đang sửa dở thì giữ chỗ đang sửa. */
 async function openSettings() {
   $('lock-note').textContent = '';
+  loadDueSet();
   fillRule();
   const before = ruleTyped();
   try { rule = await api('lock'); } catch (err) { if (inside()) toast(err.message); return; }
@@ -2394,10 +2396,155 @@ function compareText(m) {
   return (diff > 0 ? 'Nhiều hơn ' : 'Ít hơn ') + money(Math.abs(diff)) + ' so với ' + range;
 }
 
-function dueText(d) {
-  const when = d.days === 0 ? 'hôm nay' : 'còn ' + d.days + ' ngày';
-  const share = d.statement === null ? '' : ': ' + money(d.statement) + (d.closed ? '' : ', chưa chốt');
-  return 'Hạn ' + d.due + ' (' + when + ')' + share;
+// ── Thẻ và ví ──────────────────────────────────────────────
+const dot = (d) => el('span', 'badge ' + d.source, el('i', 'dot'));
+const sumText = (n) => (n === null ? 'chưa đọc được' : money(n));
+const leftText = (s) => (s.days === 0 ? 'hôm nay' : 'còn ' + s.days + ' ngày');
+function dueRow(d, notes, tail, onClick) {
+  const b = el('button', 'due-row', dot(d), el('span', 'grow', el('b', '', d.label), ...notes), ...tail, el('i', 'turn'));
+  b.type = 'button';
+  b.addEventListener('click', onClick);
+  return b;
+}
+function drawDues(dues) {
+  const set = dues.filter((d) => d.rule);
+  $('due').replaceChildren(...set.map((d) => {
+    const s = d.statements[0];
+    const notes = [el('small', s.closed && s.amount && s.days <= 3 ? 'soon' : '',
+      s.closed ? 'Hạn ' + s.due + ', ' + leftText(s) : 'Chưa chốt, hạn ' + s.due)];
+    if (d.older) notes.push(el('small', 'soon', 'Kỳ trước còn ' + money(d.older)));
+    return el('li', '', dueRow(d, notes, [el('b', 'sum', sumText(s.amount))], () => openDue(d)));
+  }), el('li', 'note', el('small', '', set.length ? 'Cộng từ khoản đã ghi, chưa gồm phí và lãi. Đối chiếu với app trước khi trả.'
+    : 'Chưa đặt ngày sao kê nào. Bạn đặt ở trang Cài đặt.')));
+}
+/** Từng kỳ của một thẻ hay ví. Vạch đen là hôm nay, phần cam là từ ngày chốt tới hạn trả. */
+function openDue(d) {
+  const sheet = $('due-sheet');
+  const name = el('b', 'grow', d.label);
+  name.id = 'due-name';
+  const close = action('Xong', () => sheet.hidePopover());
+  const periods = d.statements.map((s) => {
+    const done = el('i');
+    const now = el('em');
+    done.style.width = s.cutAt + '%';
+    now.style.left = s.nowAt + '%';
+    return el('div', 'period', pair('div', s.closed ? 'Đã chốt, cần trả' : 'Đang chạy, chưa chốt', sumText(s.amount)),
+      el('div', 'track', done, now), el('div', '', el('small', '', s.first), el('small', '', 'chốt ' + s.last), el('small', '', 'hạn ' + s.due)));
+  });
+  const notes = [];
+  if (d.older) notes.push('Các kỳ trước còn ' + money(d.older) + '. Trả rồi thì gửi /han cho bot và bấm Đã trả hết.');
+  if (d.undated) notes.push('Chưa tính ' + money(d.undated) + ' của các khoản thiếu ngày.');
+  const go = action('Sửa ngày sao kê', () => { sheet.hidePopover(); dueOpen = d.source; location.hash = '#cai-dat'; });
+  go.className = 'due-go';
+  sheet.replaceChildren(el('div', 'past-head', dot(d), name, close), ...periods, ...notes.map((t) => el('small', '', t)), go);
+  sheet.showPopover();
+  motion(sheet, [{ opacity: 0, translate: wide.matches ? '0 10px' : '0 40px' }, {}], 220, { easing: 'ease-out' });
+}
+function clearDues() {
+  if ($('due-sheet').matches(':popover-open')) $('due-sheet').hidePopover();
+  for (const id of ['due', 'due-set', 'due-sheet']) $(id).replaceChildren();
+}
+
+/** Cài đặt: nguồn đang mở chỗ sửa. */
+let dueOpen = null;
+let dueAsk = 0;
+/** Các lần lưu đi lần lượt, để lần bấm sau cùng luôn là lần được giữ. */
+let dueSaves = Promise.resolve();
+const ruleText = (r) => (r ? 'Sao kê ngày ' + r.cutoffDay + ', ' + (r.freeDays ? 'miễn lãi ' + r.freeDays + ' ngày' : 'hạn ngày ' + r.dueDay) : 'Chưa đặt');
+const inSettings = () => inside() && !locked && !$('settings').hidden;
+async function loadDueSet() {
+  const mine = ++dueAsk;
+  try {
+    const dues = await api('due');
+    // Đang gõ dở hay vừa rời trang thì để yên.
+    if (mine === dueAsk && inSettings() && !$('due-set').contains(document.activeElement)) drawDueSet(dues);
+  } catch (err) { if (inSettings()) toast(err.message); }
+}
+function drawDueSet(dues) {
+  $('due-set').replaceChildren(...dues.map((d, i) => {
+    const open = dueOpen === d.source;
+    const note = el('small', '', ruleText(d.rule));
+    const b = dueRow(d, [note], [], () => {
+      dueOpen = open ? null : d.source;
+      drawDueSet(dues);
+      $('due-set').children[i].firstElementChild.focus({ preventScroll: true });
+    });
+    b.setAttribute('aria-expanded', open);
+    return el('li', '', b, ...(open ? [dueEditor(d, (saved) => { dueAsk++; Object.assign(d, saved); note.textContent = ruleText(d.rule); })] : []));
+  }));
+}
+function dayRow(label, value, onDay) {
+  const input = el('input');
+  input.inputMode = 'numeric';
+  input.maxLength = 2;
+  input.placeholder = '?';
+  input.autocomplete = 'off';
+  input.value = value || '';
+  input.addEventListener('focus', () => input.select());
+  // Đang gõ "20" thì đừng lưu số 2: đợi ngừng tay một chút.
+  let timer;
+  const read = () => { clearTimeout(timer); onDay(/^\d+$/.test(input.value.trim()) ? Number(input.value) : null); };
+  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(read, 700); });
+  input.addEventListener('change', read);
+  return el('label', 'lock-row', el('span', '', label), input);
+}
+/** Đổi là lưu luôn, rồi hiện kỳ và hạn máy chủ tính ra để người dùng so với sao kê thật. */
+function dueEditor(d, onSaved) {
+  const now = d.rule ? { ...d.rule } : { cutoffDay: null, freeDays: 45 };
+  let sent = JSON.stringify(d.rule);
+  const say = el('p', 'due-say');
+  say.setAttribute('role', 'status');
+  const show = () => {
+    const s = d.statements[0];
+    if (!s) { say.textContent = 'Nhập ngày sao kê để bắt đầu.'; return; }
+    say.replaceChildren('Kỳ ' + s.first + ' đến ' + s.last + ', hạn ', el('b', '', s.due), ...(s.amount === null ? [] : [': ', el('b', '', money(s.amount))]));
+  };
+  const day = (n) => n >= 1 && n <= 31;
+  const save = () => {
+    if (!day(now.cutoffDay) || !(now.freeDays || day(now.dueDay))) {
+      say.textContent = (day(now.cutoffDay) ? 'Nhập ngày đến hạn' : 'Nhập ngày sao kê') + ' từ 1 đến 31.';
+      return;
+    }
+    const want = JSON.stringify(now);
+    if (want === sent) { show(); return; }
+    sent = want;
+    say.textContent = 'Đang lưu…';
+    dueSaves = dueSaves.then(async () => {
+      try {
+        const saved = await api('due-set', { source: d.source, ...JSON.parse(want) });
+        onSaved(saved);
+        if (sent === want) show();
+      } catch (err) {
+        if (sent !== want) return;
+        sent = '';
+        if (inSettings()) say.textContent = 'Chưa lưu được. ' + err.message;
+      }
+    });
+  };
+  const due = dayRow('Ngày đến hạn', now.dueDay, (n) => { if (!now.freeDays) { now.dueDay = n; save(); } });
+  due.hidden = !!now.freeDays;
+  const kinds = [['45 ngày', 45], ['55 ngày', 55], ['Ngày cố định', undefined]];
+  const buttons = kinds.map(([text, freeDays]) => {
+    const b = action(text, () => {
+      if (now.freeDays === freeDays) return;
+      now.freeDays = freeDays;
+      const input = due.querySelector('input');
+      now.dueDay = freeDays ? undefined : Number(input.value) || null;
+      due.hidden = !!freeDays;
+      mark();
+      save();
+      if (!freeDays) input.focus();
+    });
+    b.className = '';
+    return b;
+  });
+  const mark = () => buttons.forEach((b, i) => b.setAttribute('aria-pressed', now.freeDays === kinds[i][1]));
+  const kind = el('div', 'segment', ...buttons);
+  kind.setAttribute('role', 'group');
+  kind.setAttribute('aria-label', 'Hạn trả');
+  mark();
+  show();
+  return el('div', 'due-edit', dayRow('Ngày sao kê', now.cutoffDay, (n) => { now.cutoffDay = n; save(); }), el('p', '', 'Hạn trả'), kind, due, say);
 }
 
 /** Số tổng chạy từ số cũ tới số mới. */
@@ -2459,17 +2606,10 @@ async function loadMonth() {
       el('div', '', categoryBadge(l), pair('div', l, money(n)))));
     if (first) for (const n of [...$('others').children, $('compare')]) arrive(n);
 
-    const due = await api('due');
+    const dues = await api('due');
     mustBeIn();
     const firstDue = !$('due').children.length;
-    $('due').replaceChildren(...due.map((d) => {
-      const note = el('small', d.unpaid && d.days <= 3 ? 'soon' : '', dueText(d));
-      const box = el('div', 'grow', pair('div', d.label, d.unpaid === null ? 'chưa đọc được' : money(d.unpaid)), note);
-      if (d.undated) box.append(el('small', '', 'Chưa tính ' + money(d.undated) + ' của các khoản thiếu ngày.'));
-      return el('li', '', el('span', 'badge ' + d.source, el('i', 'dot')), box);
-    }));
-    if (!due.length) $('due').append(el('li', '', 'Chưa đặt hạn trả nào. Gửi /han cho bot để đặt.'));
-    else $('due').append(el('li', '', el('small', '', 'Cộng từ khoản đã ghi, chưa gồm phí và lãi. Đối chiếu với app trước khi trả.')));
+    drawDues(dues);
     if (firstDue) for (const n of $('due').children) arrive(n);
   } catch (err) {
     if (may('thang')) toast(err.message);

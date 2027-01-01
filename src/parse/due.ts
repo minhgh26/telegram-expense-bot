@@ -1,6 +1,6 @@
 import { DEFERRED_SOURCES, type DeferredSource, isDeferredSource } from '../config';
 import type { DueRule } from '../db';
-import { type VNDate, toExcelSerial } from './date';
+import { type VNDate, fromExcelSerial, toExcelSerial } from './date';
 
 export type DueChange =
   | { source: DeferredSource; cutoffDay: number; rule: DueRule }
@@ -19,6 +19,13 @@ const CYCLE_DAYS = 30;
 const SCHEDULE = /^(\d{1,2})\s+(\d{1,2})(\s*(?:n|ngay|ngày))?$/u;
 const within = (n: number, min: number, max: number) => n >= min && n <= max;
 
+/** Ngày chốt 1–31; hạn là ngày 1–31, hoặc 31–60 ngày miễn lãi. Cùng luật cho `/han` và trang web. */
+export function isSchedule(cutoffDay: unknown, rule: { dueDay: unknown } | { freeDays: unknown }): boolean {
+  const whole = (n: unknown, min: number, max: number) => Number.isInteger(n) && within(n as number, min, max);
+  return whole(cutoffDay, 1, 31)
+    && ('freeDays' in rule ? whole(rule.freeDays, CYCLE_DAYS + 1, 2 * CYCLE_DAYS) : whole(rule.dueDay, 1, 31));
+}
+
 function parseLine(line: string): DueChange | null {
   const [name = '', ...rest] = line.split(/\s+/);
   if (!isDeferredSource(name)) return null;
@@ -28,12 +35,8 @@ function parseLine(line: string): DueChange | null {
   if (!match) return null;
   const cutoffDay = Number(match[1]);
   const n = Number(match[2]);
-  if (!within(cutoffDay, 1, 31)) return null;
-  if (match[3]) {
-    return within(n, CYCLE_DAYS + 1, 2 * CYCLE_DAYS)
-      ? { source: name, cutoffDay, rule: { freeDays: n } } : null;
-  }
-  return within(n, 1, 31) ? { source: name, cutoffDay, rule: { dueDay: n } } : null;
+  const rule: DueRule = match[3] ? { freeDays: n } : { dueDay: n };
+  return isSchedule(cutoffDay, rule) ? { source: name, cutoffDay, rule } : null;
 }
 
 /** Phần chữ sau `/han`. Mỗi dòng một nguồn; sai một dòng thì không nhận dòng nào. */
@@ -84,4 +87,12 @@ export function nextStatement(cutoffDay: number, rule: DueRule, today: VNDate): 
       : dayIn(today.y, cutoffDay < rule.dueDay ? m : m + 1, rule.dueDay);
     if (due >= now) return { first: dayIn(today.y, m - 1, cutoffDay) + 1, last, due };
   }
+}
+
+/** Kỳ ngay sau `statement`, nếu đã bắt đầu. */
+export function runningStatement(
+  cutoffDay: number, rule: DueRule, statement: Statement, today: VNDate,
+): Statement | null {
+  const after = nextStatement(cutoffDay, rule, fromExcelSerial(statement.due + 1));
+  return after.first <= toExcelSerial(today) ? after : null;
 }

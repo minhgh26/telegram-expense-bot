@@ -643,11 +643,87 @@ describe('số liệu', () => {
     });
   });
 
-  it('thẻ và ví: số chưa trả và hạn', async () => {
-    const { call, signIn, telegram } = setup();
-    await telegram('/han hsbc 7 22');
-    const r = await (await call('/web/api/due', { cookie: await signIn() })).json();
-    expect(r).toMatchObject([{ label: 'Thẻ HSBC', unpaid: 0, due: '22/08', days: 12, closed: true }]);
+  describe('thẻ và ví', () => {
+    const on = (m: number, d: number) => (Date.UTC(2026, m - 1, d) - Date.UTC(1899, 11, 30)) / DAY;
+    const row = (text: string, serial: number | string, amount: number) => [text, serial, amount];
+    /** Sheet nào cũng trả về cùng các khoản này, nên khoản nào cũng chỉ được nằm trong tháng của nó một lần. */
+    const sheets = (rows: unknown[][]) => {
+      const before = vi.mocked(fetch).getMockImplementation()!;
+      vi.mocked(fetch).mockImplementation(async (url, init) => {
+        if (!String(url).includes('/usedRange')) return before(url, init);
+        const month = Number(/Th%C3%A1ng%20(\d+)|Tháng (\d+)/.exec(String(url))!.slice(1).find(Boolean));
+        const mine = rows.filter((r) => typeof r[1] === 'string' ? month === 8 : new Date(Date.UTC(1899, 11, 30) + Number(r[1]) * DAY).getUTCMonth() + 1 === month);
+        return Response.json({ address: `S!A1:C${mine.length + 2}`, values: [['Ăn ngoài', '', ''], ['Mô tả', 'Ngày', 'số tiền'], ...mine] });
+      });
+    };
+    type Due = { source: string; rule: unknown; older: number; undated: number; statements: Record<string, unknown>[] };
+    const due = async (t: ReturnType<typeof setup>, cookie: string) =>
+      await (await t.call('/web/api/due', { cookie })).json() as Due[];
+    const set = (t: ReturnType<typeof setup>, cookie: string, body: unknown) => t.call('/web/api/due-set', { cookie, body });
+
+    it('chưa đặt ngày → đủ bốn nguồn, không có kỳ nào', async () => {
+      const t = setup();
+      const r = await due(t, await t.signIn());
+      expect(r.map((d) => [d.source, d.rule, d.statements])).toEqual(['hsbc', 'vpb', 'spl', 'zlp'].map((s) => [s, null, []]));
+    });
+
+    it('tách kỳ đã chốt, kỳ đang chạy và phần cũ hơn; đổi ngày sao kê thì chia lại, tổng không đổi', async () => {
+      const t = setup();
+      const cookie = await t.signIn();
+      sheets([
+        row('[hsbc] kỳ cũ', on(7, 2), 1000), row('[hsbc] đúng ngày chốt', on(8, 7), 20_000),
+        row('[hsbc] sau ngày chốt', on(8, 8), 300_000), row('[hsbc] thiếu ngày', '', 7000), row('[vpb] thẻ khác', on(8, 8), 5),
+      ]);
+      await set(t, cookie, { source: 'hsbc', cutoffDay: 7, freeDays: 55 });
+      t.sqlite.exec(`UPDATE pay_due SET paid_through = ${on(6, 30)}`);
+      const [hsbc] = await due(t, cookie);
+      expect(hsbc).toMatchObject({ rule: { cutoffDay: 7, freeDays: 55 }, older: 1000, undated: 7000 });
+      expect(hsbc!.statements).toMatchObject([
+        { first: '08/07', last: '07/08', due: '01/09', days: 22, closed: true, amount: 20_000 },
+        { first: '08/08', last: '07/09', due: '02/10', closed: false, amount: 300_000 },
+      ]);
+      // Chốt ngày 8 thì khoản ngày 8 sang kỳ đã chốt. Mốc đã trả giữ nguyên nên phần cũ không mất.
+      const r = await (await set(t, cookie, { source: 'hsbc', cutoffDay: 8, dueDay: 25 })).json() as Due;
+      expect(r).toMatchObject({ rule: { cutoffDay: 8, dueDay: 25 }, older: 1000, statements: [{ due: '25/08', amount: 320_000 }, { amount: 0 }] });
+    });
+
+    it('chưa tới ngày chốt → một kỳ, báo chưa chốt', async () => {
+      const t = setup();
+      const cookie = await t.signIn();
+      const r = await (await set(t, cookie, { source: 'vpb', cutoffDay: 26, dueDay: 28 })).json() as Due;
+      expect(r.statements).toMatchObject([{ last: '26/08', due: '28/08', closed: false }]);
+    });
+
+    it('đặt ở trang web thì /han thấy; nguồn đặt từ Telegram vẫn nhắc về chat cũ', async () => {
+      const t = setup();
+      const cookie = await t.signIn();
+      await t.telegram('/han hsbc 7 22', OTHER);
+      await set(t, cookie, { source: 'hsbc', cutoffDay: 9, freeDays: 45 });
+      await set(t, cookie, { source: 'spl', cutoffDay: 24, dueDay: 10 });
+      await t.telegram('/han');
+      expect(t.state.replies.at(-1)!.text).toContain('chốt 9, miễn lãi 45 ngày');
+      expect(t.sqlite.prepare('SELECT source, chat_id FROM pay_due ORDER BY source').all().map((r: unknown) => Object.values(r as object)))
+        .toEqual([['hsbc', OTHER], ['spl', CHAT]]);
+    });
+
+    it.each([
+      { source: 'hsbc' }, { source: 'acb', cutoffDay: 7, freeDays: 55 }, { source: 'toString', cutoffDay: 7, freeDays: 55 },
+      { source: 'hsbc', cutoffDay: 0, freeDays: 55 }, { source: 'hsbc', cutoffDay: 7.5, freeDays: 55 }, { source: 'hsbc', cutoffDay: '7', freeDays: 55 },
+      { source: 'hsbc', cutoffDay: 7, freeDays: 20 }, { source: 'hsbc', cutoffDay: 7, dueDay: 32 }, { source: 'hsbc', cutoffDay: 7, dueDay: null },
+    ])('ngày sai %j → 422, không lưu gì', async (body) => {
+      const t = setup();
+      const cookie = await t.signIn();
+      expect((await set(t, cookie, body)).status).toBe(422);
+      expect((await due(t, cookie)).every((d) => d.rule === null)).toBe(true);
+    });
+
+    it('OneDrive lỗi → vẫn lưu, số tiền để trống', async () => {
+      const t = setup();
+      const cookie = await t.signIn();
+      t.state.graphDown = true;
+      const r = await set(t, cookie, { source: 'hsbc', cutoffDay: 7, freeDays: 55 });
+      expect([r.status, await r.json()]).toEqual([200, expect.objectContaining({ statements: [expect.objectContaining({ due: '01/09', amount: null }), expect.objectContaining({ amount: null })] })]);
+    });
   });
 
   it('khoản hay ghi: gộp các tháng, tách nguồn, chỉ lấy khoản từ 2 lần', async () => {
@@ -1410,7 +1486,7 @@ describe('khoá vân tay', () => {
       const r = await t.call(`/web/api/${p}`, { cookie });
       expect([p, r.status, await r.json()]).toEqual([p, 423, { error: 'Trang đang khoá.' }]);
     }
-    for (const p of ['entry', 'order', 'quick', 'quick-hide', 'history-back', 'flush', 'slip-read', 'slip-edit', 'slip-drop', 'slip-save', 'logout', 'stay', 'lock-set', 'key-add']) {
+    for (const p of ['entry', 'order', 'quick', 'quick-hide', 'history-back', 'flush', 'slip-read', 'slip-edit', 'slip-drop', 'slip-save', 'logout', 'stay', 'lock-set', 'key-add', 'due-set']) {
       expect([p, (await t.post(p, cookie, entry())).status]).toEqual([p, 423]);
     }
     expect(fetch).not.toHaveBeenCalled();
