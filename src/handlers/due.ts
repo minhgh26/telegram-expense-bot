@@ -1,7 +1,7 @@
-import { type DeferredSource, VN_OFFSET_MS, isDeferredSource, sheetName } from '../config';
+import { DEFERRED_SOURCES, type DeferredSource, VN_OFFSET_MS, isDeferredSource, sheetName } from '../config';
 import {
   type PayDue, claimMonthReminder, claimReminder, deletePayDue, listPayDue,
-  releaseMonthReminder, releaseReminder, savePayDue, setPaidThrough,
+  releaseMonthReminder, releaseReminder, saveBalance, savePayDue, setPaidThrough,
 } from '../db';
 import type { Env } from '../env';
 import { type DeferredSpending, deferredSpending } from '../graph/month';
@@ -52,6 +52,18 @@ async function amountOf(
   return sum;
 }
 
+/** Số chưa trả trong [first, last]: khoản đã ghi sau mốc đã trả, cộng nợ cũ nếu ngày đặt nằm trong khoảng này. */
+async function owedIn(
+  read: Reader, { source, paidThrough, balance }: PayDue, first: number, last: number,
+): Promise<DeferredSpending> {
+  const sum = await amountOf(read, source, Math.max(first, paidThrough + 1), last);
+  if (balance?.amount && balance.serial >= first && balance.serial <= last) {
+    sum.amount += balance.amount;
+    sum.count += 1;
+  }
+  return sum;
+}
+
 /** Số chưa trả của từng nguồn, tính các khoản đến hết ngày `through`. `amounts` null = chưa đọc được file. */
 export async function dueItems(
   read: Reader, configs: PayDue[], today: VNDate, through: number,
@@ -66,11 +78,9 @@ export async function dueItems(
     if (!failed) {
       try {
         amounts = {
-          unpaid: await amountOf(read, config.source, first, through),
-          statement: await amountOf(
-            read, config.source, Math.max(first, statement.first), Math.min(through, statement.last),
-          ),
-          older: await amountOf(read, config.source, first, statement.first - 1),
+          unpaid: await owedIn(read, config, first, through),
+          statement: await owedIn(read, config, statement.first, Math.min(through, statement.last)),
+          older: await owedIn(read, config, first, statement.first - 1),
         };
       } catch (err) {
         console.error('tinh so can tra that bai:', err);
@@ -90,7 +100,16 @@ export async function setSchedule(
   await savePayDue(env.DB, { ...s, chatId, paidThrough: previousMonthEnd(vnToday(Date.now())) });
 }
 
-/** `/han`: xem số chưa trả, đặt lịch, hoặc tắt nhắc một nguồn. */
+/**
+ * Đặt số đang nợ hôm nay theo số ngân hàng báo. Khoản đã ghi của hôm nay nằm trong số đó rồi nên
+ * trừ ra: nhờ vậy khoản ghi thêm trong hôm nay vẫn được cộng. Số này thuộc kỳ sao kê chứa hôm nay.
+ */
+async function setOwed(env: Env, read: Reader, source: DeferredSource, owed: number, today: number) {
+  const logged = await amountOf(read, source, today, today);
+  await saveBalance(env.DB, source, today, owed - logged.amount);
+}
+
+/** `/han`: xem số chưa trả, đặt lịch, đặt số đang nợ, hoặc tắt nhắc một nguồn. */
 export async function handleDue(env: Env, chatId: number, args: string): Promise<void> {
   const cmd = parseDueCommand(args);
   if (!cmd.ok) {
@@ -99,13 +118,33 @@ export async function handleDue(env: Env, chatId: number, args: string): Promise
   }
   const today = vnToday(Date.now());
   const serial = toExcelSerial(today);
+  const read = sheetReader(env);
+  const known = new Set((await listPayDue(env.DB)).map((p) => p.source));
+  for (const c of cmd.changes) {
+    if (!('owed' in c)) { if ('off' in c) known.delete(c.source); else known.add(c.source); continue; }
+    if (!known.has(c.source)) {
+      await sendMessage(env, chatId,
+        `⚠️ Chưa đổi gì: ${DEFERRED_SOURCES[c.source].label} chưa có ngày chốt. Đặt ngày chốt trước, ví dụ <code>/han ${c.source} 7 55 ngày</code>.`);
+      return;
+    }
+  }
+  if (cmd.changes.some((c) => 'owed' in c)) {
+    try {
+      await read(today.y, today.m);
+    } catch (err) {
+      console.error('doc so de dat du no that bai:', err);
+      await sendMessage(env, chatId, '⚠️ Chưa đọc được file Excel nên chưa đổi gì. Bạn gửi lại sau ít phút.');
+      return;
+    }
+  }
   for (const c of cmd.changes) {
     if ('off' in c) await deletePayDue(env.DB, c.source);
+    else if ('owed' in c) await setOwed(env, read, c.source, c.owed, serial);
     else await setSchedule(env, chatId, c);
   }
 
   const configs = await listPayDue(env.DB);
-  const items = await dueItems(sheetReader(env), configs, today, serial);
+  const items = await dueItems(read, configs, today, serial);
   const owing = items.some((i) => i.amounts && i.amounts.unpaid.count > 0);
   await sendMessage(
     env, chatId, dueListText(items, serial, cmd.changes.length > 0),
@@ -182,7 +221,7 @@ async function remindStatements(
 
     let spending: DeferredSpending | null = null;
     try {
-      spending = await amountOf(read, p.source, Math.max(s.first, p.paidThrough + 1), s.last);
+      spending = await owedIn(read, p, s.first, s.last);
     } catch (err) {
       console.error('tinh so can tra that bai:', err);
       if (hour < GIVE_UP_HOUR) continue;
