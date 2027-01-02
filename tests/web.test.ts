@@ -1765,6 +1765,23 @@ describe('khoá vân tay', () => {
     expect(await twinOfKe()).toMatchObject({ description: 'khoản kín' });
   });
 
+  it('con mắt hiện số: phải đúng vân tay, mỗi đề bài một lần, và không mở khoá trang nào', async () => {
+    const t = locked();
+    const cookie = await t.signIn();
+    const p = await phone();
+    await t.install(cookie, p);
+    const finger = async (who: typeof p) => t.post('finger', cookie, await who.get((await t.start(cookie)).challenge));
+    expect((await t.post('finger', cookie)).status).toBe(403);
+    expect((await finger(await phone())).status).toBe(403);
+    const used = await p.get((await t.start(cookie)).challenge);
+    expect((await t.post('finger', cookie, used)).status).toBe(200);
+    expect((await t.post('finger', cookie, used)).status).toBe(403);
+    await t.post('lock-set', cookie, { minutes: 5, free: ['thang'], ...await p.get((await t.start(cookie)).challenge) });
+    await t.post('lock-now', cookie);
+    expect((await finger(p)).status).toBe(200);
+    expect(await t.status(cookie)).toBe(423);
+  });
+
   it('đang khoá: từng việc của máy chủ chỉ mở cho đúng trang cần nó', async () => {
     const all = [...readFileSync('src/web/server.ts', 'utf8').matchAll(/case '((?:GET|POST) [a-z-]+)'/g)].map((m) => m[1]!);
     expect(all.length).toBeGreaterThan(25);
@@ -1772,7 +1789,7 @@ describe('khoá vân tay', () => {
     const pages: Record<string, string[]> = {
       ghi: ['GET frequent', 'GET top-categories', 'POST order', 'POST quick', 'POST quick-hide', 'POST entry', 'POST flush'],
       anh: ['GET slips', 'GET slip-image', 'GET top-categories', 'POST slip-read', 'POST slip-edit', 'POST slip-drop', 'POST slip-save', 'POST flush'],
-      thang: ['GET month', 'GET said', 'GET history', 'GET due', 'POST history-back', 'POST unposted', 'POST owe', 'POST owe-paid', 'POST logout'],
+      thang: ['GET month', 'GET said', 'GET history', 'GET due', 'POST history-back', 'POST unposted', 'POST owe', 'POST owe-paid', 'POST finger', 'POST logout'],
     };
     for (const [page, may] of Object.entries({ '': [], ...pages })) {
       const open: string[] = [];

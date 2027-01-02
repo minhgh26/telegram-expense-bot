@@ -136,6 +136,9 @@ $('login-form').addEventListener('submit', async (e) => {
     // Đang khoá mà mở bằng mã thì về đúng chỗ đang xem.
     if (!locked || !PAGES[location.hash.slice(1)]) history.replaceState(null, '', slips.length ? '/web#anh' : '/web#ghi');
     showLogin();
+    // Mã /web là đường dự phòng của vân tay, nên vào bằng mã thì hai con mắt hiện số lại.
+    spentEye.show();
+    savedEye.show();
     rule = await api('lock');
     if (canScan && rule.minutes !== null) { $('login-error').textContent = ''; door('enrol'); } else enter();
   } catch (err) {
@@ -2573,10 +2576,23 @@ function makeEye(key, name, button, nodes) {
       for (const n of nodes()) if (n.dataset.value) n.textContent = off ? MASK : money(n.dataset.value);
     },
   };
-  button.addEventListener('click', () => {
-    off = !off;
+  const set = (want) => {
+    off = want;
     try { if (off) localStorage.setItem(key, '1'); else localStorage.removeItem(key); } catch { /* như trên */ }
     eye.draw();
+  };
+  eye.show = () => set(false);
+  // Ẩn thì ẩn ngay. Hiện lại thì phải quét vân tay, mỗi con mắt một lần quét.
+  button.addEventListener('click', async () => {
+    if (!off) { set(true); return; }
+    if (scanning) return;
+    try {
+      if (!canScan) throw new Error('Trình duyệt này không quét được vân tay. Muốn hiện số thì đăng xuất rồi vào lại bằng mã /web.');
+      if (!rule.any) throw new Error('Chưa cài vân tay. Bạn cài ở trang Cài đặt rồi bấm lại.');
+      await api('finger', await scan());
+      // Trang bị khoá hay đăng xuất trong lúc quét thì thôi.
+      if (inside() && may('thang')) set(false);
+    } catch (err) { if (inside() && may('thang')) toast(scanError(err)); }
   });
   eye.draw();
   return eye;

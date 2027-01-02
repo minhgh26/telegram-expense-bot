@@ -27,10 +27,14 @@ Từ 28/12/2026, mở trang phải quét vân tay, và quét lại sau khi rời
   lệnh D1 lại, kể cả tạo bảng, vì mỗi lượt đi về D1 cộng thẳng vào lúc chờ.
 - **Quét một lần là dùng được mọi tab.** Trang chờ lời báo "đã rời trang" tới nơi rồi mới hỏi vân tay, để lời báo đó không
   khoá lại phiên vừa mở. Vào mà không phải quét thì trang báo ngay là đang dùng, để giờ khoá không hết giữa chừng.
+- **Con mắt ở trang Tháng này: hiện số phải quét, ẩn thì không.** Máy chủ kiểm vân tay nhưng không mở khoá trang nào. Đây là
+  lớp che trên màn hình, không phải khoá: số vẫn nằm trong trang đã tải. Cần kín hẳn thì khoá cả trang Tháng này. Máy không
+  quét được thì vào lại bằng mã `/web`, vào bằng mã là hai con mắt hiện số lại.
 - **Cài vân tay thì bot nhắn vào Telegram.** Không nhắn được thì không lưu. `/web thoat all` gỡ mọi vân tay.
 
 ## Rủi ro còn lại
 
+- Con mắt đang ẩn số đã chi thì phần Theo nhóm vẫn cộng ra được. Ai mở công cụ lập trình của trình duyệt cũng đọc được số đang ẩn.
 - Điện thoại cho dùng mã PIN hay hình vẽ của máy thay vân tay, và trang không phân biệt được. Ai biết mã đó thì vào được.
 - Mã dự phòng nằm trong Telegram. Ai cầm điện thoại đang mở khoá mà Telegram không có mã khoá riêng thì tự gõ `/web` lấy mã
   rồi vào được. Nên bật khoá riêng của Telegram.
