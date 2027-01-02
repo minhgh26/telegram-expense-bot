@@ -2671,8 +2671,8 @@ function stepText(s, now) {
 
 function entryRow(e) {
   const edits = e.steps.filter((s) => s.before).length;
-  // Chỉ thẻ và ví trả sau mới có chuyện bút toán: khoản trả ngay thì không ghi gì.
-  const posting = e.canMark && el('span', e.unposted ? 'unposted' : '', e.unposted ? 'chưa bút toán' : 'đã bút toán');
+  // Đã bút toán là mặc định nên không ghi gì.
+  const posting = e.canMark && e.unposted && el('span', 'unposted', 'chưa bút toán');
   const notes = [dayOf(e.now), STATUS[e.status], edits && 'đã sửa ' + edits + ' lần'].filter(Boolean).join(' · ');
   const b = el('button', e.status, categoryBadge(groupName(e.now.category)),
     el('span', 'grow', el('b', '', e.now.description), el('small', '', notes, ...(posting ? [' · ', posting] : []))), el('span', 'sum', money(e.now.amount)));

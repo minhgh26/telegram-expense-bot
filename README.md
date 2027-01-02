@@ -86,8 +86,8 @@ Tháng 1 so với tháng 12 ở file năm trước; năm đó không có file th
 Trên trang web: đặt ngày sao kê và hạn trả (45 ngày, 55 ngày hoặc ngày cố định) ở **Cài đặt**; chạm vào một thẻ hay ví ở
 **Tháng này** (đang hiện toàn bộ số chưa trả) để xem kỳ đã chốt và kỳ đang chạy. Dùng chung lịch với `/han`.
 
-Khoản trả bằng thẻ hay ví ở danh sách khoản đã ghi có chữ **đã bút toán** hoặc **chưa bút toán**. Khoản vừa ghi coi như
-đã bút toán. Chạm vào khoản rồi bật **Chưa bút toán** thì khoản đó tính sang kỳ sao kê sau, tổng chưa trả không đổi.
+Khoản vừa ghi bằng thẻ hay ví coi như đã bút toán. Chạm vào khoản ở danh sách khoản đã ghi rồi bật **Chưa bút toán** thì
+khoản đó có chữ **chưa bút toán** và tính sang kỳ sao kê sau, tổng chưa trả không đổi.
 
 Đặt nhiều nguồn trong một tin: mỗi dòng một nguồn. Tin nhắc gửi về tài khoản đã đặt.
 
