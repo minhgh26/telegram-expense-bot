@@ -85,6 +85,13 @@ export function monthReminderStart(today: VNDate): number {
 /** Ngày cuối của tháng liền trước. */
 export const previousMonthEnd = ({ y, m }: VNDate): number => dayIn(y, m - 1, 31);
 
+/** Ngày chốt của kỳ chứa ngày `serial`. */
+export function cutoffAfter(cutoffDay: number, serial: number): number {
+  const { y, m } = fromExcelSerial(serial);
+  const last = dayIn(y, m, cutoffDay);
+  return last >= serial ? last : dayIn(y, m + 1, cutoffDay);
+}
+
 /** Kỳ sao kê có hạn trả gần nhất, tính cả hôm nay. Khoản tiêu đúng ngày chốt thuộc kỳ đó. */
 export function nextStatement(cutoffDay: number, rule: DueRule, today: VNDate): Statement {
   const now = toExcelSerial(today);

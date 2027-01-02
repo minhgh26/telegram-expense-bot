@@ -83,6 +83,11 @@ Khoảng ngày từ sau ngày chốt trước đến hết ngày chốt này c�
 ngày chốt thuộc kỳ đó. Kỳ chỉ dùng để tính phần đến hạn của **số chưa trả**, không đổi tháng của khoản.
 Kỳ **đã chốt** thì số tiền không đổi nữa và phải trả trước hạn; kỳ **đang chạy** thì còn tăng.
 
+**Chưa bút toán**:
+Khoản của một nguồn trả sau mà ngân hàng chưa ghi vào sao kê khi chốt, nên thuộc kỳ ngay sau kỳ chứa ngày tiêu.
+Mặc định khoản nào cũng **đã bút toán**; người dùng đổi trên trang web. Không đổi số chưa trả hay sổ Excel. Ngân
+hàng ghi khoản đó rồi thì vẫn để nguyên dấu, vì nó nằm ở sao kê sau.
+
 **Số chưa trả**:
 Tổng các khoản mang nhãn một nguồn có ngày sau **mốc đã trả**, kể cả phần chưa chốt sao kê. Cộng
 từ khoản đã ghi nên có thể lệch số thật (phí, lãi, khoản quên ghi). Đặt lại theo số ngân hàng báo thì

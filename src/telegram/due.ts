@@ -9,8 +9,13 @@ export interface DueItem {
   config: PayDue;
   /** Kỳ có hạn trả gần nhất */
   statement: Statement;
-  /** Mọi khoản chưa trả, phần thuộc `statement`, và phần của các kỳ trước nó. null = chưa đọc được file Excel */
-  amounts: { unpaid: DeferredSpending; statement: DeferredSpending; older: DeferredSpending } | null;
+  /**
+   * Mọi khoản chưa trả, phần thuộc `statement`, và phần của các kỳ trước nó. `later`: các khoản chưa bút toán, nằm ở
+   * kỳ còn chưa bắt đầu, KHÔNG có trong `unpaid`. null = chưa đọc được file Excel
+   */
+  amounts: {
+    unpaid: DeferredSpending; statement: DeferredSpending; older: DeferredSpending; later: number;
+  } | null;
 }
 
 const day = (serial: number) => dm(fromExcelSerial(serial));
@@ -20,6 +25,7 @@ const name = (source: DeferredSource) =>
 const left = (s: Statement, today: number) =>
   s.due === today ? 'hôm nay' : `còn ${s.due - today} ngày`;
 const undatedNote = (n: number) => `Chưa tính ${formatVND(n)} của các khoản thiếu ngày.`;
+const laterNote = (n: number) => `Chưa gồm ${formatVND(n)} chưa bút toán, tính sang kỳ sau.`;
 const DISCLAIMER = 'Số này cộng từ các khoản đã ghi, chưa gồm phí và lãi. Đối chiếu với app trước khi trả.';
 
 const button = (text: string, data: string) =>
@@ -58,6 +64,8 @@ export function monthReminderText(items: DueItem[], through: number): string {
       ['Tổng', formatVND(total)],
     ])}</pre>`,
   );
+  const later = known.reduce((sum, i) => sum + i.amounts!.later, 0);
+  if (later) lines.push(laterNote(later));
   if (undated) lines.push(undatedNote(undated));
   lines.push(DISCLAIMER);
   return lines.join('\n');
@@ -93,10 +101,11 @@ export function dueListText(items: DueItem[], today: number, saved: boolean): st
       ? `hạn ${config.rule.dueDay}` : `miễn lãi ${config.rule.freeDays} ngày`;
     const lines = [`${name(config.source)} · chốt ${config.cutoffDay}, ${rule}`];
     if (amounts) {
-      lines.push(`Chưa trả: <b>${formatVND(amounts.unpaid.amount)}</b> (${config.balance
+      lines.push(`Chưa trả: <b>${formatVND(amounts.unpaid.amount + amounts.later)}</b> (${config.balance
         ? `gồm ${formatVND(config.balance.amount)} nợ trước ${day(config.balance.serial)}`
         : `từ ${day(config.paidThrough + 1)}`})`);
     }
+    if (amounts?.later) lines.push(`Trong đó ${formatVND(amounts.later)} chưa bút toán, tính sang kỳ sau.`);
     const share = amounts
       ? `: ${formatVND(amounts.statement.amount)}, kỳ ${period(s)}${today <= s.last ? ', chưa chốt' : ''}` : '';
     lines.push(`Hạn tới ${day(s.due)} (${left(s, today)})${share}`);
@@ -106,7 +115,7 @@ export function dueListText(items: DueItem[], today: number, saved: boolean): st
   if (items.some((i) => !i.amounts)) {
     blocks.push('⚠️ Chưa đọc được file Excel nên thiếu số tiền. Bạn gõ lại /han sau ít phút.');
   } else if (items.length > 1) {
-    const total = items.reduce((sum, i) => sum + i.amounts!.unpaid.amount, 0);
+    const total = items.reduce((sum, i) => sum + i.amounts!.unpaid.amount + i.amounts!.later, 0);
     blocks.push(`<b>Tổng chưa trả: ${formatVND(total)}</b>`);
   }
   return head + blocks.join('\n\n');

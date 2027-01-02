@@ -6,10 +6,11 @@ import {
 import type { Env } from '../env';
 import { type DeferredSpending, deferredSpending } from '../graph/month';
 import type { SheetData } from '../graph/sheet';
-import { readMonthSheet } from './pending';
+import { countRows, readMonthSheet } from './pending';
 import { type VNDate, fromExcelSerial, toExcelSerial, vnToday } from '../parse/date';
+import { type UnpostedRow, listUnposted } from '../unposted';
 import {
-  monthEnd, monthReminderStart, nextStatement, parseDueCommand, previousMonthEnd,
+  cutoffAfter, monthEnd, monthReminderStart, nextStatement, parseDueCommand, previousMonthEnd,
 } from '../parse/due';
 import { answerCallback, sendMessage } from '../telegram/api';
 import {
@@ -52,21 +53,53 @@ async function amountOf(
   return sum;
 }
 
+/** Khoản chưa bút toán: tiêu ngày `date` nhưng tính như tiêu ngày `at`, ngày đầu của kỳ sau. */
+interface Moved { date: number; at: number; amount: number; inBalance: boolean }
+
+/** Các khoản chưa bút toán của một nguồn còn phải trả, trong số khoản tiêu đến hết ngày `through`. */
+async function movedRows(
+  read: Reader, { source, cutoffDay, paidThrough, balance }: PayDue, unposted: UnpostedRow[], through: number,
+): Promise<Moved[]> {
+  const moved: Moved[] = [];
+  const seen = new Map<string, number>();
+  for (const { values } of unposted.filter((u) => u.source === source)) {
+    const [, date, amount] = values;
+    const at = cutoffAfter(cutoffDay, date) + 1;
+    if (date > through || at <= paidThrough) continue;
+    const old = balance && date < balance.serial ? balance : null;
+    // Nợ cũ đặt sau khi khoản này đã vào kỳ sau: số ngân hàng báo có nó rồi.
+    if (old && at <= old.serial) continue;
+    // Chỉ dời khoản đang thật sự nằm trên sheet.
+    const key = JSON.stringify(values);
+    const nth = (seen.get(key) ?? 0) + 1;
+    seen.set(key, nth);
+    const { y, m } = fromExcelSerial(date);
+    if (countRows(await read(y, m), values) < nth) continue;
+    moved.push({ date, at, amount, inBalance: old !== null && old.amount >= amount });
+  }
+  return moved;
+}
+
 /** Số chưa trả trong [first, last]: khoản đã ghi sau mốc đã trả, cộng nợ cũ nếu ngày đặt nằm trong khoảng này. */
 async function owedIn(
-  read: Reader, { source, paidThrough, balance }: PayDue, first: number, last: number,
+  read: Reader, { source, paidThrough, balance }: PayDue, moved: Moved[], first: number, last: number,
 ): Promise<DeferredSpending> {
-  const sum = await amountOf(read, source, Math.max(first, paidThrough + 1), last);
-  if (balance?.amount && balance.serial >= first && balance.serial <= last) {
-    sum.amount += balance.amount;
-    sum.count += 1;
+  const from = Math.max(first, paidThrough + 1);
+  const sum = await amountOf(read, source, from, last);
+  for (const r of moved) {
+    if (r.date >= from && r.date <= last) { sum.amount -= r.amount; sum.count -= 1; }
+    if (r.at >= first && r.at <= last) { sum.amount += r.amount; sum.count += 1; }
+  }
+  if (balance && balance.serial >= first && balance.serial <= last) {
+    const left = moved.reduce((n, r) => (r.inBalance ? n - r.amount : n), balance.amount);
+    if (left) { sum.amount += left; sum.count += 1; }
   }
   return sum;
 }
 
 /** Số chưa trả của từng nguồn, tính các khoản đến hết ngày `through`. `amounts` null = chưa đọc được file. */
 export async function dueItems(
-  read: Reader, configs: PayDue[], today: VNDate, through: number,
+  read: Reader, configs: PayDue[], unposted: UnpostedRow[], today: VNDate, through: number,
 ): Promise<DueItem[]> {
   const items: DueItem[] = [];
   let failed = false;
@@ -77,10 +110,12 @@ export async function dueItems(
     // Một lượt đọc hỏng thì các lượt sau gần như chắc chắn hỏng theo: đừng bắt người dùng chờ.
     if (!failed) {
       try {
+        const moved = await movedRows(read, config, unposted, through);
         amounts = {
-          unpaid: await owedIn(read, config, first, through),
-          statement: await owedIn(read, config, statement.first, Math.min(through, statement.last)),
-          older: await owedIn(read, config, first, statement.first - 1),
+          unpaid: await owedIn(read, config, moved, first, through),
+          statement: await owedIn(read, config, moved, statement.first, Math.min(through, statement.last)),
+          older: await owedIn(read, config, moved, first, statement.first - 1),
+          later: moved.reduce((sum, r) => (r.at > through ? sum + r.amount : sum), 0),
         };
       } catch (err) {
         console.error('tinh so can tra that bai:', err);
@@ -144,7 +179,7 @@ export async function handleDue(env: Env, chatId: number, args: string): Promise
   }
 
   const configs = await listPayDue(env.DB);
-  const items = await dueItems(read, configs, today, serial);
+  const items = await dueItems(read, configs, await listUnposted(env.DB), today, serial);
   const owing = items.some((i) => i.amounts && i.amounts.unpaid.count > 0);
   await sendMessage(
     env, chatId, dueListText(items, serial, cmd.changes.length > 0),
@@ -192,7 +227,7 @@ async function remindMonth(
   const configs = all.filter((p) => p.paidThrough < start - 1);
   if (!configs.length) return;
   const through = serial - 1;
-  const items = await dueItems(read, configs, today, through);
+  const items = await dueItems(read, configs, await listUnposted(env.DB), today, through);
   if (items.some((i) => !i.amounts) && hour < GIVE_UP_HOUR) return;
   if (!await claimMonthReminder(env.DB, serial)) return;
   const nothing = items.every(
@@ -221,7 +256,8 @@ async function remindStatements(
 
     let spending: DeferredSpending | null = null;
     try {
-      spending = await owedIn(read, p, s.first, s.last);
+      const moved = await movedRows(read, p, await listUnposted(env.DB), s.last);
+      spending = await owedIn(read, p, moved, s.first, s.last);
     } catch (err) {
       console.error('tinh so can tra that bai:', err);
       if (hour < GIVE_UP_HOUR) continue;

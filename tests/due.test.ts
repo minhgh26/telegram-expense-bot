@@ -72,6 +72,16 @@ function setup() {
   };
   return {
     state, sent,
+    /** Đánh dấu khoản HSBC này là chưa bút toán, như nút trên trang web. */
+    unpost: (description: string, [y, m, d]: [number, number, number], amount: number, status = 'written') => {
+      const id = `w-${description}`;
+      const entry = { amount, category: 'eat_out', description, date: { y, m, d }, source: 'hsbc' };
+      const log = sqlite.prepare('INSERT INTO entry_event (entry_id, chat_id, action, detail, created_at) VALUES (?, 1, ?, ?, 0)');
+      log.run(id, 'received', JSON.stringify(entry));
+      log.run(id, status, null);
+      sqlite.exec('CREATE TABLE IF NOT EXISTS unposted (entry_id TEXT PRIMARY KEY, marked_at INTEGER NOT NULL)');
+      sqlite.prepare('INSERT INTO unposted VALUES (?, 0)').run(id);
+    },
     say: async (text: string, from = 1) => {
       await post({ message: { chat: { id: from }, from: { id: from }, text, date: 0 } });
       expect(sent).toHaveLength(1);
@@ -317,6 +327,60 @@ describe('/han <nguồn> nợ <số>', () => {
     expect(await bot.say('/han hsbc nợ 200k')).toContain('Chưa đọc được file Excel nên chưa đổi gì');
     bot.state.graphDown = false;
     expect(await bot.say('/han')).toContain('Chưa trả: <b>430.000đ</b>');
+  });
+});
+
+describe('khoản chưa bút toán', () => {
+  it('sang kỳ sau, tổng không đổi; trả hết kỳ này thì khoản đó vẫn còn nợ', async () => {
+    const bot = setup();
+    await bot.say('/han hsbc 7 55 ngày');
+    bot.unpost('đúng ngày chốt', [2026, 12, 7], 30_000);
+    const reply = await bot.say('/han');
+    expect(reply).toContain('Chưa trả: <b>430.000đ</b>');
+    expect(reply).toContain('Hạn tới 01/01 (còn 7 ngày): 0đ, kỳ 08/11–07/12');
+    await bot.press(`han:paid:${toExcelSerial({ y: 2026, m: 12, d: 7 })}:hsbc`);
+    expect(await bot.say('/han')).toContain('Chưa trả: <b>430.000đ</b>');
+    // Kỳ sau đến hạn thì nhắc cả khoản đó.
+    at(2027, 1, 30);
+    expect(await bot.cron()).toEqual([expect.stringContaining('530.000đ')]);
+  });
+
+  it('nằm trong số nợ ngân hàng báo: kỳ sắp chốt bớt đi, không cộng hai lần, trả xong vẫn còn', async () => {
+    const bot = setup();
+    await bot.say('/han hsbc 4 55 ngày');
+    at(2027, 1, 2);
+    await bot.say('/han hsbc nợ 500k');
+    bot.unpost('kỳ sau', [2026, 12, 8], 400_000);
+    const reply = await bot.say('/han');
+    expect(reply).toContain('Chưa trả: <b>500.000đ</b>');
+    expect(reply).toContain('Trong đó 400.000đ chưa bút toán');
+    expect(reply).toContain('100.000đ, kỳ 05/12–04/01, chưa chốt');
+    at(2027, 1, 6);
+    expect(await bot.say('/han')).toMatch(/Chưa trả: <b>600.000đ<[^]*100.000đ, kỳ 05\/12–04\/01/);
+    await bot.press(`han:paid:${toExcelSerial({ y: 2027, m: 1, d: 4 })}:hsbc`);
+    expect(await bot.say('/han')).toMatch(/Chưa trả: <b>500.000đ<[^]*: 0đ, kỳ 05\/12–04\/01/);
+    // Đặt lại số nợ khi khoản đó đã vào kỳ này: số ngân hàng báo có nó rồi.
+    await bot.say('/han hsbc nợ 700k');
+    expect(await bot.say('/han')).toContain('Chưa trả: <b>700.000đ</b>');
+  });
+
+  it('tin gộp cuối tháng nói riêng khoản chưa bút toán', async () => {
+    const bot = setup();
+    await bot.say('/han hsbc 7 55 ngày');
+    bot.unpost('kỳ sau', [2026, 12, 8], 400_000);
+    at(2026, 12, 28);
+    const [text] = await bot.cron();
+    expect(text).toContain('Chưa gồm 400.000đ chưa bút toán');
+    expect(text).toMatch(/Tổng +30.000đ/);
+  });
+
+  it('khoản đã hoàn tác, hay không thấy trên sheet → không tính gì', async () => {
+    const bot = setup();
+    await bot.say('/han hsbc 7 55 ngày');
+    const before = await bot.say('/han');
+    bot.unpost('đúng ngày chốt', [2026, 12, 7], 30_000, 'undone');
+    bot.unpost('không có dòng này', [2026, 12, 7], 5_000);
+    expect(await bot.say('/han')).toBe(before);
   });
 });
 

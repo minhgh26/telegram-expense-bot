@@ -717,6 +717,37 @@ describe('số liệu', () => {
       expect((await due(t, cookie)).every((d) => d.rule === null)).toBe(true);
     });
 
+    it('đánh dấu chưa bút toán rồi bỏ dấu: khoản đổi kỳ, tổng giữ nguyên', async () => {
+      const t = setup();
+      const cookie = await t.signIn();
+      const ids: string[] = [];
+      for (const e of [entry({ source: 'hsbc' }), entry({ description: 'tiền mặt' })]) await t.call('/web/api/entry', { cookie, body: e });
+      const list = async () => (await (await t.call('/web/api/history', { cookie })).json() as {
+        entries: { id: string; canMark: boolean; unposted: boolean }[] }).entries;
+      const before = await list();
+      expect(before.map((e) => [e.canMark, e.unposted])).toEqual([[false, false], [true, false]]);
+      ids.push(...before.map((e) => e.id));
+      sheets([row('[hsbc] ăn trưa', on(8, 10), 40_000)]);
+      await set(t, cookie, { source: 'hsbc', cutoffDay: 10, freeDays: 45 });
+      const mark = (body: unknown) => t.call('/web/api/unposted', { cookie, body });
+      const hsbc = async () => { const d = (await due(t, cookie))[0]! as Due & { later: number }; return [d.statements[0]!.amount, d.later]; };
+      expect(await hsbc()).toEqual([40_000, 0]);
+      expect((await mark({ id: ids[1], unposted: true })).status).toBe(200);
+      expect(await hsbc()).toEqual([0, 40_000]);
+      expect((await list())[1]!.unposted).toBe(true);
+      expect((await mark({ id: ids[1], unposted: false })).status).toBe(200);
+      expect(await hsbc()).toEqual([40_000, 0]);
+
+      // Khoản trả ngay, khoản lạ, yêu cầu sai: không lưu gì.
+      expect((await mark({ id: ids[0], unposted: true })).status).toBe(409);
+      expect((await mark({ id: 'w-00000000', unposted: true })).status).toBe(404);
+      for (const body of [{ id: ids[1] }, { id: ids[1], unposted: 1 }, { id: "w-' OR 1=1", unposted: true }, {}]) {
+        expect((await mark(body)).status).toBe(400);
+      }
+      expect((await t.call('/web/api/unposted', { body: { id: ids[1], unposted: true } })).status).toBe(401);
+      expect(t.sqlite.prepare('SELECT * FROM unposted').all()).toEqual([]);
+    });
+
     it('OneDrive lỗi → vẫn lưu, số tiền để trống', async () => {
       const t = setup();
       const cookie = await t.signIn();
@@ -1486,7 +1517,7 @@ describe('khoá vân tay', () => {
       const r = await t.call(`/web/api/${p}`, { cookie });
       expect([p, r.status, await r.json()]).toEqual([p, 423, { error: 'Trang đang khoá.' }]);
     }
-    for (const p of ['entry', 'order', 'quick', 'quick-hide', 'history-back', 'flush', 'slip-read', 'slip-edit', 'slip-drop', 'slip-save', 'logout', 'stay', 'lock-set', 'key-add', 'due-set']) {
+    for (const p of ['entry', 'order', 'quick', 'quick-hide', 'history-back', 'unposted', 'flush', 'slip-read', 'slip-edit', 'slip-drop', 'slip-save', 'logout', 'stay', 'lock-set', 'key-add', 'due-set']) {
       expect([p, (await t.post(p, cookie, entry())).status]).toEqual([p, 423]);
     }
     expect(fetch).not.toHaveBeenCalled();
@@ -1598,7 +1629,7 @@ describe('khoá vân tay', () => {
     const pages: Record<string, string[]> = {
       ghi: ['GET frequent', 'GET top-categories', 'POST order', 'POST quick', 'POST quick-hide', 'POST entry', 'POST flush'],
       anh: ['GET slips', 'GET slip-image', 'GET top-categories', 'POST slip-read', 'POST slip-edit', 'POST slip-drop', 'POST slip-save', 'POST flush'],
-      thang: ['GET month', 'GET said', 'GET history', 'GET due', 'POST history-back', 'POST logout'],
+      thang: ['GET month', 'GET said', 'GET history', 'GET due', 'POST history-back', 'POST unposted', 'POST logout'],
     };
     for (const [page, may] of Object.entries({ '': [], ...pages })) {
       const open: string[] = [];
