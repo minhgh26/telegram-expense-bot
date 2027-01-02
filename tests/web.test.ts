@@ -757,6 +757,148 @@ describe('số liệu', () => {
     });
   });
 
+  describe('khoản đang nợ', () => {
+    interface Shown { id: string; status: string; canOwe: boolean; owe: unknown; now: { description: string; amount: number; category: string } }
+    type List = { entries: Shown[]; owing: { count: number; total: number; names: string[] } };
+    async function book(...entries: object[]) {
+      const t = setup();
+      // Mỗi bảng một danh sách dòng, sắp và xoá được, để kiểm dòng cuối cùng trong từng bảng.
+      const tables: Record<string, unknown[][]> = {};
+      const before = vi.mocked(fetch).getMockImplementation()!;
+      vi.mocked(fetch).mockImplementation(async (url, init) => {
+        const name = /tables\/([^/]+)/.exec(String(url))?.[1];
+        if (!name || t.state.graphDown) return before(url, init);
+        const rows = (tables[name] ??= []);
+        const at = Number(/itemAt\(index=(\d+)\)/.exec(String(url))?.[1]);
+        const values = init?.body ? (JSON.parse(init.body as string) as { values?: unknown[][] }).values?.[0] : undefined;
+        if (String(url).endsWith('/rows/add')) return Response.json({ index: rows.push(values!.map((v) => v ?? '')) - 1 });
+        if (String(url).endsWith('/sort/apply')) rows.sort((a, b) => (Number(a[1]) || Infinity) - (Number(b[1]) || Infinity) || 0);
+        if (init?.method === 'DELETE') rows.splice(at, 1);
+        if (init?.method === 'PATCH' && values) rows[at] = rows[at]!.map((old, k) => values[k] ?? old);
+        return Response.json({ values: rows });
+      });
+      const cookie = await t.signIn();
+      for (const e of entries) await t.call('/web/api/entry', { cookie, body: entry(e as Record<string, unknown>) });
+      const list = async (q = '') => await (await t.call(`/web/api/history${q}`, { cookie })).json() as List;
+      const post = async (path: string, body: unknown) => {
+        const r = await t.call(`/web/api/${path}`, { cookie, body });
+        return { ...await r.json() as Partial<Shown> & { error?: string }, code: r.status };
+      };
+      const id = (await list()).entries[0]!.id;
+      /** Bỏ các dòng trống bot thêm ở đáy bảng. */
+      const rows = (table: string) => (tables[table] ?? []).filter((r) => r[0]).map(([text, , amount]) => [text, amount]);
+      return { ...t, cookie, rows, tables, list, id, owe: (b: object) => post('owe', { id, ...b }), pay: (paid: unknown) => post('owe-paid', { id, paid }), post };
+    }
+    const refunds = async (t: Awaited<ReturnType<typeof book>>) => (await t.list()).entries.filter((e) => e.now.category === 'income');
+
+    it('chỉ bật là xong: không tên, nợ cả khoản; sửa tên và số nợ riêng từng cái; tắt thì hết', async () => {
+      const t = await book({ amount: '600k', description: 'lẩu' });
+      expect((await t.list()).owing).toEqual({ count: 0, total: 0, names: [] });
+      expect(await t.owe({ on: true })).toMatchObject({ code: 200, canOwe: true, owe: { who: '', amount: 600_000, paid: false } });
+      expect((await t.owe({ on: true, amount: '250.000đ' })).owe).toEqual({ who: '', amount: 250_000, paid: false });
+      expect((await t.owe({ on: true, who: '  Hà ' })).owe).toEqual({ who: 'Hà', amount: 250_000, paid: false });
+      expect((await t.list()).owing).toEqual({ count: 1, total: 250_000, names: ['Hà'] });
+      expect((await t.owe({ on: true, amount: null, who: '' })).owe).toEqual({ who: '', amount: 600_000, paid: false });
+      expect((await t.owe({ on: false })).owe).toBeNull();
+      expect((await t.list()).owing.count).toBe(0);
+      expect(t.rows('income_8')).toEqual([]);
+    });
+
+    it('đã trả: khoản chi giữ nguyên, Thu nhập thêm đúng một dòng dù bấm nhiều lần', async () => {
+      const t = await book({ amount: '600k', description: 'lẩu', date: '2026-08-01' });
+      await t.owe({ on: true, who: 'Hà', amount: '250k' });
+      const both = await Promise.all([t.pay(true), t.pay(true)]);
+      expect(both.map((r) => [r.code, r.owe])).toEqual(Array(2).fill([200, { who: 'Hà', amount: 250_000, paid: true }]));
+      await t.pay(true);
+      expect([t.rows('food_8'), t.rows('income_8')]).toEqual([[['lẩu', 600_000]], [['tiền hoàn Hà: lẩu', 250_000]]]);
+      // Tiền hoàn ghi ngày nhận, không phải ngày tiêu.
+      expect(Number(t.tables.income_8![0]![1]) - Number(t.tables.food_8![0]![1])).toBe(9);
+      expect((await t.list()).owing).toMatchObject({ count: 0, total: 0 });
+      // Đang là đã trả thì không sửa hay bỏ dấu được.
+      for (const b of [{ on: false }, { on: true, amount: '1k' }]) expect((await t.owe(b)).code).toBe(409);
+    });
+
+    it('không ghi tên thì dòng tiền hoàn không có tên', async () => {
+      const t = await book({ description: 'lẩu' });
+      await t.owe({ on: true });
+      await t.pay(true);
+      expect(t.rows('income_8')).toEqual([['tiền hoàn: lẩu', 40_000]]);
+    });
+
+    it('hoàn tác "đã trả": bỏ dòng tiền hoàn, nợ mở lại, trả lần nữa vẫn được', async () => {
+      const t = await book({ amount: '600k', description: 'lẩu' });
+      // Chưa vào Excel: bỏ ngay trong hàng đợi.
+      await t.owe({ on: true });
+      t.state.graphDown = true;
+      await t.pay(true);
+      t.state.graphDown = false;
+      vi.setSystemTime(NOW + 60_000);
+      const r = await t.pay(false);
+      expect([r.code, r.owe]).toEqual([200, { who: '', amount: 600_000, paid: false }]);
+      expect((await refunds(t)).map((e) => e.status)).toEqual(['undone']);
+      expect((await t.pay(true)).owe).toMatchObject({ paid: true });
+      expect((await refunds(t)).map((e) => e.status)).toEqual(['excel', 'undone']);
+      expect(t.rows('income_8')).toHaveLength(1);
+      // Bỏ dấu rồi đánh dấu lại cũng không bị coi là bấm trùng.
+      await t.pay(false);
+      expect(t.rows('income_8')).toEqual([]);
+      await t.owe({ on: false });
+      vi.setSystemTime(NOW + 120_000);
+      await t.owe({ on: true });
+      await t.pay(true);
+      expect((await refunds(t)).filter((e) => e.status !== 'undone')).toHaveLength(1);
+    });
+
+    it('hoàn tác tiền hoàn bằng nút trong Telegram thì nợ cũng mở lại', async () => {
+      const t = await book({ description: 'lẩu' });
+      await t.owe({ on: true });
+      await t.pay(true);
+      const [refund] = await refunds(t);
+      await t.press(`e:${refund!.id}:undo`);
+      expect((await t.list('?id=' + t.id) as unknown as Shown).owe).toMatchObject({ paid: false });
+      expect((await t.list()).owing.count).toBe(1);
+    });
+
+    it('sửa tiền của khoản: nợ cả khoản thì theo, nợ riêng thì không vượt quá khoản; hoàn tác khoản thì hết nợ', async () => {
+      const t = await book({ amount: '600k' }, { amount: '500k', description: 'vé' });
+      const [ve, com] = (await t.list()).entries;
+      await t.post('owe', { id: ve!.id, on: true });
+      await t.post('owe', { id: com!.id, on: true, amount: '400k' });
+      for (const e of [ve!, com!]) await t.press(`e:${e.id}:set:300000`);
+      expect((await t.list('?owe=1')).entries.map((e) => e.owe)).toEqual([300_000, 300_000].map((amount) => ({ who: '', amount, paid: false })));
+      await t.press(`e:${ve!.id}:undo`);
+      expect((await t.list('?owe=1')).entries.map((e) => e.id)).toEqual([com!.id]);
+      expect((await t.list()).entries[0]).toMatchObject({ canOwe: false, owe: null });
+    });
+
+    it('khoản nợ cũ ngoài trang đầu vẫn có trong tổng và khi chỉ xem nợ', async () => {
+      const t = await book({ amount: '70k', description: 'cũ' });
+      await t.owe({ on: true, who: 'Tú' });
+      for (let i = 0; i < 9; i++) await t.call('/web/api/entry', { cookie: t.cookie, body: entry() });
+      const first = await t.list();
+      expect(first.entries.some((e) => e.id === t.id)).toBe(false);
+      expect(first.owing).toEqual({ count: 1, total: 70_000, names: ['Tú'] });
+      expect((await t.list('?owe=1')).entries.map((e) => e.id)).toEqual([t.id]);
+    });
+
+    it('yêu cầu sai, khoản thu, khoản lạ, chưa đăng nhập: không lưu gì', async () => {
+      const t = await book({ category: 'income', description: 'lương' }, { amount: '40k' });
+      const [, income] = (await t.list()).entries;
+      expect((await t.owe({ on: true, amount: '50k' })).error).toContain('chỉ có 40.000đ');
+      for (const amount of ['', 'abc', '2500', '-5k', '0']) expect((await t.owe({ on: true, amount })).code).toBe(422);
+      expect((await t.owe({ on: true, who: 'x'.repeat(41) })).code).toBe(422);
+      for (const b of [{}, { on: 1 }, { on: true, who: 5 }, { on: true, amount: 5 }]) expect((await t.owe(b)).code).toBe(400);
+      expect((await t.post('owe', { id: income!.id, on: true })).code).toBe(409);
+      expect((await t.post('owe', { id: 'w-00000000', on: true })).code).toBe(404);
+      expect((await t.post('owe', { id: "w-' OR 1=1", on: true })).code).toBe(400);
+      expect((await t.pay('x')).code).toBe(400);
+      expect((await t.pay(true)).code).toBe(409);
+      for (const p of ['owe', 'owe-paid']) expect((await t.call(`/web/api/${p}`, { body: { id: t.id, on: true, paid: true } })).status).toBe(401);
+      expect(t.sqlite.prepare('SELECT * FROM owe').all()).toEqual([]);
+      expect(t.rows('income_8')).toEqual([['lương', 40_000]]);
+    });
+  });
+
   it('khoản hay ghi: gộp các tháng, tách nguồn, chỉ lấy khoản từ 2 lần', async () => {
     const { call, signIn, sqlite } = setup();
     const add = sqlite.prepare('INSERT INTO write_log (table_name, description, amount, created_at) VALUES (?, ?, ?, ?)');
@@ -1518,7 +1660,7 @@ describe('khoá vân tay', () => {
       const r = await t.call(`/web/api/${p}`, { cookie });
       expect([p, r.status, await r.json()]).toEqual([p, 423, { error: 'Trang đang khoá.' }]);
     }
-    for (const p of ['entry', 'order', 'quick', 'quick-hide', 'history-back', 'unposted', 'flush', 'slip-read', 'slip-edit', 'slip-drop', 'slip-save', 'logout', 'stay', 'lock-set', 'key-add', 'due-set']) {
+    for (const p of ['entry', 'order', 'quick', 'quick-hide', 'history-back', 'unposted', 'owe', 'owe-paid', 'flush', 'slip-read', 'slip-edit', 'slip-drop', 'slip-save', 'logout', 'stay', 'lock-set', 'key-add', 'due-set']) {
       expect([p, (await t.post(p, cookie, entry())).status]).toEqual([p, 423]);
     }
     expect(fetch).not.toHaveBeenCalled();
@@ -1630,7 +1772,7 @@ describe('khoá vân tay', () => {
     const pages: Record<string, string[]> = {
       ghi: ['GET frequent', 'GET top-categories', 'POST order', 'POST quick', 'POST quick-hide', 'POST entry', 'POST flush'],
       anh: ['GET slips', 'GET slip-image', 'GET top-categories', 'POST slip-read', 'POST slip-edit', 'POST slip-drop', 'POST slip-save', 'POST flush'],
-      thang: ['GET month', 'GET said', 'GET history', 'GET due', 'POST history-back', 'POST unposted', 'POST logout'],
+      thang: ['GET month', 'GET said', 'GET history', 'GET due', 'POST history-back', 'POST unposted', 'POST owe', 'POST owe-paid', 'POST logout'],
     };
     for (const [page, may] of Object.entries({ '': [], ...pages })) {
       const open: string[] = [];

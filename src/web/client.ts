@@ -63,7 +63,11 @@ function categoryBadge(label) {
 // ── Đăng nhập ──────────────────────────────────────────────
 function clearMonth() {
   clearDues();
-  for (const id of ['spend', 'others', 'entries', 'past-steps']) $(id).replaceChildren();
+  for (const id of ['spend', 'others', 'entries', 'past-steps', 'owing', 'owe-names']) $(id).replaceChildren();
+  $('owing').hidden = $('owe').hidden = true;
+  $('owe-amount').value = $('owe-other').value = $('owe-paid').firstElementChild.textContent = $('owe-paid').children[1].textContent = '';
+  onlyOwing = false;
+  oweNames = [];
   $('history').hidden = true;
   $('past-title').textContent = $('past-now').textContent = '';
   if ($('past').matches(':popover-open')) $('past').hidePopover();
@@ -2664,6 +2668,12 @@ let entriesAsk = 0;
 let olderFrom = null;
 let reverting = false;
 let marking = false;
+/** Chỉ xem các khoản đang nợ. */
+let onlyOwing = false;
+let oweNames = [];
+/** Đang gửi; bấm tiếp trong lúc đó (sửa số rồi bấm luôn Đã trả) thì làm nốt ngay sau. */
+let oweBusy = false;
+let oweNext = null;
 const clock = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
 const timeOf = (at) => {
   const p = Object.fromEntries(clock.formatToParts(at).map((x) => [x.type, x.value]));
@@ -2701,13 +2711,17 @@ function stepText(s, now) {
 }
 
 const unpostedTag = () => el('span', 'unposted', $('past-mark').querySelector('svg').cloneNode(true), 'chưa bút toán');
+function oweTag({ who, amount, paid }) {
+  return el('span', 'unposted owe' + (paid ? ' paid' : ''), $('owe').querySelector('svg').cloneNode(true),
+    (who && who + ' ') + (paid ? 'đã trả' : (who ? 'nợ ' : 'đang nợ ') + money(amount)));
+}
 function entryRow(e) {
   const edits = e.steps.filter((s) => s.before).length;
   // Đã bút toán là mặc định nên không ghi gì.
-  const posting = e.canMark && e.unposted && unpostedTag();
+  const tags = [e.canMark && e.unposted && unpostedTag(), e.owe && oweTag(e.owe)].filter(Boolean).flatMap((t) => [' ', t]);
   const notes = [dayOf(e.now), STATUS[e.status], edits && 'đã sửa ' + edits + ' lần'].filter(Boolean).join(' · ');
   const b = el('button', e.status, categoryBadge(groupName(e.now.category)),
-    el('span', 'grow', el('b', '', e.now.description), el('small', '', notes, ...(posting ? [' ', posting] : []))), el('span', 'sum', money(e.now.amount)));
+    el('span', 'grow', el('b', '', e.now.description), el('small', '', notes, ...tags)), el('span', 'sum', money(e.now.amount)));
   b.type = 'button';
   b.addEventListener('click', () => openPast(e));
   const li = el('li', '', b);
@@ -2720,13 +2734,18 @@ async function loadEntries(more) {
   const mine = ++entriesAsk;
   $('entries-more').disabled = true;
   try {
-    const r = await api('history' + (more ? '?before=' + olderFrom : ''));
+    const owing = onlyOwing;
+    const r = await api('history' + (owing ? '?owe=1' : more ? '?before=' + olderFrom : ''));
     if (mine !== entriesAsk || !inside() || !may('thang')) return;
+    if (r.owing) drawOwing(r.owing);
+    // Khoản nợ cuối cùng vừa trả hay bỏ dấu: về lại danh sách đầy đủ.
+    if (owing && !onlyOwing) { loadEntries(); return; }
     const rows = r.entries.map(entryRow);
     const ids = r.entries.map((e) => e.id);
     const old = [...$('entries').children];
     // Trang đầu mới không còn khoản nào chung với danh sách cũ thì ở giữa có thể thiếu khoản: bỏ danh sách cũ.
-    const kept = old.some((li) => ids.includes(li.dataset.id)) || more ? old.filter((li) => !ids.includes(li.dataset.id)) : [];
+    const kept = owing || wasOwing ? [] : old.some((li) => ids.includes(li.dataset.id)) || more ? old.filter((li) => !ids.includes(li.dataset.id)) : [];
+    wasOwing = owing;
     if (more || !kept.length) olderFrom = r.next;
     flow(() => [...$('entries').children, $('entries-more')], () => {
       $('entries').replaceChildren(...(more ? [...kept, ...rows] : [...rows, ...kept]));
@@ -2745,6 +2764,18 @@ async function loadEntries(more) {
 }
 $('entries-more').addEventListener('click', () => loadEntries(true));
 
+/** Danh sách đang hiện là các khoản nợ, không nối tiếp được với danh sách đầy đủ. */
+let wasOwing = false;
+function drawOwing({ count, total, names }) {
+  oweNames = names;
+  if (!count) onlyOwing = false;
+  $('owing').hidden = !count;
+  $('owing').setAttribute('aria-pressed', onlyOwing);
+  $('owing').replaceChildren($('owe').querySelector('svg').cloneNode(true), el('span', 'grow', 'Đang nợ bạn ' + money(total)),
+    el('small', '', onlyOwing ? 'Xem tất cả' : 'Xem ' + count + ' khoản'));
+}
+$('owing').addEventListener('click', () => { onlyOwing = !onlyOwing; loadEntries(); });
+
 function pastNote(text, bad) {
   $('past-note').className = bad ? 'bad' : '';
   $('past-note').textContent = text;
@@ -2755,6 +2786,7 @@ function drawPast(e) {
   $('past-now').textContent = [versionName(e.now), e.now.source && sourceName(e.now), STATUS[e.status]].filter(Boolean).join(' · ');
   $('past-mark').hidden = !e.canMark;
   if (!marking) $('unposted').checked = e.unposted;
+  drawOwe(e);
   const steps = e.steps.map((s) => {
     const li = el('li', ['failed', 'gave_up', 'edit_failed'].includes(s.action) ? 'bad' : '',
       el('div', 'grow', stepText(s, e.now), el('small', '', timeOf(s.at) + (s.before ? ' · thành ' + versionName(s.after, e.now) : ''))));
@@ -2805,6 +2837,76 @@ $('unposted').addEventListener('change', async () => {
   if (row) row.replaceWith(entryRow(now));
   loadMonth();
 });
+
+/** Ai đang nợ khoản này. Bật là xong; tên và số nợ muốn ghi thì ghi, mặc định là cả khoản. */
+function drawOwe(e) {
+  const o = e.owe;
+  const open = o && !o.paid;
+  $('owe').hidden = !e.canOwe;
+  $('owe').classList.toggle('on', Boolean(open));
+  $('owe-on').parentNode.hidden = Boolean(o && o.paid);
+  $('owe-more').hidden = !open;
+  $('owe-paid').hidden = !o || open;
+  if (!oweBusy) {
+    for (const n of $('owe').querySelectorAll('button,input')) n.disabled = false;
+    $('owe-on').checked = Boolean(o);
+  }
+  if (!o) return;
+  const [title, note] = $('owe-paid').children;
+  title.textContent = (o.who ? o.who + ' đã trả ' : 'Đã trả ') + money(o.amount);
+  note.textContent = 'Đã thêm vào Thu nhập. Khoản chi giữ nguyên ' + money(e.now.amount) + '.';
+  $('owe-part').textContent = o.amount === e.now.amount ? 'Cả khoản, chạm số để sửa' : 'Trong khoản ' + money(e.now.amount);
+  // Danh sách tự làm mới trong lúc đang gõ thì giữ chữ đang gõ.
+  if (document.activeElement !== $('owe-amount')) $('owe-amount').value = money(o.amount);
+  const names = oweNames.includes(o.who) || !o.who ? oweNames : [o.who, ...oweNames].slice(0, 3);
+  $('owe-names').replaceChildren(...names.map((n) => {
+    // Chạm lại tên đang chọn thì bỏ tên.
+    const b = action(n, () => changeOwe('owe', { on: true, who: n === o.who ? '' : n }));
+    b.setAttribute('aria-pressed', n === o.who);
+    return b;
+  }));
+}
+async function changeOwe(path, change) {
+  const e = past;
+  if (!e) return;
+  if (oweBusy) { oweNext = { id: e.id, path, change }; return; }
+  oweBusy = true;
+  const slow = change.paid === false;
+  pastNote(slow ? 'Đang hoàn tác, có thể mất nửa phút…' : '');
+  if ('paid' in change) for (const n of $('owe').querySelectorAll('button,input')) n.disabled = true;
+  let now = null;
+  let error = '';
+  try {
+    now = await api(path, { id: e.id, ...change });
+  } catch (err) {
+    error = err.offline && slow ? 'Mất kết nối, chưa rõ đã hoàn tác chưa. Bạn xem lại sau ít giây.' : err.message;
+  }
+  oweBusy = false;
+  const next = oweNext;
+  oweNext = null;
+  if (!inside() || !may('thang')) return;
+  if (past && past.id === e.id) { drawPast(now || past); pastNote(error, Boolean(error)); }
+  else { if (past) drawPast(past); if (error) toast(error); }
+  if (error) return;
+  if (change.who && !oweNames.includes(change.who)) oweNames = [change.who, ...oweNames].slice(0, 3);
+  const row = document.querySelector('#entries [data-id="' + e.id + '"]');
+  if (row) row.replaceWith(entryRow(now));
+  if (change.paid) { toast('Thu nhập thêm ' + money(now.owe.amount) + ', tiền hoàn' + (now.owe.who && ' ' + now.owe.who)); flush(); }
+  // Trả hay hoàn tác thì thu nhập của tháng cũng đổi.
+  if (next && past && past.id === next.id) { changeOwe(next.path, next.change); return; }
+  if ('paid' in change) loadMonth(); else loadEntries();
+}
+$('owe-on').addEventListener('change', () => changeOwe('owe', { on: $('owe-on').checked }));
+$('owe-pay').addEventListener('click', () => changeOwe('owe-paid', { paid: true }));
+$('owe-unpay').addEventListener('click', () => changeOwe('owe-paid', { paid: false }));
+$('owe-amount').addEventListener('focus', () => $('owe-amount').select());
+$('owe-amount').addEventListener('change', () => changeOwe('owe', { on: true, amount: $('owe-amount').value.trim() || null }));
+$('owe-other').addEventListener('change', () => {
+  const who = $('owe-other').value.trim();
+  $('owe-other').value = '';
+  if (who) changeOwe('owe', { on: true, who });
+});
+for (const id of ['owe-amount', 'owe-other']) $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') $(id).blur(); });
 
 async function goBack(s) {
   if (reverting) return;

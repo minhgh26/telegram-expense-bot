@@ -86,6 +86,7 @@ export async function enqueue(
   db: D1Database, chatId: number, entry: QueuedEntry & { entryId: string }, webId?: string,
   action: 'received' | 'restored' = 'received',
   extra?: ReceivedExtra,
+  also: D1PreparedStatement[] = [],
 ): Promise<boolean> {
   await ensureQueueTables(db);
   try {
@@ -94,6 +95,7 @@ export async function enqueue(
       db.prepare('INSERT INTO outbox (chat_id, payload_json, created_at) VALUES (?, ?, ?)')
         .bind(chatId, JSON.stringify(entry), Date.now()),
       eventStatement(db, { entryId: entry.entryId, chatId, action, detail: extra ? { ...entry, ...extra, webId } : entry }),
+      ...also,
     ]);
     return true;
   } catch (err) {

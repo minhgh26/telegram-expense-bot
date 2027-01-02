@@ -5,6 +5,7 @@ import { drainQueue, SOON, WHILE_CONNECTED } from '../handlers/outbox';
 import { acceptEntry } from '../handlers/write';
 import { type EntryHistory, entryHistory, listHistory, listSaid, versionAt } from '../history';
 import { loadNote, noteAtHand } from '../note';
+import { listOwing, owesOf, payOwe, saveOwe, unpayOwe } from '../owe';
 import { countQueued } from '../queue';
 import { sendMessage } from '../telegram/api';
 import { canMark, setUnposted, unpostedIds } from '../unposted';
@@ -137,7 +138,8 @@ const PAGE_ROUTES: Record<Page, ReadonlySet<string>> = {
   anh: new Set(['GET slips', 'GET slip-image', 'GET top-categories', 'POST slip-read', 'POST slip-edit', 'POST slip-drop',
     'POST slip-save', 'POST flush']),
   // Tin cũ ở ô chat là danh sách khoản đã ghi, nên theo khoá của trang này chứ không theo trang Ghi khoản.
-  thang: new Set(['GET month', 'GET said', 'GET history', 'GET due', 'POST history-back', 'POST unposted', 'POST logout']),
+  thang: new Set(['GET month', 'GET said', 'GET history', 'GET due', 'POST history-back', 'POST unposted', 'POST owe', 'POST owe-paid',
+    'POST logout']),
 };
 const mayDo = (free: string[], route: string) =>
   WHILE_LOCKED.has(route) || free.some((page) => Object.hasOwn(PAGE_ROUTES, page) && PAGE_ROUTES[page as Page].has(route));
@@ -186,13 +188,17 @@ async function saveQuick(env: Env, req: Request, chatId: number): Promise<Respon
 }
 
 const HISTORY_ID = /^w-[0-9a-f]{8}$/;
-const publicHistory = (e: EntryHistory, marks: Set<string>) => {
-  const { chatId: _chat, ...shown } = e;
-  return { ...shown, canMark: canMark(e), unposted: marks.has(e.id) };
-};
+async function publicHistory(env: Env, entries: EntryHistory[]) {
+  const [marks, owes] = await Promise.all([unpostedIds(env.DB), owesOf(env.DB, entries)]);
+  return entries.map(({ chatId: _chat, ...shown }, i) => ({
+    ...shown, canMark: canMark(entries[i]!), unposted: marks.has(shown.id), ...owes.get(shown.id)!,
+  }));
+}
 
 const CURSOR = /^\d{1,15}$/;
-/** `?id=` một khoản; `?before=` trang cũ hơn; không có gì thì các khoản mới nhất. */
+/** D1 nhận tối đa 100 tham số một câu lệnh. */
+const MAX_OWING = 90;
+/** `?id=` một khoản; `?before=` trang cũ hơn; `?owe=1` các khoản đang nợ; không có gì thì các khoản mới nhất. */
 async function history(env: Env, query: URLSearchParams): Promise<Response> {
   const id = query.get('id');
   const before = query.get('before');
@@ -201,11 +207,16 @@ async function history(env: Env, query: URLSearchParams): Promise<Response> {
   }
   if (id !== null) {
     const e = await entryHistory(env.DB, id);
-    return e ? json(publicHistory(e, await unpostedIds(env.DB))) : fail('Không có khoản này.', 404);
+    return e ? json((await publicHistory(env, [e]))[0]) : fail('Không có khoản này.', 404);
+  }
+  // Các khoản đang nợ nằm rải ở nhiều trang, nên trang đầu kèm luôn tổng của chúng.
+  const owing = before === null ? await listOwing(env.DB) : null;
+  const sum = owing && { owing: { count: owing.entries.length, total: owing.total, names: owing.names } };
+  if (owing && query.get('owe') === '1') {
+    return json({ entries: await publicHistory(env, owing.entries.slice(0, MAX_OWING)), next: null, ...sum });
   }
   const { entries, next } = await listHistory(env.DB, before === null ? null : Number(before));
-  const marks = await unpostedIds(env.DB);
-  return json({ entries: entries.map((e) => publicHistory(e, marks)), next });
+  return json({ entries: await publicHistory(env, entries), next, ...sum });
 }
 
 /** Đánh dấu một khoản là chưa bút toán, hoặc bỏ dấu. Chỉ đổi kỳ sao kê mà khoản được tính vào. */
@@ -219,6 +230,27 @@ async function markUnposted(env: Env, req: Request): Promise<Response> {
   if (!canMark(e)) return fail('Khoản này không tính vào thẻ hay ví nào.', 409);
   await setUnposted(env.DB, id, unposted);
   return json({ ok: true });
+}
+
+/** Dấu nợ của một khoản chi. Trả về khoản sau khi đổi. */
+async function changeOwe(
+  env: Env, req: Request, chatId: number, ctx: ExecutionContext | undefined, route: 'owe' | 'owe-paid',
+): Promise<Response> {
+  const body = await readBody(req) ?? {};
+  const { id, paid } = body;
+  if (typeof id !== 'string' || !HISTORY_ID.test(id)) return fail('Yêu cầu không hợp lệ.', 400);
+  let r: { error: string; status: number } | { tell: (() => Promise<void>) | null } | null;
+  if (route === 'owe') r = await saveOwe(env.DB, id, body);
+  else if (paid === true) r = await payOwe(env, chatId, id);
+  else if (paid === false) {
+    const undo = unpayOwe(env, id);
+    // Đóng trang giữa chừng thì việc sửa Excel vẫn chạy nốt.
+    ctx?.waitUntil(undo.catch(() => {}));
+    r = await undo;
+  } else return fail('Yêu cầu không hợp lệ.', 400);
+  if (r && 'error' in r) return fail(r.error, r.status);
+  if (r?.tell) await moveSoon(env, ctx, r.tell);
+  return json((await publicHistory(env, [(await entryHistory(env.DB, id))!]))[0]);
 }
 
 /**
@@ -319,6 +351,8 @@ export async function handleWeb(req: Request, env: Env, ctx?: ExecutionContext):
       }
       case 'POST history-back': return await goBack(env, req, ctx);
       case 'POST unposted': return await markUnposted(env, req);
+      case 'POST owe': return await changeOwe(env, req, chatId, ctx, 'owe');
+      case 'POST owe-paid': return await changeOwe(env, req, chatId, ctx, 'owe-paid');
       case 'GET due': return json(await dueOverview(env));
       case 'POST due-set': {
         const r = await saveDue(env, chatId, await readBody(req));
