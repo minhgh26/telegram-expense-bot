@@ -7,6 +7,7 @@ import { type EntryHistory, entryHistory, listHistory, listSaid, versionAt } fro
 import { loadNote, noteAtHand } from '../note';
 import { countQueued } from '../queue';
 import { sendMessage } from '../telegram/api';
+import { canMark, setUnposted, unpostedIds } from '../unposted';
 import { deviceOf, keyAlert, loginAlert, logoutAllButton } from '../telegram/web';
 import { CLIENT_JS } from './client';
 import { addQuick, cleanText, frequentEntries, hideQuick, readEntry, saveOrder, topCategories } from './entry';
@@ -136,7 +137,7 @@ const PAGE_ROUTES: Record<Page, ReadonlySet<string>> = {
   anh: new Set(['GET slips', 'GET slip-image', 'GET top-categories', 'POST slip-read', 'POST slip-edit', 'POST slip-drop',
     'POST slip-save', 'POST flush']),
   // Tin cũ ở ô chat là danh sách khoản đã ghi, nên theo khoá của trang này chứ không theo trang Ghi khoản.
-  thang: new Set(['GET month', 'GET said', 'GET history', 'GET due', 'POST history-back', 'POST logout']),
+  thang: new Set(['GET month', 'GET said', 'GET history', 'GET due', 'POST history-back', 'POST unposted', 'POST logout']),
 };
 const mayDo = (free: string[], route: string) =>
   WHILE_LOCKED.has(route) || free.some((page) => Object.hasOwn(PAGE_ROUTES, page) && PAGE_ROUTES[page as Page].has(route));
@@ -185,7 +186,10 @@ async function saveQuick(env: Env, req: Request, chatId: number): Promise<Respon
 }
 
 const HISTORY_ID = /^w-[0-9a-f]{8}$/;
-const publicHistory = ({ chatId: _chat, ...e }: EntryHistory) => e;
+const publicHistory = (e: EntryHistory, marks: Set<string>) => {
+  const { chatId: _chat, ...shown } = e;
+  return { ...shown, canMark: canMark(e), unposted: marks.has(e.id) };
+};
 
 const CURSOR = /^\d{1,15}$/;
 /** `?id=` một khoản; `?before=` trang cũ hơn; không có gì thì các khoản mới nhất. */
@@ -197,10 +201,24 @@ async function history(env: Env, query: URLSearchParams): Promise<Response> {
   }
   if (id !== null) {
     const e = await entryHistory(env.DB, id);
-    return e ? json(publicHistory(e)) : fail('Không có khoản này.', 404);
+    return e ? json(publicHistory(e, await unpostedIds(env.DB))) : fail('Không có khoản này.', 404);
   }
   const { entries, next } = await listHistory(env.DB, before === null ? null : Number(before));
-  return json({ entries: entries.map(publicHistory), next });
+  const marks = await unpostedIds(env.DB);
+  return json({ entries: entries.map((e) => publicHistory(e, marks)), next });
+}
+
+/** Đánh dấu một khoản là chưa bút toán, hoặc bỏ dấu. Chỉ đổi kỳ sao kê mà khoản được tính vào. */
+async function markUnposted(env: Env, req: Request): Promise<Response> {
+  const { id, unposted } = await readBody(req) ?? {};
+  if (typeof id !== 'string' || !HISTORY_ID.test(id) || typeof unposted !== 'boolean') {
+    return fail('Yêu cầu không hợp lệ.', 400);
+  }
+  const e = await entryHistory(env.DB, id);
+  if (!e) return fail('Không có khoản này.', 404);
+  if (!canMark(e)) return fail('Khoản này không tính vào thẻ hay ví nào.', 409);
+  await setUnposted(env.DB, id, unposted);
+  return json({ ok: true });
 }
 
 /**
@@ -300,6 +318,7 @@ export async function handleWeb(req: Request, env: Env, ctx?: ExecutionContext):
         return json(await listSaid(env.DB, chatId, before === null ? null : Number(before)));
       }
       case 'POST history-back': return await goBack(env, req, ctx);
+      case 'POST unposted': return await markUnposted(env, req);
       case 'GET due': return json(await dueOverview(env));
       case 'POST due-set': {
         const r = await saveDue(env, chatId, await readBody(req));

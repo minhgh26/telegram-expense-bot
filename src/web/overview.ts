@@ -6,6 +6,7 @@ import type { SheetData } from '../graph/sheet';
 import { hasWorkbook, missingWorkbookText } from '../graph/workbook-year';
 import { dueItems, setSchedule, sheetReader } from '../handlers/due';
 import { fromExcelSerial, toExcelSerial, vnToday } from '../parse/date';
+import { listUnposted } from '../unposted';
 import { type Statement, isSchedule, runningStatement } from '../parse/due';
 import { dm } from '../telegram/format';
 
@@ -50,7 +51,9 @@ export async function dueOverview(env: Env, only?: DeferredSource) {
   const now = toExcelSerial(today);
   const sources = only ? [only] : Object.keys(DEFERRED_SOURCES) as DeferredSource[];
   const configs = (await listPayDue(env.DB)).filter((c) => sources.includes(c.source));
-  const items = new Map((await dueItems(sheetReader(env), configs, today, now)).map((i) => [i.config.source, i]));
+  const items = new Map((await dueItems(
+    sheetReader(env), configs, await listUnposted(env.DB), today, now,
+  )).map((i) => [i.config.source, i]));
   const show = (s: Statement, amount: number | null) => {
     const at = (serial: number) => Math.round(Math.min(100, 100 * (serial - s.first) / (s.due - s.first)));
     return {
@@ -61,12 +64,14 @@ export async function dueOverview(env: Env, only?: DeferredSource) {
   return sources.map((source) => {
     const item = items.get(source);
     const base = { source, label: DEFERRED_SOURCES[source].label };
-    if (!item) return { ...base, rule: null, older: 0, undated: 0, statements: [] };
+    if (!item) return { ...base, rule: null, older: 0, later: 0, undated: 0, statements: [] };
     const { config: { cutoffDay, rule }, statement, amounts } = item;
     const running = runningStatement(cutoffDay, rule, statement, today);
     return {
       ...base, rule: { cutoffDay, ...rule },
       older: amounts?.older.amount ?? 0,
+      // Chưa bút toán, thuộc kỳ còn chưa bắt đầu: không nằm trong kỳ nào dưới đây.
+      later: amounts?.later ?? 0,
       undated: amounts?.unpaid.undated ?? 0,
       statements: [
         show(statement, amounts && amounts.statement.amount),

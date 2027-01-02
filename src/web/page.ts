@@ -6,7 +6,8 @@ const THEME = '#0b5d63';
 const PAPER = '#eef3f1';
 
 /** Nét vẽ 24×24 của từng nhóm và của thanh dưới cùng. */
-const ICONS: Record<CategoryKey | 'close' | 'add' | 'slip' | 'day' | 'bin' | 'chart' | 'pen' | 'left' | 'right' | 'gear' | 'send' | 'eye', string> = {
+const ICONS: Record<CategoryKey | 'close' | 'add' | 'slip' | 'day' | 'bin' | 'chart' | 'pen' | 'left' | 'right' | 'gear' | 'send' | 'wait' | 'eye', string> = {
+  wait: 'M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM12 7.5V12l3 2',
   food: 'M3 11h18a9 9 0 0 1-18 0zM8 21h8M9 7.5c0-1.6 1-1.6 1-3.2M14 7.5c0-1.6 1-1.6 1-3.2',
   eat_out: 'M7 3v18M4 3v5a3 3 0 0 0 6 0V3M17 21V3c-2.4 1-4 4-4 7.5V14h4',
   transport: 'M4 17v-5l1.8-5.2A2 2 0 0 1 7.7 5.5h8.6a2 2 0 0 1 1.9 1.3L20 12v5zM4 12h16M6 17v2.5M18 17v2.5M7.5 14.5h.01M16.5 14.5h.01',
@@ -190,6 +191,7 @@ export const HTML = `<!doctype html>
 <div id="past" popover role="dialog" aria-labelledby="past-title">
 <div class="past-head"><div class="grow"><b id="past-title"></b><small id="past-now"></small></div><button type="button" id="past-close" aria-label="Đóng">${icon('close')}</button></div>
 <p id="past-note" role="status"></p>
+<label id="past-mark" hidden>${icon('wait')}<span class="grow">Chưa bút toán<small>Tính sang kỳ sao kê sau</small></span><input type="checkbox" id="unposted" role="switch"></label>
 <ol id="past-steps"></ol>
 </div>
 <div id="due-sheet" popover role="dialog" aria-labelledby="due-name"></div>
@@ -508,6 +510,19 @@ button:disabled{opacity:.55}
 .past-head{display:flex;align-items:center;gap:12px}
 #past-title{font-size:17px}
 #past-close{display:grid;place-items:center;flex:none;width:44px;padding:0;margin-right:-10px;background:none;box-shadow:none;color:var(--muted)}
+/* Màu cam của đoạn từ ngày chốt tới hạn trả: khoản này nằm bên kia ngày chốt. */
+.unposted{display:inline-flex;align-items:center;gap:4px;margin-left:7px;padding:1px 8px 1px 5px;border-radius:10px;background:color-mix(in srgb,#d9640d 14%,var(--card));color:color-mix(in srgb,#a34a06,#fff var(--lift));font-size:12px;font-weight:600;line-height:18px;white-space:nowrap;vertical-align:middle}
+.unposted svg{width:13px;height:13px;stroke-width:2.2}
+#past-mark{display:flex;align-items:center;gap:12px;margin-top:12px;padding:10px 12px;border-radius:14px;background:var(--track);font-weight:600;cursor:pointer;transition:background .2s}
+#past-mark small{font-weight:400}
+#past-mark svg{flex:none;width:22px;height:22px;color:var(--muted);transition:color .2s}
+#past-mark:has(:checked){background:color-mix(in srgb,#d9640d 14%,var(--card))}
+#past-mark:has(:checked) svg{color:color-mix(in srgb,#a34a06,#fff var(--lift))}
+#past #past-mark :checked{background:#d9640d}
+#due-sheet .later+small{margin-top:10px}
+#due-sheet .later{display:flex;align-items:center;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--rule)}
+#due-sheet .later .unposted{margin:0}
+#due-sheet .later small{flex:1}
 #past-note{margin:8px 0 0;padding:9px 12px;border-radius:12px;background:var(--track);font-size:14px}
 #past-note:empty{display:none}
 #settings{padding:calc(18px + env(safe-area-inset-top)) 14px 14px}
@@ -528,11 +543,11 @@ button:disabled{opacity:.55}
 #lock-pages legend{padding:0;font-size:14px;font-weight:600;color:var(--muted)}
 #lock-pages .lock-row{min-height:48px}
 #lock-pages small{display:block;padding:8px 0;color:var(--muted);font-size:13px;border-bottom:1px solid var(--rule)}
-#lock-form [role=switch]{appearance:none;flex:none;position:relative;width:50px;height:30px;margin:0;border-radius:15px;background:color-mix(in srgb,var(--ink) 28%,var(--card));cursor:pointer;transition:background .2s}
-#lock-form [role=switch]::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:translate .2s}
-#lock-form [role=switch]:checked{background:var(--brand2)}
-#lock-form [role=switch]:checked::after{translate:20px}
-#lock-form :is([role=switch],#lock-minutes):focus-visible{outline:3px solid var(--brand2);outline-offset:2px}
+:is(#lock-form,#past) [role=switch]{appearance:none;flex:none;position:relative;width:50px;height:30px;margin:0;border-radius:15px;background:color-mix(in srgb,var(--ink) 28%,var(--card));cursor:pointer;transition:background .2s}
+:is(#lock-form,#past) [role=switch]::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:translate .2s}
+:is(#lock-form,#past) [role=switch]:checked{background:var(--brand2)}
+:is(#lock-form,#past) [role=switch]:checked::after{translate:20px}
+:is(#lock-form,#past) :is([role=switch],#lock-minutes):focus-visible{outline:3px solid var(--brand2);outline-offset:2px}
 #lock-enrol{flex:none;background:var(--track);box-shadow:none;font-size:14px;font-weight:600}
 #lock-save{width:100%;margin:14px 0 0}
 #past-note.bad{color:var(--bad);font-weight:600}

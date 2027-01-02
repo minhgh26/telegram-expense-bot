@@ -2417,7 +2417,7 @@ function drawDues(dues) {
       !s.closed ? 'Chưa chốt, hạn ' + s.due
         : (s.amount ? 'Cần trả ' + money(s.amount) + ', hạn ' : 'Hạn ') + s.due + ', ' + leftText(s))];
     if (d.older) notes.push(el('small', 'soon', 'Kỳ trước còn ' + money(d.older)));
-    const total = unread ? null : d.statements.reduce((sum, one) => sum + one.amount, d.older);
+    const total = unread ? null : d.statements.reduce((sum, one) => sum + one.amount, d.older + d.later);
     return el('li', '', dueRow(d, notes, [el('b', 'sum', sumText(total))], () => openDue(d)));
   }), el('li', 'note', el('small', '', set.length ? 'Cộng từ khoản đã ghi, chưa gồm phí và lãi. Đối chiếu với app trước khi trả.'
     : 'Chưa đặt ngày sao kê nào. Bạn đặt ở trang Cài đặt.')));
@@ -2438,10 +2438,11 @@ function openDue(d) {
   });
   const notes = [];
   if (d.older) notes.push('Các kỳ trước còn ' + money(d.older) + '. Trả rồi thì gửi /han cho bot và bấm Đã trả hết.');
+  const later = d.later ? [el('div', 'later', unpostedTag(), el('small', '', 'tính sang kỳ sau'), el('b', 'sum', money(d.later)))] : [];
   if (d.undated) notes.push('Chưa tính ' + money(d.undated) + ' của các khoản thiếu ngày.');
   const go = action('Sửa ngày sao kê', () => { sheet.hidePopover(); dueOpen = d.source; location.hash = '#cai-dat'; });
   go.className = 'due-go';
-  sheet.replaceChildren(el('div', 'past-head', dot(d), name, close), ...periods, ...notes.map((t) => el('small', '', t)), go);
+  sheet.replaceChildren(el('div', 'past-head', dot(d), name, close), ...periods, ...later, ...notes.map((t) => el('small', '', t)), go);
   sheet.showPopover();
   motion(sheet, [{ opacity: 0, translate: wide.matches ? '0 10px' : '0 40px' }, {}], 220, { easing: 'ease-out' });
 }
@@ -2662,6 +2663,7 @@ let past = null;
 let entriesAsk = 0;
 let olderFrom = null;
 let reverting = false;
+let marking = false;
 const clock = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
 const timeOf = (at) => {
   const p = Object.fromEntries(clock.formatToParts(at).map((x) => [x.type, x.value]));
@@ -2698,11 +2700,14 @@ function stepText(s, now) {
   }
 }
 
+const unpostedTag = () => el('span', 'unposted', $('past-mark').querySelector('svg').cloneNode(true), 'chưa bút toán');
 function entryRow(e) {
   const edits = e.steps.filter((s) => s.before).length;
+  // Đã bút toán là mặc định nên không ghi gì.
+  const posting = e.canMark && e.unposted && unpostedTag();
   const notes = [dayOf(e.now), STATUS[e.status], edits && 'đã sửa ' + edits + ' lần'].filter(Boolean).join(' · ');
   const b = el('button', e.status, categoryBadge(groupName(e.now.category)),
-    el('span', 'grow', el('b', '', e.now.description), el('small', '', notes)), el('span', 'sum', money(e.now.amount)));
+    el('span', 'grow', el('b', '', e.now.description), el('small', '', notes, ...(posting ? [' ', posting] : []))), el('span', 'sum', money(e.now.amount)));
   b.type = 'button';
   b.addEventListener('click', () => openPast(e));
   const li = el('li', '', b);
@@ -2748,6 +2753,8 @@ function drawPast(e) {
   past = e;
   $('past-title').textContent = e.now.description;
   $('past-now').textContent = [versionName(e.now), e.now.source && sourceName(e.now), STATUS[e.status]].filter(Boolean).join(' · ');
+  $('past-mark').hidden = !e.canMark;
+  if (!marking) $('unposted').checked = e.unposted;
   const steps = e.steps.map((s) => {
     const li = el('li', ['failed', 'gave_up', 'edit_failed'].includes(s.action) ? 'bad' : '',
       el('div', 'grow', stepText(s, e.now), el('small', '', timeOf(s.at) + (s.before ? ' · thành ' + versionName(s.after, e.now) : ''))));
@@ -2772,6 +2779,32 @@ function openPast(e) {
 }
 $('past-close').addEventListener('click', () => $('past').hidePopover());
 $('past').addEventListener('toggle', (e) => { if (e.newState === 'closed' && !reverting) past = null; });
+
+/** Chưa bút toán thì khoản nằm ở kỳ sao kê sau; tổng chưa trả và sổ Excel không đổi. */
+$('unposted').addEventListener('change', async () => {
+  const e = past;
+  if (!e || marking) return;
+  const unposted = $('unposted').checked;
+  marking = true;
+  $('unposted').disabled = true;
+  let error = '';
+  try {
+    await api('unposted', { id: e.id, unposted });
+  } catch (err) {
+    error = err.message;
+  }
+  marking = false;
+  $('unposted').disabled = false;
+  if (!inside() || !may('thang')) return;
+  // Danh sách có thể vừa được làm mới trong lúc chờ: giữ bản mới nhất của khoản.
+  const now = { ...(past && past.id === e.id ? past : e), unposted: error ? e.unposted : unposted };
+  if (past && past.id === e.id) { drawPast(now); pastNote(error, Boolean(error)); }
+  else { if (past) drawPast(past); if (error) toast(error); }
+  if (error) return;
+  const row = document.querySelector('#entries [data-id="' + e.id + '"]');
+  if (row) row.replaceWith(entryRow(now));
+  loadMonth();
+});
 
 async function goBack(s) {
   if (reverting) return;

@@ -184,7 +184,8 @@ export async function listHistory(
   };
 }
 
-async function historiesOf(db: D1Database, ids: string[]): Promise<Map<string, EntryHistory>> {
+export async function historiesOf(db: D1Database, ids: string[]): Promise<Map<string, EntryHistory>> {
+  await ensureQueueTables(db);
   const found = new Map<string, EntryHistory>();
   if (!ids.length) return found;
   const { results } = await db.prepare(
