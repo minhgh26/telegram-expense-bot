@@ -1407,11 +1407,12 @@ describe('mã chạy trong trình duyệt', () => {
   it('đúng cú pháp, không có đường chèn HTML, không lưu gì trên máy', () => {
     expect(() => new Function(CLIENT_JS)).not.toThrow();
     expect(CLIENT_JS).not.toMatch(/innerHTML|outerHTML|insertAdjacent|document\.write|eval\(|sessionStorage/);
-    // Chỉ được nhớ cách xem tab Ảnh, và lựa chọn ẩn cột tháng này, không nhớ số liệu.
+    // Chỉ được nhớ cách xem tab Ảnh, lựa chọn ẩn số đã chi hay tiền vào, và ẩn cột tháng này, không nhớ số liệu.
     expect([...CLIENT_JS.matchAll(/localStorage\.\w+\([^)]*\)/g)].map((m) => m[0])).toEqual([
       "localStorage.getItem(VIEW)", "localStorage.setItem(VIEW, 'ngay')", "localStorage.removeItem(VIEW)",
+      "localStorage.getItem(key)", "localStorage.setItem(key, '1')", "localStorage.removeItem(key)",
       "localStorage.getItem(FOLD)", "localStorage.setItem(FOLD, '1')", "localStorage.removeItem(FOLD)"]);
-    expect(CLIENT_JS.match(/localStorage[.[]/g)).toHaveLength(6);
+    expect(CLIENT_JS.match(/localStorage[.[]/g)).toHaveLength(9);
   });
 
   it('màu app đã cài trùng nền trang, để bàn phím trượt lên không lộ mảng màu khác', () => {

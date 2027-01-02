@@ -163,6 +163,7 @@ bằng **Chrome**, đăng nhập, rồi menu ⋮ > **Thêm vào màn hình chín
   lấy lại khoản đã hoàn tác hay đã xoá. Chỗ bạn sửa tay trong Excel hiện sau vài phút. Chỉ có khoản ghi từ 26/12/2026.
 - **Tháng này:** tổng chi, so cùng kỳ tháng trước, chi theo nhóm, số chưa trả và hạn của thẻ, ví. Trên máy tính phần
   này nằm cạnh ô ghi; nút ở góc phải trên ẩn hoặc hiện nó, máy đó nhớ lựa chọn cho lần sau.
+  Con mắt cạnh "Đã chi" và con mắt cạnh "Tiền vào và để dành" ẩn hoặc hiện riêng từng phần, máy cũng nhớ. Các số khác vẫn hiện.
 
 - **Khoá vân tay:** mở trang phải quét vân tay, rời trang 5 phút thì quét lại. Đăng nhập bằng mã xong, trang mời cài vân
   tay cho máy đó. Tab **Cài đặt** để tắt, bật hoặc đặt số phút (0 đến 1440); `0` là rời màn hình thì
