@@ -22,7 +22,7 @@ này: gõ `/web`, bot gửi **mã đăng nhập** vào chat riêng, mã đổi l
 - Mỗi yêu cầu đều kiểm lại tài khoản còn trong `ALLOWED_CHAT_ID`. Lệnh ghi phải đúng `Origin`: worker
   khác cùng tên miền `*.workers.dev` của tài khoản vẫn bị chặn.
 - CSP chỉ cho chạy script của chính trang; chữ từ Excel luôn hiện dạng chữ, không bao giờ là HTML.
-- Trang không lưu số liệu trên máy, chỉ nhớ dấu có/không cho các lựa chọn ẩn cột tháng này, ẩn số đã chi và ẩn số thu nhập. Service worker chỉ chuyển ảnh được chia sẻ vào trang và giữ sẵn khung trang (ba file tĩnh), không lưu ảnh hay số liệu (ADR-0004).
+- Trang không lưu số liệu trên máy, chỉ nhớ dấu có/không cho các lựa chọn ẩn cột tháng này, ẩn số đã chi và ẩn phần tiền vào và để dành. Service worker chỉ chuyển ảnh được chia sẻ vào trang và giữ sẵn khung trang (ba file tĩnh), không lưu ảnh hay số liệu (ADR-0004).
 
 ## Rủi ro còn lại
 

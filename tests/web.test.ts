@@ -1376,7 +1376,7 @@ describe('mã chạy trong trình duyệt', () => {
   it('đúng cú pháp, không có đường chèn HTML, không lưu gì trên máy', () => {
     expect(() => new Function(CLIENT_JS)).not.toThrow();
     expect(CLIENT_JS).not.toMatch(/innerHTML|outerHTML|insertAdjacent|document\.write|eval\(|sessionStorage/);
-    // Chỉ được nhớ cách xem tab Ảnh, lựa chọn ẩn số chi hay thu, và ẩn cột tháng này, không nhớ số liệu.
+    // Chỉ được nhớ cách xem tab Ảnh, lựa chọn ẩn số đã chi hay tiền vào, và ẩn cột tháng này, không nhớ số liệu.
     expect([...CLIENT_JS.matchAll(/localStorage\.\w+\([^)]*\)/g)].map((m) => m[0])).toEqual([
       "localStorage.getItem(VIEW)", "localStorage.setItem(VIEW, 'ngay')", "localStorage.removeItem(VIEW)",
       "localStorage.getItem(key)", "localStorage.setItem(key, '1')", "localStorage.removeItem(key)",

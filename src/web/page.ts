@@ -32,6 +32,10 @@ const ICONS: Record<CategoryKey | 'close' | 'add' | 'slip' | 'day' | 'bin' | 'ch
 const icon = (name: keyof typeof ICONS) =>
   `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
 
+/** Con mắt ẩn hiện số; gạch chéo hiện khi đang ẩn. */
+const eye = (id: string) =>
+  `<button type="button" class="eye" id="${id}">${icon('eye').replace('</svg>', '<path class="slash" d="M4.5 4.5l15 15"/></svg>')}</button>`;
+
 const radios = (name: string, items: [value: string, label: string, attrs?: string, mark?: string][]) =>
   items.map(([value, label, attrs = '', mark = ''], i) =>
     `<label class="pick ${value || 'now'}"><input type="radio" name="${name}" id="${name}-${value || 'none'}" value="${value}"${i ? '' : ' checked'}${attrs}><span>${mark}<em>${label}</em></span></label>`,
@@ -145,14 +149,14 @@ export const HTML = `<!doctype html>
 
 <main id="month" hidden>
   <section class="hero">
-    <div class="eye-line"><h1 id="month-title">Tháng này</h1><button type="button" class="eye" id="eye-chi">${icon('eye').replace('</svg>', '<path class="slash" d="M4.5 4.5l15 15"/></svg>')}</button></div>
+    <div class="eye-line"><h1 id="month-title">Tháng này</h1>${eye('eye-chi')}</div>
     <p id="total" class="total">…</p>
     <p id="compare"></p>
   </section>
   <section class="card"><h2>Thẻ và ví chưa trả</h2><ul id="due" class="dues"></ul></section>
   <section class="card"><h2>Theo nhóm</h2><ul id="spend" class="bars"></ul></section>
   <section class="card wide" id="history" hidden><h2>Khoản đã ghi</h2><ul id="entries"></ul><button type="button" id="entries-more" hidden>Xem thêm</button></section>
-  <section class="card wide"><h2>Tiền vào và để dành</h2><div id="others" class="rows"></div></section>
+  <section class="card wide"><div class="eye-line"><h2>Tiền vào và để dành</h2>${eye('eye-thu')}</div><div id="others" class="rows"></div></section>
   <section class="foot"><button id="reload" type="button">Tải lại</button><button id="logout" type="button">Đăng xuất</button></section>
 </main>
 
@@ -550,7 +554,7 @@ button:disabled{opacity:.55}
 .eye svg{width:20px;height:20px}
 .eye .slash{opacity:0}
 .eye[aria-pressed=true] .slash{opacity:1}
-.rows .eye{color:var(--muted)}
+.card .eye{margin-top:-20px;color:var(--muted)}
 #compare{display:inline-block;margin-top:10px;padding:6px 12px;border-radius:10px;background:rgb(255 255 255/.15);font-size:14px}
 #compare:empty{display:none}
 section.card{margin:12px 14px 0;padding:14px 16px;border-radius:18px;background:var(--card);box-shadow:var(--shade)}

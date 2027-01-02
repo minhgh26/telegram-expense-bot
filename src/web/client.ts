@@ -3,7 +3,7 @@
  * dự án chỉ có một module. Không dùng dấu ` và ${ ở trong.
  *
  * Mọi chữ lấy từ máy chủ đi qua `textContent`: không có innerHTML, CSP cũng chặn. Không lưu gì
- * vào localStorage, trừ lựa chọn ẩn cột tháng này, ẩn số chi hay thu, cách xem tab Ảnh và chiều cao bàn phím của máy.
+ * vào localStorage, trừ lựa chọn ẩn cột tháng này, ẩn số đã chi hay tiền vào, cách xem tab Ảnh và chiều cao bàn phím của máy.
  */
 export const CLIENT_JS = String.raw`'use strict';
 {
@@ -72,8 +72,6 @@ function clearMonth() {
   $('total').textContent = '…';
   delete $('total').dataset.value;
   $('compare').textContent = '';
-  incomeEye.node.textContent = '';
-  delete incomeEye.node.dataset.value;
 }
 function clearFrequent() {
   $('frequent-list').replaceChildren();
@@ -2555,20 +2553,19 @@ function dueEditor(d, onSaved) {
 }
 
 // ── Con mắt ẩn hiện số ─────────────────────────────────────
-// Mỗi con mắt giữ một số. Máy chỉ nhớ đang ẩn hay hiện, không nhớ số tiền.
+// Mỗi con mắt giữ các số trong "nodes". Máy chỉ nhớ đang ẩn hay hiện, không nhớ số tiền.
 const MASK = '••••••';
-function makeEye(key, name, button, node) {
+function makeEye(key, name, button, nodes) {
   let off = false;
   try { off = localStorage.getItem(key) === '1'; } catch { /* trình duyệt chặn: mỗi lần mở lại hiện như thường */ }
   const eye = {
-    button, node,
     get off() { return off; },
-    /** Chưa tải xong thì chưa có số, giữ nguyên chữ đang hiện. */
     draw() {
       button.setAttribute('aria-pressed', off);
       button.setAttribute('aria-label', 'Ẩn số ' + name);
       button.title = (off ? 'Hiện' : 'Ẩn') + ' số ' + name;
-      if (node.dataset.value) node.textContent = off ? MASK : money(node.dataset.value);
+      // Chưa tải xong thì chưa có số, giữ nguyên chữ đang hiện.
+      for (const n of nodes()) if (n.dataset.value) n.textContent = off ? MASK : money(n.dataset.value);
     },
   };
   button.addEventListener('click', () => {
@@ -2579,14 +2576,8 @@ function makeEye(key, name, button, node) {
   eye.draw();
   return eye;
 }
-const spentEye = makeEye('an-chi', 'đã chi', $('eye-chi'), $('total'));
-const incomeEye = makeEye('an-thu', 'thu nhập', $('eye-chi').cloneNode(true), el('b'));
-incomeEye.button.id = 'eye-thu';
-function incomeRow(n) {
-  incomeEye.node.dataset.value = n;
-  incomeEye.draw();
-  return el('div', '', categoryBadge('Thu nhập'), el('div', 'pair', el('span', '', 'Thu nhập', incomeEye.button), incomeEye.node));
-}
+const spentEye = makeEye('an-chi', 'đã chi', $('eye-chi'), () => [$('total')]);
+const savedEye = makeEye('an-thu', 'tiền vào và để dành', $('eye-thu'), () => $('others').querySelectorAll('b'));
 
 /** Số tổng chạy từ số cũ tới số mới. */
 let counting = 0;
@@ -2643,8 +2634,12 @@ async function loadMonth() {
     flow(() => [...$('spend').children], () => $('spend').replaceChildren(...spend), { key: (n) => n.dataset.id });
     if (!m.spend.length) $('spend').append(el('li', '', 'Tháng này chưa có khoản chi nào.'));
     const first = !$('others').children.length;
-    $('others').replaceChildren(incomeRow(m.income), ...m.others.map(([l, n]) =>
-      el('div', '', categoryBadge(l), pair('div', l, money(n)))));
+    $('others').replaceChildren(...[['Thu nhập', m.income], ...m.others].map(([l, n]) => {
+      const row = pair('div', l, '');
+      row.querySelector('b').dataset.value = n;
+      return el('div', '', categoryBadge(l), row);
+    }));
+    savedEye.draw();
     if (first) for (const n of [...$('others').children, $('compare')]) arrive(n);
 
     const dues = await api('due');
