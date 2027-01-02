@@ -6,7 +6,8 @@ const THEME = '#0b5d63';
 const PAPER = '#eef3f1';
 
 /** Nét vẽ 24×24 của từng nhóm và của thanh dưới cùng. */
-const ICONS: Record<CategoryKey | 'close' | 'add' | 'slip' | 'day' | 'bin' | 'chart' | 'pen' | 'left' | 'right' | 'gear' | 'send' | 'wait' | 'eye', string> = {
+const ICONS: Record<CategoryKey | 'close' | 'add' | 'slip' | 'day' | 'bin' | 'chart' | 'pen' | 'left' | 'right' | 'gear' | 'send' | 'wait' | 'eye' | 'owe', string> = {
+  owe: 'M4 8h14M14.5 4.5 18 8l-3.5 3.5M20 16H6M9.5 12.5 6 16l3.5 3.5',
   wait: 'M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM12 7.5V12l3 2',
   food: 'M3 11h18a9 9 0 0 1-18 0zM8 21h8M9 7.5c0-1.6 1-1.6 1-3.2M14 7.5c0-1.6 1-1.6 1-3.2',
   eat_out: 'M7 3v18M4 3v5a3 3 0 0 0 6 0V3M17 21V3c-2.4 1-4 4-4 7.5V14h4',
@@ -156,7 +157,7 @@ export const HTML = `<!doctype html>
   </section>
   <section class="card"><h2>Thẻ và ví chưa trả</h2><ul id="due" class="dues"></ul></section>
   <section class="card"><h2>Theo nhóm</h2><ul id="spend" class="bars"></ul></section>
-  <section class="card wide" id="history" hidden><h2>Khoản đã ghi</h2><ul id="entries"></ul><button type="button" id="entries-more" hidden>Xem thêm</button></section>
+  <section class="card wide" id="history" hidden><h2>Khoản đã ghi</h2><button type="button" id="owing" hidden></button><ul id="entries"></ul><button type="button" id="entries-more" hidden>Xem thêm</button></section>
   <section class="card wide"><div class="eye-line"><h2>Tiền vào và để dành</h2>${eye('eye-thu')}</div><div id="others" class="rows"></div></section>
   <section class="foot"><button id="reload" type="button">Tải lại</button><button id="logout" type="button">Đăng xuất</button></section>
 </main>
@@ -192,6 +193,13 @@ export const HTML = `<!doctype html>
 <div class="past-head"><div class="grow"><b id="past-title"></b><small id="past-now"></small></div><button type="button" id="past-close" aria-label="Đóng">${icon('close')}</button></div>
 <p id="past-note" role="status"></p>
 <label id="past-mark" hidden>${icon('wait')}<span class="grow">Chưa bút toán<small>Tính sang kỳ sao kê sau</small></span><input type="checkbox" id="unposted" role="switch"></label>
+<div id="owe" hidden>
+<label class="owe-line">${icon('owe')}<b class="grow">Đang nợ</b><input type="checkbox" id="owe-on" role="switch"></label>
+<div id="owe-more"><label class="owe-line"><span class="grow">Số nợ<small id="owe-part"></small></span><input id="owe-amount" maxlength="20" autocomplete="off" enterkeyhint="done"></label>
+<p>Ai nợ<small>Không cần ghi cũng được</small></p><div class="owe-names"><span id="owe-names"></span><input id="owe-other" maxlength="40" autocomplete="off" enterkeyhint="done" placeholder="Tên khác" aria-label="Tên khác"></div>
+<button type="button" id="owe-pay">Đã trả</button></div>
+<div id="owe-paid"><b></b><small></small><button type="button" id="owe-unpay">Chưa trả, hoàn tác</button></div>
+</div>
 <ol id="past-steps"></ol>
 </div>
 <div id="due-sheet" popover role="dialog" aria-labelledby="due-name"></div>
@@ -225,8 +233,8 @@ export const MANIFEST = JSON.stringify({
 });
 
 export const STYLE_CSS = `
-:root{color-scheme:light dark;--brand:#0b5d63;--brand2:#0f7f7a;--on:#fff;--bg:#eef3f1;--card:#fff;--ink:#132224;--muted:#58676a;--rule:#e3e9e7;--track:#dfe8e5;--pill:#fff;--bad:#b3261e;--shade:0 1px 2px rgb(16 40 40/.07),0 2px 8px rgb(16 40 40/.05);--lift:0%}
-@media(prefers-color-scheme:dark){:root{--brand:#0b4b50;--brand2:#0d6662;--bg:#0c1314;--card:#172123;--ink:#edf3f2;--muted:#9fb0b1;--rule:#263335;--track:#1b2729;--pill:#34474a;--bad:#ff9d8f;--shade:none;--lift:45%}}
+:root{color-scheme:light dark;--brand:#0b5d63;--brand2:#0f7f7a;--on:#fff;--bg:#eef3f1;--card:#fff;--ink:#132224;--muted:#58676a;--rule:#e3e9e7;--track:#dfe8e5;--pill:#fff;--bad:#b3261e;--owe:#8a2b62;--owe-bg:#f2e0eb;--shade:0 1px 2px rgb(16 40 40/.07),0 2px 8px rgb(16 40 40/.05);--lift:0%}
+@media(prefers-color-scheme:dark){:root{--brand:#0b4b50;--brand2:#0d6662;--bg:#0c1314;--card:#172123;--ink:#edf3f2;--muted:#9fb0b1;--rule:#263335;--track:#1b2729;--pill:#34474a;--bad:#ff9d8f;--owe:#f0a3cf;--owe-bg:#3b2534;--shade:none;--lift:45%}}
 .food{--c:#c2570c}.eat_out{--c:#c0264e}.transport{--c:#1d63c9}.force{--c:#6b46c1}.other{--c:#52606d}.other_expense{--c:#a8348f}.income{--c:#15803d}.invest{--c:#0b7285}.saving{--c:#a16207}
 .hsbc{--c:#db0011}.vpb{--c:#00a651}.spl{--c:#ee4d2d}.zlp{--c:#0068ff}
 *{box-sizing:border-box;min-width:0}
@@ -519,6 +527,31 @@ button:disabled{opacity:.55}
 #past-mark:has(:checked){background:color-mix(in srgb,#d9640d 14%,var(--card))}
 #past-mark:has(:checked) svg{color:color-mix(in srgb,#a34a06,#fff var(--lift))}
 #past #past-mark :checked{background:#d9640d}
+#owe{margin-top:8px;padding:10px 12px;border-radius:14px;background:var(--track);transition:background .2s}
+#owe.on{background:var(--owe-bg)}
+#owe [hidden]{display:none}
+.owe-line{display:flex;align-items:center;gap:12px;cursor:pointer}
+.owe-line svg{flex:none;width:22px;height:22px;color:var(--muted);transition:color .2s}
+#owe.on svg{color:var(--owe)}
+#past #owe-on:checked{background:#a8327a}
+#owe-more>*{margin-top:10px}
+#owe-amount,#owe-other{min-width:0;height:44px;padding:0 12px;border:0;border-radius:12px;background:var(--card);font-size:16px}
+#owe-amount{flex:none;width:136px;text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+.owe-names{display:flex;flex-wrap:wrap;gap:8px}
+#owe-names{display:contents}
+#owe-other{flex:2 1 96px;width:96px}
+#owe button{min-height:44px;padding:0 14px;border-radius:12px;background:var(--card);box-shadow:none;color:var(--ink);font-size:15px;font-weight:600}
+#owe-names button{flex:1 1 auto;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#owe-names [aria-pressed=true]{color:var(--owe);box-shadow:inset 0 0 0 2px var(--owe)}
+#owe #owe-pay{width:100%;background:#8a2b62;color:#fff}
+#owe-unpay{width:100%;margin-top:10px}
+#owe :disabled{opacity:.55}
+#owing{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;margin:8px 0 4px;padding:6px 12px;border-radius:12px;background:var(--owe-bg);box-shadow:none;color:var(--owe);font-size:14px;font-weight:600;text-align:left}
+#owing[hidden]{display:none}
+#owing svg{flex:none;width:18px;height:18px}
+#owing small{flex:none;text-decoration:underline;text-underline-offset:3px}
+.unposted.owe{white-space:normal;background:var(--owe-bg);color:var(--owe)}
+.unposted.owe.paid{background:var(--track);color:var(--muted)}
 #due-sheet .later+small{margin-top:10px}
 #due-sheet .later{display:flex;align-items:center;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--rule)}
 #due-sheet .later .unposted{margin:0}
