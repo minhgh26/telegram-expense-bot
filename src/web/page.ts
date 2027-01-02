@@ -6,7 +6,7 @@ const THEME = '#0b5d63';
 const PAPER = '#eef3f1';
 
 /** Nét vẽ 24×24 của từng nhóm và của thanh dưới cùng. */
-const ICONS: Record<CategoryKey | 'close' | 'add' | 'slip' | 'day' | 'bin' | 'chart' | 'pen' | 'left' | 'right' | 'gear' | 'send', string> = {
+const ICONS: Record<CategoryKey | 'close' | 'add' | 'slip' | 'day' | 'bin' | 'chart' | 'pen' | 'left' | 'right' | 'gear' | 'send' | 'eye', string> = {
   food: 'M3 11h18a9 9 0 0 1-18 0zM8 21h8M9 7.5c0-1.6 1-1.6 1-3.2M14 7.5c0-1.6 1-1.6 1-3.2',
   eat_out: 'M7 3v18M4 3v5a3 3 0 0 0 6 0V3M17 21V3c-2.4 1-4 4-4 7.5V14h4',
   transport: 'M4 17v-5l1.8-5.2A2 2 0 0 1 7.7 5.5h8.6a2 2 0 0 1 1.9 1.3L20 12v5zM4 12h16M6 17v2.5M18 17v2.5M7.5 14.5h.01M16.5 14.5h.01',
@@ -26,10 +26,15 @@ const ICONS: Record<CategoryKey | 'close' | 'add' | 'slip' | 'day' | 'bin' | 'ch
   pen: 'M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 3L8 18.5zM14.5 6l3 3',
   chart: 'M5 20v-9M12 20V4M19 20v-6',
   send: 'M12 19.5V5M5.5 11.5 12 5l6.5 6.5',
+  eye: 'M2.5 12C4.6 7.8 8 5.5 12 5.5s7.4 2.3 9.5 6.5c-2.1 4.2-5.5 6.5-9.5 6.5S4.6 16.2 2.5 12M12 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6',
   gear: 'M4 7h9M19 7h1M4 17h1M11 17h9M16 4.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5M8 14.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5',
 };
 const icon = (name: keyof typeof ICONS) =>
   `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
+
+/** Con mắt ẩn hiện số; gạch chéo hiện khi đang ẩn. */
+const eye = (id: string) =>
+  `<button type="button" class="eye" id="${id}">${icon('eye').replace('</svg>', '<path class="slash" d="M4.5 4.5l15 15"/></svg>')}</button>`;
 
 const radios = (name: string, items: [value: string, label: string, attrs?: string, mark?: string][]) =>
   items.map(([value, label, attrs = '', mark = ''], i) =>
@@ -144,14 +149,14 @@ export const HTML = `<!doctype html>
 
 <main id="month" hidden>
   <section class="hero">
-    <h1 id="month-title">Tháng này</h1>
+    <div class="eye-line"><h1 id="month-title">Tháng này</h1>${eye('eye-chi')}</div>
     <p id="total" class="total">…</p>
     <p id="compare"></p>
   </section>
   <section class="card"><h2>Thẻ và ví chưa trả</h2><ul id="due" class="dues"></ul></section>
   <section class="card"><h2>Theo nhóm</h2><ul id="spend" class="bars"></ul></section>
   <section class="card wide" id="history" hidden><h2>Khoản đã ghi</h2><ul id="entries"></ul><button type="button" id="entries-more" hidden>Xem thêm</button></section>
-  <section class="card wide"><h2>Tiền vào và để dành</h2><div id="others" class="rows"></div></section>
+  <section class="card wide"><div class="eye-line"><h2>Tiền vào và để dành</h2>${eye('eye-thu')}</div><div id="others" class="rows"></div></section>
   <section class="foot"><button id="reload" type="button">Tải lại</button><button id="logout" type="button">Đăng xuất</button></section>
 </main>
 
@@ -543,6 +548,13 @@ button:disabled{opacity:.55}
 
 #month h1{font-size:16px;font-weight:500;opacity:.9}
 .total{font-size:42px;font-weight:700;line-height:1.15;letter-spacing:-.02em}
+/* Vùng bấm 44px nhưng không đẩy dòng chữ cao thêm. */
+.eye-line{display:flex;align-items:center}
+.eye{display:inline-grid;place-items:center;flex:none;width:44px;height:44px;margin:-12px 0;padding:0;border-radius:22px;background:none;box-shadow:none;color:inherit;vertical-align:middle}
+.eye svg{width:20px;height:20px}
+.eye .slash{opacity:0}
+.eye[aria-pressed=true] .slash{opacity:1}
+.card .eye{margin-top:-20px;color:var(--muted)}
 #compare{display:inline-block;margin-top:10px;padding:6px 12px;border-radius:10px;background:rgb(255 255 255/.15);font-size:14px}
 #compare:empty{display:none}
 section.card{margin:12px 14px 0;padding:14px 16px;border-radius:18px;background:var(--card);box-shadow:var(--shade)}

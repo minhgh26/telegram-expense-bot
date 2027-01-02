@@ -3,7 +3,7 @@
  * dự án chỉ có một module. Không dùng dấu ` và ${ ở trong.
  *
  * Mọi chữ lấy từ máy chủ đi qua `textContent`: không có innerHTML, CSP cũng chặn. Không lưu gì
- * vào localStorage, trừ lựa chọn ẩn cột tháng này, cách xem tab Ảnh và chiều cao bàn phím của máy.
+ * vào localStorage, trừ lựa chọn ẩn cột tháng này, ẩn số đã chi hay tiền vào, cách xem tab Ảnh và chiều cao bàn phím của máy.
  */
 export const CLIENT_JS = String.raw`'use strict';
 {
@@ -2552,19 +2552,46 @@ function dueEditor(d, onSaved) {
   return el('div', 'due-edit', dayRow('Ngày sao kê', now.cutoffDay, (n) => { now.cutoffDay = n; save(); }), el('p', '', 'Hạn trả'), kind, due, say);
 }
 
+// ── Con mắt ẩn hiện số ─────────────────────────────────────
+// Mỗi con mắt giữ các số trong "nodes". Máy chỉ nhớ đang ẩn hay hiện, không nhớ số tiền.
+const MASK = '••••••';
+function makeEye(key, name, button, nodes) {
+  let off = false;
+  try { off = localStorage.getItem(key) === '1'; } catch { /* trình duyệt chặn: mỗi lần mở lại hiện như thường */ }
+  const eye = {
+    get off() { return off; },
+    draw() {
+      button.setAttribute('aria-pressed', off);
+      button.setAttribute('aria-label', 'Ẩn số ' + name);
+      button.title = (off ? 'Hiện' : 'Ẩn') + ' số ' + name;
+      // Chưa tải xong thì chưa có số, giữ nguyên chữ đang hiện.
+      for (const n of nodes()) if (n.dataset.value) n.textContent = off ? MASK : money(n.dataset.value);
+    },
+  };
+  button.addEventListener('click', () => {
+    off = !off;
+    try { if (off) localStorage.setItem(key, '1'); else localStorage.removeItem(key); } catch { /* như trên */ }
+    eye.draw();
+  });
+  eye.draw();
+  return eye;
+}
+const spentEye = makeEye('an-chi', 'đã chi', $('eye-chi'), () => [$('total')]);
+const savedEye = makeEye('an-thu', 'tiền vào và để dành', $('eye-thu'), () => $('others').querySelectorAll('b'));
+
 /** Số tổng chạy từ số cũ tới số mới. */
 let counting = 0;
 function countTo(node, to) {
   const from = Number(node.dataset.value);
   const mine = ++counting;
   node.dataset.value = to;
-  node.textContent = money(to);
+  spentEye.draw();
   if (!from) { appear(node); return; }
-  if (from === to || calm.matches) return;
+  if (from === to || calm.matches || spentEye.off) return;
   const start = performance.now();
   (function step(now) {
     // Khoá hay đăng xuất giữa chừng thì số không được viết lại.
-    if (mine !== counting || !inside() || !may('thang')) return;
+    if (mine !== counting || spentEye.off || !inside() || !may('thang')) return;
     const t = Math.min(1, Math.max(0, now - start) / 500);
     node.textContent = money(from + (to - from) * (1 - (1 - t) ** 3));
     if (t < 1) requestAnimationFrame(step);
@@ -2607,8 +2634,12 @@ async function loadMonth() {
     flow(() => [...$('spend').children], () => $('spend').replaceChildren(...spend), { key: (n) => n.dataset.id });
     if (!m.spend.length) $('spend').append(el('li', '', 'Tháng này chưa có khoản chi nào.'));
     const first = !$('others').children.length;
-    $('others').replaceChildren(...[['Thu nhập', m.income], ...m.others].map(([l, n]) =>
-      el('div', '', categoryBadge(l), pair('div', l, money(n)))));
+    $('others').replaceChildren(...[['Thu nhập', m.income], ...m.others].map(([l, n]) => {
+      const row = pair('div', l, '');
+      row.querySelector('b').dataset.value = n;
+      return el('div', '', categoryBadge(l), row);
+    }));
+    savedEye.draw();
     if (first) for (const n of [...$('others').children, $('compare')]) arrive(n);
 
     const dues = await api('due');
