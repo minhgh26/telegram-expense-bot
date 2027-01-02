@@ -137,7 +137,7 @@ const PAGE_ROUTES: Record<Page, ReadonlySet<string>> = {
   anh: new Set(['GET slips', 'GET slip-image', 'GET top-categories', 'POST slip-read', 'POST slip-edit', 'POST slip-drop',
     'POST slip-save', 'POST flush']),
   // Tin cũ ở ô chat là danh sách khoản đã ghi, nên theo khoá của trang này chứ không theo trang Ghi khoản.
-  thang: new Set(['GET month', 'GET said', 'GET history', 'GET due', 'POST history-back', 'POST unposted', 'POST logout']),
+  thang: new Set(['GET month', 'GET said', 'GET history', 'GET due', 'POST history-back', 'POST unposted', 'POST finger', 'POST logout']),
 };
 const mayDo = (free: string[], route: string) =>
   WHILE_LOCKED.has(route) || free.some((page) => Object.hasOwn(PAGE_ROUTES, page) && PAGE_ROUTES[page as Page].has(route));
@@ -285,6 +285,9 @@ export async function handleWeb(req: Request, env: Env, ctx?: ExecutionContext):
         await openWith(env.DB, session, id);
         return json({ ok: true });
       }
+      // Chỉ kiểm vân tay, không mở khoá các trang khác: con mắt hiện số ở trang Tháng này cần việc này.
+      case 'POST finger':
+        return await checkKey(env.DB, session, url, await readBody(req)) === null ? fail(NO_FINGER, 403) : json({ ok: true });
       case 'POST key-add': return await saveKey(env, req, url, session);
       case 'POST stay':
         await keepOpen(env.DB, session, session.minutes, (await readBody(req))?.left === true);
