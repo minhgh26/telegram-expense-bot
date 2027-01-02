@@ -30,7 +30,7 @@ const BUSY = 'Bot đang ghi khoản khác vào Excel, bạn thử lại sau ít 
 /** Chờ khoản đang ghi dở xong rồi mới sửa. Đủ cho một lượt ghi chậm nhất từng đo (24 giây). */
 export const EDIT_WAIT_MS = 25_000;
 /** Trang web tự bỏ sau 60 giây và Cloudflare có thể cắt lượt chạy khi mất kết nối: chờ ngắn thì còn đủ giờ sửa cho xong. */
-const WEB_WAIT_MS = 10_000;
+export const WEB_WAIT_MS = 10_000;
 
 const entryOf = (r: EntryRecord) => JSON.parse(r.entryJson) as ExactEntry;
 const labelOf = (e: ExactEntry) => `${esc(e.description)} · ${formatVND(e.amount)}`;
@@ -193,7 +193,7 @@ async function saveWaiting(
   await editMessage(env, r.chatId, r.messageId, savedText(e), entryKeyboard(r.id));
 }
 
-const undoEntry = (env: Env, chatId: number, id: string) =>
+export const undoEntry = (env: Env, chatId: number, id: string, waitMs = EDIT_WAIT_MS) =>
   changeEntry(env, chatId, id, async (r, it) => {
     await dropQueued(env.DB, it, 'undone', { where: 'queue' });
     await editMessage(env, chatId, r.messageId, undoneText(it.entry));
@@ -209,7 +209,7 @@ const undoEntry = (env: Env, chatId: number, id: string) =>
     }).run());
     await quietly('sửa tin ✅', editMessage(env, chatId, r.messageId, undoneText(e)));
     return 'Đã hoàn tác.';
-  });
+  }, waitMs);
 
 const amountText = (e: ExactEntry, amount: number) =>
   `✏️ Đã sửa ${esc(e.description)}: ${formatVND(e.amount)} → ${formatVND(amount)}`;

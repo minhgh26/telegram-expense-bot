@@ -88,6 +88,15 @@ Khoản của một nguồn trả sau mà ngân hàng chưa ghi vào sao kê khi
 Mặc định khoản nào cũng **đã bút toán**; người dùng đổi trên trang web. Không đổi số chưa trả hay sổ Excel. Ngân
 hàng ghi khoản đó rồi thì vẫn để nguyên dấu, vì nó nằm ở sao kê sau.
 
+**Đang nợ**:
+Dấu trên một khoản chi: người khác còn nợ người dùng tiền của khoản đó. Mặc định nợ cả khoản; tên người nợ và số nợ
+riêng là tuỳ chọn. Không đổi khoản chi trong Excel.
+_Tránh_: dùng cho tiền nợ thẻ hay ví — đó là **số chưa trả**.
+
+**Tiền hoàn**:
+Khoản thu nhập bot thêm khi người dùng bấm "Đã trả" ở một khoản **đang nợ**, ghi ngày bấm. Hoàn tác tiền hoàn thì
+khoản chi trở lại đang nợ.
+
 **Số chưa trả**:
 Tổng các khoản mang nhãn một nguồn có ngày sau **mốc đã trả**, kể cả phần chưa chốt sao kê. Cộng
 từ khoản đã ghi nên có thể lệch số thật (phí, lãi, khoản quên ghi). Đặt lại theo số ngân hàng báo thì

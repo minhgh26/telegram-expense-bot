@@ -89,6 +89,12 @@ Trên trang web: đặt ngày sao kê và hạn trả (45 ngày, 55 ngày hoặc
 Khoản vừa ghi bằng thẻ hay ví coi như đã bút toán. Chạm vào khoản ở danh sách khoản đã ghi rồi bật **Chưa bút toán** thì
 khoản đó có chữ **chưa bút toán** và tính sang kỳ sao kê sau, tổng chưa trả không đổi.
 
+### Khoản người khác đang nợ
+
+Chạm vào một khoản chi ở danh sách khoản đã ghi rồi bật **Đang nợ**. Mặc định nợ cả khoản; muốn thì ghi tên và số nợ
+riêng. Đầu danh sách có tổng đang nợ, chạm vào để chỉ xem các khoản đó. Bấm **Đã trả** thì khoản chi giữ nguyên, Thu nhập
+thêm một dòng như `tiền hoàn Hà: lẩu sinh nhật`. Bấm nhầm thì hoàn tác được, ở trang hoặc bằng nút ↩️ trong Telegram.
+
 Đặt nhiều nguồn trong một tin: mỗi dòng một nguồn. Tin nhắc gửi về tài khoản đã đặt.
 
 - **Cuối tháng:** 9 giờ sáng mỗi ngày từ 28 tới hết tháng (tháng 2 từ 3 ngày trước ngày cuối), một tin gộp số chưa trả của từng nguồn và tổng, tính đến
